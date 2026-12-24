@@ -98,6 +98,11 @@ GAME = port.Game(
         0x8C0AFEA0,
         0x8C0AFF80,
     ),
+    unset=(
+        # 0x8C0A4160 copies 4-halfword SVectors from stack locals after 0x8C09EE60 writes only x/y/z,
+        # carrying uninitialized .pad halfwords into g_196B04[racer].pad (0x8C196B0E / 0x8C196B26).
+        0x8C0A4160,
+    ),
     unread={
         0x8C0AF9C0: (),  # CKamui global dtor thunk (void(*)(void) via __do_global_dtors)
         0x8C0AFA00: (),  # CKamui_global_ctor thunk (void(*)(void) via __do_global_ctors)
