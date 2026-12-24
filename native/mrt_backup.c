@@ -29,7 +29,11 @@
 #define FAT_FREE     0xFFFCu
 
 static uint8_t mrt_mounted[DRIVES];
-static int state_registered;
+
+__attribute__((constructor))
+static void register_backup_state(void) {
+    kr_state_block("mrt-backup-mounted", mrt_mounted, sizeof mrt_mounted, KR_STATE_GAME);
+}
 
 static uint8_t *unit_of(unsigned d) {
     return d < DRIVES ? kr_maple_memory_image(d / 2u, d % 2u + 1u) : NULL;
@@ -72,10 +76,6 @@ static uint32_t check_ready_and_formatted(unsigned d, uint8_t **out_unit) {
 void mrt_backup_start(kr_ctx *c) {
     uint32_t drives = c->r[5], mount = c->r[6], started = c->r[7];
     memset(mrt_mounted, 0, sizeof mrt_mounted);
-    if (!state_registered) {
-        kr_state_block("mrt-backup-mounted", mrt_mounted, sizeof mrt_mounted, KR_STATE_GAME);
-        state_registered = 1;
-    }
     kr_backup_start(drives, mount != 0);
     kr_lib_call(c, SET_SERVICE, kr_read32(c, SERVICE_SLOT), SERVICE, 0, 0);
     if (started) kr_lib_call(c, started, 0, 0, 0, 0);

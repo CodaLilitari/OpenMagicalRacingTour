@@ -3,7 +3,7 @@
 **Walt Disney World Quest: Magical Racing Tour** (Crystal Dynamics and Eidos, 2000) came out for PlayStation, Dreamcast and Windows. This project studies all three and aims for a native PC port of the best one, the Dreamcast version. It follows [OpenDemolition](https://github.com/CodaLilitari/OpenDemolition) and [OpenMKGold](https://github.com/CodaLilitari/OpenMKGold): the game's own code, native replacements for the console's libraries, and your own disc for the data.
 
 > [!NOTE]
-> **Playable on Linux from your own Dreamcast US V1.001 disc.** The recompiled Dreamcast build runs in an SDL3/OpenGL window with sound, all 16 CD-DA music tracks, VMU saves, higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 player split-screen, keyboard/gamepad bindings, and an optional uncompressed Windows texture pack. All 13/13 playable tracks (10 circuits and 3 arenas) have been driven to completion on Linux; native Windows host builds, hardware GPU pacing, physical gamepads, and human speaker listening have not been tested yet. See [docs/play.md](docs/play.md) for the full guide.
+> **Playable on Linux from your own Dreamcast US V1.001 disc.** All seven Dreamcast SDK / CRI / Audio64 library families ([`native/`](native/)) and **100% of reached Dreamcast game code** (1,425 / 1,425 reached routines + 16 runtime-entered routines in [`port/`](port/)) are ported in C and run in an SDL3/OpenGL window with sound, all 16 CD-DA music tracks, VMU saves, higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 player split-screen, keyboard/gamepad bindings, and an optional uncompressed Windows texture pack. All 13/13 playable tracks (10 circuits and 3 arenas) have been driven to completion on Linux; native Windows host builds, hardware GPU pacing, physical gamepads, and human speaker listening have not been tested yet. See [docs/play.md](docs/play.md) for the full guide.
 
 ## Quick start (build and play)
 
@@ -60,8 +60,10 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 - [docs/findings.md](docs/findings.md): the three discs, how their art compares, what is known about the code, and the file formats
 - [docs/formats.md](docs/formats.md): binary specifications for archives, levels, animations, splines, signals, textures, and sound formats
 - [docs/symbols.md](docs/symbols.md): evidence-backed symbol tables (`symbols/`) for Dreamcast, PlayStation, and Windows
+- [docs/port.md](docs/port.md): C port of 100% of reached Dreamcast game code (`port/`, 1,439 routines verified against original)
+- [docs/native-libraries.md](docs/native-libraries.md): clean-room native replacements for all 7 Dreamcast SDK / CRI / Audio64 libraries (`native/`)
 - [docs/library-boundary.md](docs/library-boundary.md): Dreamcast `1ST_READ.BIN` library boundary tables, runtime profile, hardware accesses, callbacks, and native replacement plan
-- [docs/handoff.md](docs/handoff.md): where the work stands, the plan, and what to do next
+- [docs/handoff.md](docs/handoff.md): where the work stands, test receipts, and open decisions
 - [bindings/](bindings/): tested 1P, 2P, 3P, and 4P keyboard + gamepad profiles for `kr_play`
 - [tools/package_player.py](tools/package_player.py): one-command player builder and self-contained folder packager
 - [tools/win_textures.py](tools/win_textures.py): read-only optional Windows texture pack builder for `kr_play --textures`

@@ -377,8 +377,8 @@ static void mc_open_card(kr_ctx *c, uint32_t mc) {
         mcard_open(c, *VIEW(uint32_t, mc + 0x00u), cur_slot, *VIEW(uint32_t, mc + 0x04u));
         for (;;) {
             c->r[4] = (uint32_t)*VIEW(int32_t, mc + 0x40u);
-            c->r[5] = 0u;
-            c->r[6] = st_out;
+            c->r[6] = 0u;
+            c->r[7] = st_out;
             CALL(FN_VMU_GET_STATUS);
             if (c->r[0] != 0u) break;
             SPEND(8);
@@ -387,8 +387,8 @@ static void mc_open_card(kr_ctx *c, uint32_t mc) {
         CALL(FN_VMU_CHECK_CARD);
         for (;;) {
             c->r[4] = (uint32_t)*VIEW(int32_t, mc + 0x40u);
-            c->r[5] = 0u;
-            c->r[6] = st_out;
+            c->r[6] = 0u;
+            c->r[7] = st_out;
             CALL(FN_VMU_GET_STATUS);
             if (c->r[0] != 0u) break;
             SPEND(8);
@@ -410,8 +410,8 @@ static void mc_open_card(kr_ctx *c, uint32_t mc) {
                     mcard_open(c, *VIEW(uint32_t, mc + 0x00u), i, *VIEW(uint32_t, mc + 0x04u));
                     for (;;) {
                         c->r[4] = (uint32_t)i;
-                        c->r[5] = 0u;
-                        c->r[6] = st_out;
+                        c->r[6] = 0u;
+                        c->r[7] = st_out;
                         CALL(FN_VMU_GET_STATUS);
                         if (c->r[0] != 0u) break;
                         SPEND(8);
@@ -431,8 +431,8 @@ static void mc_open_card(kr_ctx *c, uint32_t mc) {
         mcard_open(c, *VIEW(uint32_t, mc + 0x00u), i, *VIEW(uint32_t, mc + 0x04u));
         for (;;) {
             c->r[4] = (uint32_t)i;
-            c->r[5] = 0u;
-            c->r[6] = st_out;
+            c->r[6] = 0u;
+            c->r[7] = st_out;
             CALL(FN_VMU_GET_STATUS);
             if (c->r[0] != 0u) break;
             SPEND(8);
@@ -441,8 +441,8 @@ static void mc_open_card(kr_ctx *c, uint32_t mc) {
         CALL(FN_VMU_CHECK_CARD);
         for (;;) {
             c->r[4] = (uint32_t)i;
-            c->r[5] = 0u;
-            c->r[6] = st_out;
+            c->r[6] = 0u;
+            c->r[7] = st_out;
             CALL(FN_VMU_GET_STATUS);
             if (c->r[0] != 0u) break;
             SPEND(8);
@@ -1576,8 +1576,8 @@ static uint32_t mcard_probe_slot(kr_ctx *c, uint32_t slot, uint32_t check_free) 
     CALL(FN_VMU_MOUNT);
     for (;;) {
         c->r[4] = slot;
-        c->r[5] = 0u;
-        c->r[6] = err_out;
+        c->r[6] = 0u;
+        c->r[7] = err_out;
         CALL(FN_VMU_GET_STATUS);
         if (c->r[0] != 0u) break;
         SPEND(8);
@@ -1591,8 +1591,8 @@ static uint32_t mcard_probe_slot(kr_ctx *c, uint32_t slot, uint32_t check_free) 
         CALL(FN_VMU_CHECK_CARD);
         for (;;) {
             c->r[4] = slot;
-            c->r[5] = 0u;
-            c->r[6] = err_out;
+            c->r[6] = 0u;
+            c->r[7] = err_out;
             CALL(FN_VMU_GET_STATUS);
             if (c->r[0] != 0u) break;
             SPEND(8);
@@ -1717,8 +1717,8 @@ static void mcpsx_sync_idle(kr_ctx *c, uint32_t psx) {
     ENTER(0x8c0bbe20u);
     FRAME(20);
     c->r[4] = *VIEW(uint32_t, psx + 0x18u);
-    c->r[5] = IN_FRAME(0);
-    c->r[6] = IN_FRAME(4);
+    c->r[6] = IN_FRAME(0);
+    c->r[7] = IN_FRAME(4);
     CALL(FN_VMU_GET_STATUS);
     (void)mcpsx_map_stat(c, (int32_t)c->r[0]);
     *EDIT(uint32_t, psx + 0x04u) = 1u;
@@ -1796,8 +1796,8 @@ static uint32_t mcpsx_poll(kr_ctx *c, uint32_t psx) {
     uint32_t fn_out = IN_FRAME(0);
     uint32_t err_out = IN_FRAME(4);
     c->r[4] = *VIEW(uint32_t, psx + 0x18u);
-    c->r[5] = fn_out;
-    c->r[6] = err_out;
+    c->r[6] = fn_out;
+    c->r[7] = err_out;
     CALL(FN_VMU_GET_STATUS);
     uint32_t mapped = mcpsx_map_stat(c, (int32_t)c->r[0]);
     *EDIT(uint32_t, psx + 0x04u) = mapped;

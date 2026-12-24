@@ -89,6 +89,11 @@ static void register_state(void) {
     }
 }
 
+__attribute__((constructor))
+static void init_graphics_state(void) {
+    register_state();
+}
+
 void mrt_graphics_on_vblank(void) {
     gfx.vblank_count++;
 }

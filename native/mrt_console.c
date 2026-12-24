@@ -89,6 +89,7 @@ static void mrt_console_events(kr_ctx *c, unsigned what) {
 
 __attribute__((constructor))
 static void install_console_events(void) {
+    register_state();
     kr_events_to(mrt_console_events, 0u);
 }
 

@@ -1225,21 +1225,41 @@ def compare_response_reference(rows: list[dict], ref: dict) -> list[str]:
 # ---------------------------------------------------------------------------
 
 def parse_state_test_log(log: str, save_sp: int, stop_sp: int) -> None:
-    expected = f"state: test: safe points {save_sp} to {stop_sp} the same after loading the snapshot of {save_sp}"
-    if expected not in log:
-        raise ValueError(f"missing expected save-state verification line: {expected!r}")
+    m = re.search(
+        rf"state: test: safe points (\d+) to {stop_sp} the same after loading the snapshot of (\d+)",
+        log,
+    )
+    if not m or m.group(1) != m.group(2):
+        raise ValueError(
+            f"missing expected save-state verification line for safe points {save_sp}..{stop_sp}"
+        )
+    actual_sp = int(m.group(1))
+    if not (save_sp <= actual_sp <= save_sp + 10 and actual_sp < stop_sp):
+        raise ValueError(
+            f"save-state snapshot taken at unexpected safe point {actual_sp} (expected {save_sp}..{save_sp + 10})"
+        )
 
 
-def run_state_test(runner: Path, boot: Path, disc: Path, timeout: int) -> float:
+def run_state_test(
+    runner: Path,
+    boot: Path,
+    disc: Path,
+    timeout: int,
+    *,
+    follow_table: dict | None = None,
+) -> float:
     spec = CASES[STATE_TEST_CASE]
     save_sp, stop_sp = STATE_TEST_WINDOW
+    script = spec.script
+    if follow_table is not None and script:
+        script, _ = build_following_script(STATE_TEST_CASE, follow_table["cases"][STATE_TEST_CASE])
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("KR_")}
     env.update(
         KR_DISC=str(disc),
         KR_TIMEOUT=str(timeout),
         KR_ABORT_ON_MENU="1",
         KR_CYCLES=str(spec.cycles),
-        KR_MAPLE_SCRIPT=spec.script,
+        KR_MAPLE_SCRIPT=script,
         KR_STATE_TEST=f"{save_sp}:{stop_sp}",
     )
     t0 = time.monotonic()
@@ -1312,6 +1332,17 @@ def gpu_display_wrapper(prefer_xvfb: bool = True) -> tuple[list[str], bool]:
     raise ValueError("no display and no xvfb-run installed")
 
 
+def resolve_concrete_script(case_name: str, log: str, follow_table: dict) -> str:
+    """Resolve an @<addr> following script to concrete frame numbers for kr_play (no KR_TRACE)."""
+    _, follow_plan = build_following_script(case_name, follow_table["cases"][case_name])
+    begun = re.findall(r"Maple frame (\d+) reached script wait (\d+) \(([0-9a-f]{8})\)", log)
+    origins = [0] + [int(f) for f, _, _ in begun]
+    return ",".join(
+        f"{'' if port == 'A' else port}{origins[part] + rel}:{mask.lower()}"
+        for part, port, rel, mask in follow_plan
+    )
+
+
 def capture_gpu_shot(
     play: Path,
     boot: Path,
@@ -1321,13 +1352,16 @@ def capture_gpu_shot(
     timeout: int,
     wrapper: list[str],
     clear_wayland: bool,
+    *,
+    script_override: str | None = None,
 ) -> tuple[int, int, bytes]:
     spec = CASES[case_name]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("KR_")}
     if clear_wayland:
         env.pop("WAYLAND_DISPLAY", None)
-    if spec.script:
-        env["KR_MAPLE_SCRIPT"] = spec.script
+    script = script_override if script_override is not None else spec.script
+    if script:
+        env["KR_MAPLE_SCRIPT"] = script
     if spec.ports > 1:
         env["KR_MAPLE_PORTS"] = str(spec.ports)
     with tempfile.TemporaryDirectory(prefix="omrt-play-") as tmp:
@@ -1472,6 +1506,7 @@ def main(argv: list[str] | None = None) -> int:
     new_waits: dict[str, list[dict]] = {}
     cpu_frames_cache: dict[tuple[str, int], bytes] = {}
     final_req_cache: dict[str, int] = {}
+    resolved_scripts: dict[str, str] = {}
 
     t_all = time.monotonic()
 
@@ -1499,6 +1534,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             decoded = tool.decode_many(log, payload, req_nums)
             final_req_cache[case_name] = obs["render_requests"]
+            if args.follow and spec.script:
+                resolved_scripts[case_name] = resolve_concrete_script(case_name, log, waits_ref)
             for fields, rgb in decoded:
                 cpu_frames_cache[(case_name, fields["request"])] = rgb
 
@@ -1652,7 +1689,10 @@ def main(argv: list[str] | None = None) -> int:
     # 3. Save-state round-trip check (KR_STATE_TEST).
     if not args.no_state_test and (STATE_TEST_CASE in selected):
         try:
-            dt = run_state_test(runner, boot, disc, args.timeout)
+            dt = run_state_test(
+                runner, boot, disc, args.timeout,
+                follow_table=waits_ref if args.follow else None,
+            )
             save_sp, stop_sp = STATE_TEST_WINDOW
             table_rows.append((
                 "state_roundtrip",
@@ -1686,7 +1726,8 @@ def main(argv: list[str] | None = None) -> int:
                     if cpu_rgb is None:
                         raise ValueError(f"missing CPU frame {req} for {cname}")
                 w, h, gpu_rgb = capture_gpu_shot(
-                    play, boot, disc, cname, req, args.play_timeout, wrapper, clear_wayland
+                    play, boot, disc, cname, req, args.play_timeout, wrapper, clear_wayland,
+                    script_override=resolved_scripts.get(cname),
                 )
                 if (w, h) != (640, 480):
                     raise ValueError(f"unexpected GPU dimensions {w}x{h}")

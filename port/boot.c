@@ -1134,37 +1134,53 @@ static uint32_t boot_main(kr_ctx *c) {
         boot_main_sync_regs(c);
         CAN_SAVE(0x8C05DC4Eu);
 
+        c->r[13] = 0x8C047EC4u;
         CALL(0x8C047EC4u);
+        c->r[0] = 0x8C09F960u;
         CALL(0x8C09F960u);
-        *EDIT(int32_t, 0x8C123900u) = (int32_t)kr_ftrc_f(kr_f(c, 0) + 0.5f);
+        c->r[0] = 0x8C05DE10u;
+        kr_setf(c, 1, 0.5f + kr_f(c, 0));
+        c->fpul = kr_ftrc_f(kr_f(c, 1));
+        c->r[13] = 0x8C123900u;
+        c->r[0] = c->fpul;
+        *EDIT(int32_t, 0x8C123900u) = (int32_t)c->r[0];
 
         {
+            c->r[13] = 0x8C1238B8u;
             uint32_t skip = *VIEW(uint32_t, 0x8C1238B8u);
             if (skip != 0u) {
                 *EDIT(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17DCCu) += skip;
             } else {
+                c->r[1] = 0x8C05D0C0u;
                 c->r[4] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
                 CALL(0x8C05D0C0u);
             }
         }
 
+        c->r[0] = FN_GDFS_GET_DRV_STAT;
         CALL(FN_GDFS_GET_DRV_STAT);
         if (c->r[0] == 6u || c->r[0] == 0u) {
+            c->r[1] = FN_GDFS_EXEC_SERVER;
             CALL(FN_GDFS_EXEC_SERVER);
         }
+        c->r[13] = FN_PD_EXEC_SERVER;
         CALL(FN_PD_EXEC_SERVER);
+        c->r[0] = 0x8C05EFC0u;
         CALL(0x8C05EFC0u);
 
+        c->r[13] = BOOT_FLAGS_ADDR;
         if ((*VIEW(uint32_t, BOOT_FLAGS_ADDR) & 8u) != 0u) {
             c->r[4] = 6u;
             CALL(FN_PD_GET_PERIPHERAL);
             if (c->r[0] != 0u && (*VIEW(uint32_t, c->r[0] + 16u) & 8u) != 0u) {
+                c->r[13] = 0x8C176990u;
                 *EDIT(uint32_t, 0x8C176990u + 40u) = 1u;
             }
         }
 
         {
             uint32_t attract = 0u;
+            c->r[9] = 0u;
             uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
             int check_idle = 1;
             if (*VIEW(int16_t, gt + 0x18100u) == 13) {
@@ -1179,9 +1195,12 @@ static uint32_t boot_main(kr_ctx *c) {
             if (check_idle && *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x18110u) == 0u) {
                 CALL(0x8C09FB80u);
                 uint32_t now = c->r[0];
+                c->r[8] = now;
                 CALL(0x8C05FA00u);
-                if ((uint32_t)(now - c->r[0]) > 0x12Bu) {
+                c->r[8] = (uint32_t)(now - c->r[0]);
+                if (c->r[8] > 0x12Bu) {
                     attract = 1u;
+                    c->r[9] = 1u;
                 }
             }
             *EDIT(uint32_t, 0x8C176990u) = attract;
@@ -1189,6 +1208,7 @@ static uint32_t boot_main(kr_ctx *c) {
 
         {
             uint32_t state = *VIEW(uint32_t, *VIEW(uint32_t, BOOT_STATE_PTR_ADDR));
+            c->r[13] = 0x8C13BA8Cu;
             *EDIT(uint32_t, 0x8C13BA8Cu) = state;
             switch (state) {
             case 1u:
@@ -1212,19 +1232,30 @@ static uint32_t boot_main(kr_ctx *c) {
                 break;
 
             case 2u: {
+                c->r[0] = 0x8C05DD40u;
+                c->r[1] = 0x8C05D720u;
+                c->r[2] = 3u;
                 c->r[4] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+                c->t = 0u;
                 boot_main_sync_regs(c);
                 CALL_FROM(0x8C05D720u, 0x8C05DD50u);
 
                 uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+                int16_t lvl = *VIEW(int16_t, gt + 0x18100u);
                 int32_t npads = 1;
-                if (*VIEW(int16_t, gt + 0x18100u) != 13 && *VIEW(uint32_t, GAME_MODE_ADDR) == 2u) {
-                    npads = *VIEW(int32_t, 0x8C1CF2B8u);
+                c->r[0] = (uint32_t)(int32_t)lvl;
+                if (lvl != 13) {
+                    uint32_t gm = *VIEW(uint32_t, GAME_MODE_ADDR);
+                    c->r[0] = gm;
+                    if (gm == 2u) npads = *VIEW(int32_t, 0x8C1CF2B8u);
                 }
+                c->r[3] = 0x44B0u;
+                c->r[6] = gt;
+                c->r[7] = (uint32_t)npads;
                 int chord = ((*VIEW(uint32_t, gt + 0x17DE0u) & 0x44B0u) == 0x44B0u)
                     || (npads > 1 && (*VIEW(uint32_t, gt + 0x17DF4u) & 0x44B0u) == 0x44B0u)
-                    || (npads > 2 && (*VIEW(uint32_t, gt + 0x17E08u) & 0x44B0u) == 0x44B0u)
-                    || (npads > 3 && (*VIEW(uint32_t, gt + 0x17E1Cu) & 0x44B0u) == 0x44B0u);
+                    || (npads > 2 && (c->r[0] = 0x00017E08u, (*VIEW(uint32_t, gt + 0x17E08u) & 0x44B0u) == 0x44B0u))
+                    || (npads > 3 && (c->r[0] = 0x00017E1Cu, (*VIEW(uint32_t, gt + 0x17E1Cu) & 0x44B0u) == 0x44B0u));
                 if (chord && *VIEW(uint32_t, SOFT_RESET_DONE_ADDR) == 0u) {
                     c->r[4] = *VIEW(uint32_t, gt + 0x17D94u);
                     CALL(0x8C0B92C0u);
@@ -1379,7 +1410,10 @@ static uint32_t boot_main(kr_ctx *c) {
 
         {
             uint32_t bs = *VIEW(uint32_t, BOOT_STATE_PTR_ADDR);
-            *EDIT(uint32_t, bs + 4u) = *VIEW(uint32_t, 0x8C13BA8Cu);
+            uint32_t st = *VIEW(uint32_t, 0x8C13BA8Cu);
+            *EDIT(uint32_t, bs + 4u) = st;
+            c->r[13] = 0x8C13BA8Cu;
+            c->r[2] = st;
             if (*VIEW(uint32_t, bs + 28u) != 0u) {
                 c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D94u);
                 CALL(0x8C0B92C0u);
@@ -1387,7 +1421,10 @@ static uint32_t boot_main(kr_ctx *c) {
                     *EDIT(uint32_t, 0x8C123904u) = *VIEW(uint32_t, VBLANK_COUNT_ADDR) + 60u;
                 }
             }
-            if (*VIEW(uint32_t, *VIEW(uint32_t, BOOT_STATE_PTR_ADDR) + 24u) != 0u
+            uint32_t exit_flag = *VIEW(uint32_t, *VIEW(uint32_t, BOOT_STATE_PTR_ADDR) + 24u);
+            c->r[1] = exit_flag;
+            c->t = (exit_flag == 0u) ? 1u : 0u;
+            if (exit_flag != 0u
                 && *VIEW(uint32_t, VBLANK_COUNT_ADDR) >= *VIEW(uint32_t, 0x8C123904u)) {
                 break;
             }

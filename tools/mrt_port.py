@@ -36,8 +36,9 @@ import port  # noqa: E402  (Katana's)
 
 
 def cases() -> dict[str, tuple[int, dict[str, str]]]:
-    """The deterministic reference runs from tools/check_cases.py."""
+    """The deterministic reference runs from tools/check_cases.py and tools/check_saves.py."""
     import check_cases
+    import check_saves
 
     out: dict[str, tuple[int, dict[str, str]]] = {}
     for name, spec in check_cases.CASES.items():
@@ -47,6 +48,18 @@ def cases() -> dict[str, tuple[int, dict[str, str]]]:
         if spec.ports > 1:
             env["KR_MAPLE_PORTS"] = str(spec.ports)
         out[name] = (spec.cycles, env)
+    out["save_create"] = (
+        check_saves.CREATE_CYCLES,
+        {"KR_MAPLE_SCRIPT": check_saves.CREATE_SCRIPT, "KR_MAPLE_MEMORY": ""},
+    )
+    out["save_overwrite"] = (
+        check_saves.OVERWRITE_CYCLES,
+        {"KR_MAPLE_SCRIPT": check_saves.OVERWRITE_SCRIPT, "KR_MAPLE_MEMORY": "save_create"},
+    )
+    out["save_reload"] = (
+        check_saves.RELOAD_CYCLES,
+        {"KR_MAPLE_SCRIPT": check_saves.RELOAD_SCRIPT, "KR_MAPLE_MEMORY": "save_overwrite"},
+    )
     return out
 
 
@@ -144,7 +157,7 @@ GAME = port.Game(
         0x8C0B7400: (), 0x8C0B7480: (), 0x8C0B7500: (), 0x8C0B7580: (),
         0x8C0B7600: (), 0x8C0B7680: (), 0x8C0B7A60: (), 0x8C0B7B00: (),
         0x8C0B7C80: (), 0x8C0B7E60: (), 0x8C0B7F00: (), 0x8C0B8060: (),
-        0x8C0B80E0: (), 0x8C0B81C0: (), 0x8C0B8200: (), 0x8C0B8960: (),
+        0x8C0B80E0: (), 0x8C0B81C0: (), 0x8C0B8200: (), 0x8C0B8260: (), 0x8C0B8960: (),
         0x8C0B8B80: (), 0x8C0B8CA0: (), 0x8C0B8D20: (), 0x8C0B8D80: (),
         # Band 6: void memcard UI / describe callbacks (called only via function pointers)
         0x8C0B91E0: (), 0x8C0B98A0: (), 0x8C0B9980: (), 0x8C0B99E0: (),

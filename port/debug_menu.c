@@ -1596,7 +1596,7 @@ PORT(8c06c2a0) { debug_resume_from_pad_disconnect(c, c->r[4]); }
 /* 0x8C06C3C0: DEBUG_ProcessPauseMenu(gameTracker) */
 static void debug_process_pause_menu(kr_ctx *c, uint32_t gt) {
     ENTER(0x8C06C3C0u);
-    FRAME(44);
+    FRAME(40);
 
     if (*VIEW(int16_t, gt + 0x18106u) != 0) return;
 

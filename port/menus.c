@@ -1546,6 +1546,14 @@ static void menu_init_post_race(kr_ctx *c, uint32_t menu_addr) {
 }
 PORT(8c0b8200) { menu_init_post_race(c, c->r[4]); }
 
+/* 0x8C0B8260: menu_init_parkmap_pause(menu) */
+static void menu_init_parkmap_pause(kr_ctx *c, uint32_t menu_addr) {
+    ENTER(0x8c0b8260u);
+    FRAME(8);
+    menu_set_root(c, menu_addr, 0x8C0B7C80u, 1, 0u);
+}
+PORT(8c0b8260) { menu_init_parkmap_pause(c, c->r[4]); }
+
 /* 0x8C0B82A0: menu_init_debug_levels(menu) */
 static void menu_init_debug_levels(kr_ctx *c, uint32_t menu_addr) {
     ENTER(0x8c0b82a0u);

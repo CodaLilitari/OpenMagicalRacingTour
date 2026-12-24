@@ -333,7 +333,8 @@ static void vmu_create_save(kr_ctx *c, uint32_t drive, uint32_t fname, uint32_t 
         return;
     }
 
-    c->r[4] = IN_FRAME(96);
+    uint32_t date_addr = IN_FRAME(96);
+    c->r[4] = date_addr;
     CALL(FN_SY_RTC_GET_DATE);
 
     c->r[4] = IN_FRAME(0);
@@ -377,7 +378,7 @@ static void vmu_create_save(kr_ctx *c, uint32_t drive, uint32_t fname, uint32_t 
     uint32_t res;
     for (;;) {
         ON_STACK(8) {
-            *EDIT(uint32_t, c->r[15]) = IN_FRAME(96);
+            *EDIT(uint32_t, c->r[15]) = date_addr;
             *EDIT(uint32_t, c->r[15] + 4u) = 0x80000000u;
             c->r[4] = drive;
             c->r[5] = fname;
@@ -451,13 +452,14 @@ static void vmu_update_save(kr_ctx *c, uint32_t drive, uint32_t fname, uint32_t 
     c->r[6] = size;
     CALL(FN_MEMCPY);
 
-    c->r[4] = IN_FRAME(0);
+    uint32_t date_addr = IN_FRAME(0);
+    c->r[4] = date_addr;
     CALL(FN_SY_RTC_GET_DATE);
 
     uint32_t res;
     for (;;) {
         ON_STACK(8) {
-            *EDIT(uint32_t, c->r[15]) = IN_FRAME(0);
+            *EDIT(uint32_t, c->r[15]) = date_addr;
             *EDIT(uint32_t, c->r[15] + 4u) = 0x80000000u;
             c->r[4] = drive;
             c->r[5] = fname;
