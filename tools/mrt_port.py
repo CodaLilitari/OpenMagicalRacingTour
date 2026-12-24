@@ -85,6 +85,8 @@ GAME = port.Game(
         0x8C0D4500, 0x8C0D4640, 0x8C0D47C0, 0x8C0D4840, 0x8C0D4D20, 0x8C0D4F60, 0x8C0D54A0,
         0x8C0D57E0, 0x8C0D5A20,
     ),
+    # 0x8C0C86E0 (chunky_launch_secondary) copies uninitialized 2-byte local s_28 (r14+4) to inst+0x62.
+    unset=(0x8C0C86E0,),
 )
 
 
