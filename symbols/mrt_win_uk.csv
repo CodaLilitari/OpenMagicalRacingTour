@@ -1,5 +1,5 @@
 # Walt Disney World Quest: Magical Racing Tour (Windows UK, LTI Gray Matter) WDWRacing.exe
-# SHA-256: 78a17285fd5dd30df4e8f752b16ab1318a556a251500b575267a9f2d86a29880  ImageBase: Win32 0x00400000
+# SHA-256: 78a17285cdd52453e584ba48991f9c9062fde3af39a23639e3d6ca5dcb21e458  ImageBase: Win32 0x00400000
 # ALL addresses in this file are Windows x86 PE32 virtual addresses (Win32 0x004...), NOT Dreamcast SH-4 addresses.
 # Built with Visual C++ 6 (2000-11-10) + zlib 1.1.3; see docs/symbols.md for 3-platform cross-matches.
 address,name,kind,confidence,comment

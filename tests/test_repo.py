@@ -51,6 +51,22 @@ class Repository(unittest.TestCase):
             for item in [build["boot_file"], *build["files"]]:
                 self.assertRegex(item["sha256"], "^[0-9a-f]{64}$")
 
+    def test_symbol_table_hashes_match_known_boot_files(self):
+        builds = json.loads((ROOT / "data/known-files.json").read_text(encoding="utf-8"))["builds"]
+        known_boots = {build["boot_file"]["sha256"].lower() for build in builds}
+        for path in tracked():
+            if not (path.startswith("symbols/") and path.endswith(".csv")):
+                continue
+            with self.subTest(path=path):
+                hashes = []
+                for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
+                    if not line.startswith("#"):
+                        break
+                    hashes.extend(m.lower() for m in re.findall(r"(?i)sha-?256\s*[:=]\s*([0-9a-f]{64})", line))
+                self.assertTrue(hashes, f"{path}: missing '# SHA-256:' header comment")
+                for digest in hashes:
+                    self.assertIn(digest, known_boots, f"{path}: SHA-256 {digest} does not match any boot_file in data/known-files.json")
+
     def test_toolkit_patches_apply(self):
         toolkit = ROOT / "katana-recomp"
         if not (toolkit / "tools").is_dir():
