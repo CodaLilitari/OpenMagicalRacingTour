@@ -66,6 +66,13 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    unset=(
+        0x8C07A5C0,  # DRAW_GetSkyColor writes 3 RGB bytes to a 4-byte stack word and returns all 4 bytes
+    ),
+    unread={
+        0x8C06FCC0: (),  # DRAW_TerrainChunks (void, indirect call via gameTracker+0x17E9C at 0x8C083976)
+        0x8C070040: (),  # DRAW_BSPFrustumCull (void, indirect call via gameTracker+0x17EA0 at 0x8C083B1A)
+    },
     leftovers=(
         # Shinobi interrupt stack (0x8C0420AC -> 0x8C047A0C: base 0x8C2245E4, 0x1000 longwords = 16 KB):
         # holds saved registers/SPC of whatever an interrupt interrupted (docs/port.md).
