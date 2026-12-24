@@ -223,6 +223,8 @@ def package_player(
     extract_tracks: bool = False,
     prebuilt_player: Path | None = None,
     keep_build: bool = False,
+    baseline: bool = False,
+    no_port: bool = False,
 ) -> Path:
     if players not in PLAYER_BINDINGS:
         raise PackageError(f"players must be 1..4, got {players}")
@@ -274,6 +276,7 @@ def package_player(
         else:
             builds_dir = work / "builds"
             builds_dir.mkdir(exist_ok=True)
+            extra_flags = [] if baseline else build_dc.native_build_flags(include_port=not no_port)
             play_cmd: list[str | Path] = [
                 sys.executable, "-B", toolkit / "tools/play.py", boot,
                 "--scratch", builds_dir,
@@ -282,6 +285,7 @@ def package_player(
                 "--name", PLAY_NAME,
                 "--disc-name", DISC_NAME,
                 "--allow-warnings",
+                *extra_flags,
             ]
             if not keep_build:
                 play_cmd.append("--discard-intermediates")
@@ -429,6 +433,10 @@ def main(argv: list[str] | None = None) -> int:
                         help="Package an already-built kr_play executable instead of recompiling")
     parser.add_argument("--keep-build", action="store_true",
                         help="Keep intermediate patched katana-recomp and build files in OUT_DIR/.build-work")
+    parser.add_argument("--baseline", action="store_true",
+                        help="Build the raw recompiled baseline without native/ or port/ overrides")
+    parser.add_argument("--no-port", action="store_true",
+                        help="With native libraries, omit port/ C game-routine overrides")
     args = parser.parse_args(argv)
     try:
         package_player(
@@ -447,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
             extract_tracks=args.extract_tracks,
             prebuilt_player=args.prebuilt_player,
             keep_build=args.keep_build,
+            baseline=args.baseline,
+            no_port=args.no_port,
         )
         return 0
     except (PackageError, win_textures.PackError, subprocess.CalledProcessError, OSError) as exc:
