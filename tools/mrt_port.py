@@ -66,6 +66,9 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    unset=(
+        0x8C07A5C0,  # DRAW_GetSkyColor writes 3 RGB bytes to a 4-byte stack word and returns all 4 bytes
+    ),
     leftovers=(
         # Shinobi 16 KiB interrupt stack (sp loaded by IRQ handler in 0x8C049460..);
         # interrupted C routines leave different saved scratch registers below the
