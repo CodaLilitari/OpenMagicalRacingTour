@@ -1,0 +1,222 @@
+{
+  "about": "The three discs this project was checked against. Hashes only: no game data.",
+  "builds": [
+    {
+      "id": "dreamcast-us",
+      "name": "Dreamcast, USA, V1.001 (T36804N)",
+      "platform": "Dreamcast",
+      "developer": "Prolific Publishing",
+      "boot_file": {
+        "name": "1ST_READ.BIN",
+        "size": 2510340,
+        "sha256": "ed5bc9d0a2a1914a77cb90a989642ce383808f8639362fc29d63a2a24073e6db"
+      },
+      "ipbin": {
+        "product_number": "T36804N",
+        "product_version": "V1.001",
+        "release_date": "20000623",
+        "area_symbols": "U",
+        "peripherals": "0799B10"
+      },
+      "note": "19 tracks: 1 and 3 and 19 are data, the rest audio. High-density area from LBA 45000, track 19 at LBA 286244.",
+      "files": [
+        {
+          "name": "track 01",
+          "size": 1430016,
+          "crc32": "d92e14bd",
+          "md5": "545d10f5d81856a5512b25036dd9cc9f",
+          "sha1": "c5f6dc312e2a1788b949b9e0ed9f015d478bab87",
+          "sha256": "18a54164189b2b23a0611b86b5e604029316503934a79984e96591f5062a117d"
+        },
+        {
+          "name": "track 02",
+          "size": 14347200,
+          "crc32": "49e43706",
+          "md5": "9cca4624e62f04dc398aed22b5370a34",
+          "sha1": "a34bdc73ac1e360b13d0592b501a388e0225e994",
+          "sha256": "481815811decf999f119a991c8d5d64cffaa3c8a81f41e3aedc8dad80444bf40"
+        },
+        {
+          "name": "track 03",
+          "size": 194971392,
+          "crc32": "1696d8a8",
+          "md5": "3b350a327d169481954e27d44582a16d",
+          "sha1": "2d5b398c72cfea4fc7ec63bfe6904d90ce3c1f62",
+          "sha256": "3f9666d471d3d7796091fabacd3afdb3bc16f5bee3f1161547609d78c3e851b0"
+        },
+        {
+          "name": "track 04",
+          "size": 29762208,
+          "crc32": "4c991694",
+          "md5": "12245983de5ef2d13c9a7e46294f0e8a",
+          "sha1": "27c5ed7ce818339260fa95562f0401f5296b78b0",
+          "sha256": "33800f5ebf83e11ae37630101b14e61502bdab23181d9330016e942c9a884dc5"
+        },
+        {
+          "name": "track 05",
+          "size": 44528064,
+          "crc32": "85a53699",
+          "md5": "dbfa10f602177117807e9e007a3bdbed",
+          "sha1": "9839979cec8ffccc648f65c7a37013774aad4b48",
+          "sha256": "121d893ffa15fa88be9f11f0224972158fd05bfbd8d5be6df25abdb11d93782a"
+        },
+        {
+          "name": "track 06",
+          "size": 35491680,
+          "crc32": "cbca968c",
+          "md5": "66af89994d0e5b73db78b71b29fc9884",
+          "sha1": "56531f0a976a476fa1aba36b9fa5e234d1537ace",
+          "sha256": "a5eab4231129ad44b073eaeee375947b2cb67903bf684f957c39b634fc3b4d90"
+        },
+        {
+          "name": "track 07",
+          "size": 32358816,
+          "crc32": "53d49020",
+          "md5": "8adf1644d1ab97c1720f5d0679e0b7b4",
+          "sha1": "a64eb55fe35aa793b5216725899cc33bcd70fd09",
+          "sha256": "babc45326e8c387d93fad15ae4620cc7eea87867296d4afd7f2f82bd377bd9be"
+        },
+        {
+          "name": "track 08",
+          "size": 1258320,
+          "crc32": "63b3b4b3",
+          "md5": "b19278b2cc7899b755aefc37c40110f3",
+          "sha1": "bc3232742f3d578048155807bc9befae4da66ec9",
+          "sha256": "9f19a342b4d6d635bab2f905ca658d879936b75c6229b25da6a9070c847da99f"
+        },
+        {
+          "name": "track 09",
+          "size": 19244064,
+          "crc32": "bdcd9858",
+          "md5": "426d389fb73e572d09feaddda770c6df",
+          "sha1": "b713a89d195487c8a1dfc1bb1159d085e47adaf6",
+          "sha256": "6eb18062375856fba7eeff732d0b748c4ba233586ced070f4f89959e7043d505"
+        },
+        {
+          "name": "track 10",
+          "size": 19305216,
+          "crc32": "b80d34fd",
+          "md5": "89915a47b6b73efb13a61a0d8f0823a3",
+          "sha1": "adcaf43f6db52ad213b581efb259c208f1a6cb5c",
+          "sha256": "e5bfed340ac97a562b0771a74a545711e6f85eaa82120ebcf929de6d54f3bb96"
+        },
+        {
+          "name": "track 11",
+          "size": 28214592,
+          "crc32": "5fde51b6",
+          "md5": "1689667ba0989729134374af8a9203e2",
+          "sha1": "75722a868c626dbaa1684efbaa9d57eea1813613",
+          "sha256": "52d63aaae9a6168d1fc6be987ecc8ad1c8fa17b8ff95c2b4d83b8cc5131feae5"
+        },
+        {
+          "name": "track 12",
+          "size": 28645008,
+          "crc32": "b0d8ab93",
+          "md5": "8f212a61545c70ce989135006059f18e",
+          "sha1": "1c26c761121b87c194b50efc5a78b6493dd05c1f",
+          "sha256": "1159ea8cb86ab09b991fa4fee2b621dce0db1d98f1572a9fc000922d0a39f1f8"
+        },
+        {
+          "name": "track 13",
+          "size": 21433776,
+          "crc32": "9aadbd59",
+          "md5": "f9ba16f1288a13f6f3bfd111bdd998b1",
+          "sha1": "e8d21b5129359c2772a434398b701f139f37866a",
+          "sha256": "e460202f19fdfd9ba24eff3d27954ab4d4c9233f9edde17e243e950447517921"
+        },
+        {
+          "name": "track 14",
+          "size": 16165296,
+          "crc32": "66e8c859",
+          "md5": "121508e94272763b34f71606616bf9ba",
+          "sha1": "89e350426484d7d885ba81555bd20e68a1a48f0b",
+          "sha256": "73360d5b7528e23a5f6b7ac6caa7f43de931f1b92c95fe778505c2f97e85e578"
+        },
+        {
+          "name": "track 15",
+          "size": 29447040,
+          "crc32": "a6492580",
+          "md5": "dc4af920bce93e260671e5f86ac02154",
+          "sha1": "a72779a8273e668ad1d2b6fb32e6ded3e4d5597c",
+          "sha256": "fd47764b66652e32db309f7941b407f26a5ce1114dbb8991afe04d061e41ec73"
+        },
+        {
+          "name": "track 16",
+          "size": 26881008,
+          "crc32": "e5d3db34",
+          "md5": "d888965ec0213056f2c32ec0a061a7b8",
+          "sha1": "cf21eebd918473dc6089c0a99d4a54eb7f703c72",
+          "sha256": "8562b9c97c48e5caaf0e19100e03464ff9af9f3594a20944c56aa8937b92896f"
+        },
+        {
+          "name": "track 17",
+          "size": 21330288,
+          "crc32": "f9ddb036",
+          "md5": "25d5203f313cbe18836c4041b380b694",
+          "sha1": "fa46f76c9da89a068f61a90bbed326de50a9586d",
+          "sha256": "a47d6fe8413aeb5520a606fd30932879111816fce957628e27e532e005341b2f"
+        },
+        {
+          "name": "track 18",
+          "size": 17839920,
+          "crc32": "030ff636",
+          "md5": "91a839a72ceead75abeff807aa8e781d",
+          "sha1": "910d658aeb4202a1c1cea32d9a82f8e8466c331f",
+          "sha256": "341f24b3460012b321aeee7f5f05aabf0ac38ab8802b6b89e7f01b2c761b37af"
+        },
+        {
+          "name": "track 19",
+          "size": 618884112,
+          "crc32": "2e8c5790",
+          "md5": "4857ef87d01a547a97ee61d8f7025fe2",
+          "sha1": "f842522a171759345bcce3593ec3d85c94157326",
+          "sha256": "3b5712eb96f5774f77dfac8fde792b0d928fc7c5d4b5c073a013ee5fb487af68"
+        }
+      ]
+    },
+    {
+      "id": "playstation-us",
+      "name": "PlayStation, USA (SLUS-01106)",
+      "platform": "PlayStation",
+      "developer": "Crystal Dynamics",
+      "boot_file": {
+        "name": "SLUS_011.06",
+        "size": 471040,
+        "sha256": "7f54866dc74f76a32b8e2b6c3715ff0c5e7c60c6729433acfb53e71bb3b2d72b"
+      },
+      "volume_created": "2000-02-28 17:10:53",
+      "files": [
+        {
+          "name": "disc image, one MODE2/2352 track",
+          "size": 349060320,
+          "crc32": "19466cbb",
+          "md5": "b83e9a7525a4bc0a1c4e1c4976ca1393",
+          "sha1": "ffabfddc5d67aa0696a67abef2acf7a14acfd250",
+          "sha256": "42ffa0710a6875ad41da9379fa5db0d8a687091e1cb2e2857a76d866c1696dbe"
+        }
+      ]
+    },
+    {
+      "id": "windows-uk",
+      "name": "Windows, UK",
+      "platform": "Windows",
+      "developer": "LTI Gray Matter",
+      "boot_file": {
+        "name": "WDWRacing.exe",
+        "size": 454656,
+        "sha256": "78a17285cdd52453e584ba48991f9c9062fde3af39a23639e3d6ca5dcb21e458"
+      },
+      "volume_created": "2000-11-10",
+      "files": [
+        {
+          "name": "disc image, ISO 9660",
+          "size": 605708288,
+          "crc32": "0e386ed1",
+          "md5": "5830c073a412f26c3b87c132a04dd086",
+          "sha1": "3f6bae7150a1c532f4f54babbec005780b3cd069",
+          "sha256": "414dde0c9dd7b81de990f2dc6863dd9ecbfdd7dbd5e55d8ecd4558e06e9af3e3"
+        }
+      ]
+    }
+  ]
+}
