@@ -89,6 +89,15 @@ GAME = port.Game(
             for low, high in ((0x18, 0x4C), (0x50, 0x94), (0x98, 0x100))
         ),
     ),
+    waits=(
+        # GLUE_Process -> glue_draw_screen -> glue_draw_element -> lvlselct (0x8C0B3EE0) ->
+        # amStreamOpen (0x8C0E2478) synchronously waits on gdFsRead (0x8C04FAE6) DMA into a
+        # 2 KB stack buffer, which check.c's call-by-call event replay skips as stack memory;
+        # verified end-to-end by runs and rewind across all 13 reference cases.
+        0x8C0AFB60,
+        0x8C0AFEA0,
+        0x8C0AFF80,
+    ),
     unread={
         0x8C0AF9C0: (),  # CKamui global dtor thunk (void(*)(void) via __do_global_dtors)
         0x8C0AFA00: (),  # CKamui_global_ctor thunk (void(*)(void) via __do_global_ctors)
