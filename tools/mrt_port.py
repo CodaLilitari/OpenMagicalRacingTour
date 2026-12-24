@@ -69,6 +69,10 @@ GAME = port.Game(
     unset=(
         0x8C07A5C0,  # DRAW_GetSkyColor writes 3 RGB bytes to a 4-byte stack word and returns all 4 bytes
     ),
+    unread={
+        0x8C06FCC0: (),  # DRAW_TerrainChunks (void, indirect call via gameTracker+0x17E9C at 0x8C083976)
+        0x8C070040: (),  # DRAW_BSPFrustumCull (void, indirect call via gameTracker+0x17EA0 at 0x8C083B1A)
+    },
     leftovers=(
         # Shinobi 16 KiB interrupt stack (sp loaded by IRQ handler in 0x8C049460..);
         # interrupted C routines leave different saved scratch registers below the
