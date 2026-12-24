@@ -66,6 +66,19 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    # Shinobi interrupt entry (0x8C049134 / 0x8C0492E8) saves interrupted scratch registers, SP, and
+    # the full context frame on its 16 KB interrupt stack (0x8C2245E4..0x8C2285E4 from syThrdInitPool).
+    leftovers=(
+        (0x8C049160, 0x8C049164),   # VBR+0x600 stub saved r0
+        (0x8C049468, 0x8C04946C),   # interrupt handler saved task SP
+        (0x8C049478, 0x8C04947C),   # interrupt handler saved r0
+        (0x8C2245E4, 0x8C2285E4),   # 16 KB Shinobi interrupt stack
+        (0x8CFFFF80, 0x8CFFFF84),   # dead macl spilled by 0x8C084500 prologue before mid-frame BeginFrame
+    ),
+    # SoundFileRead (0x8C0D2D20) reads a trailing partial GD-ROM sector via gdFsRead into a 2080-byte
+    # buffer on its own stack; check.c ignores event/HLE writes inside [low, stack), so SoundFileRead
+    # and its direct callers SOUND_AmFileIoCallback / SOUND_InitAudio64 are verified by `runs` & `rewind`.
+    waits=(0x8C0D2D20, 0x8C0D3100, 0x8C0D35C0),
 )
 
 
