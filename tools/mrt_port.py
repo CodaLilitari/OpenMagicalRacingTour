@@ -76,6 +76,20 @@ GAME = port.Game(
         (0x8C196B24, 0x8C196B28),
         (0x8C1A95D4, 0x8C1A95D8),
     ),
+    # Void FX callbacks dispatched through function pointers in 0x8C07F840 (FX_ProcessList)
+    # and 0x8C07F340 (FX_InitQuad dispatch) where callers never read r0.
+    unread={
+        0x8C0804C0: (),
+        0x8C080B60: (),
+        0x8C0819A0: (),
+        0x8C081B60: (),
+        0x8C081CE0: (),
+        0x8C081D40: (),
+        0x8C081DA0: (),
+        0x8C081E60: (),
+        0x8C081EE0: (),
+        0x8C082560: (),
+    },
 )
 
 

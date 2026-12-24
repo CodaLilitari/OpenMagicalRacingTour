@@ -902,3 +902,960 @@ PORT(8c086920) {
     b3_graphics_draw_animated_model_2d(c, (int16_t)c->r[4], (int16_t)c->r[5],
                                        c->r[6], c->r[7], sp + 0u, sp + 4u);
 }
+
+/* ---- visual-effects primitives, ribbons, splashes, and shadows (0x8C0804C0-0x8C082720) ---- */
+
+#define MRT_FX_TRACKER_PTR_ADDR     0x8C1CED4Cu
+#define MRT_FX_SPLASH_OBJ_ADDR      0x8C13D370u
+#define MRT_FX_SHADOW_OBJ_ADDR      0x8C13D2B0u
+#define MRT_FX_GRAVITY_VEC_ADDR     0x8C13CE70u
+#define MRT_FX_PAUSE_FLAG_ADDR      0x8C13CE6Cu
+
+static void fx_integrate_motion(kr_ctx *c, uint32_t fx);
+static void fx_grow_quad(kr_ctx *c, uint32_t fx);
+static void fx_init_quad(kr_ctx *c, uint32_t fx, uint32_t proc, uint32_t mat,
+                         uint32_t face, uint32_t verts, uint32_t pos,
+                         uint32_t vel, uint32_t accel, int16_t lifetime);
+static void fx_water_drop_process(kr_ctx *c, uint32_t fx, uint32_t tracker);
+static uint32_t fx_spawn_model_tris(kr_ctx *c, uint32_t pos, uint32_t model,
+                                    uint32_t tracker, int16_t lifetime, uint32_t mat);
+static uint32_t fx_spawn_water_drop(kr_ctx *c, uint32_t pos, uint32_t vel, uint32_t accel,
+                                    int16_t water_z, uint32_t obj, int16_t model_idx);
+static void fx_spawn_shrink_ring(kr_ctx *c, uint32_t pos, uint32_t obj);
+
+/* 0x8C0804C0: FX_ShadowProcess(fx, tracker) — removes shadow primitive once expired */
+static void fx_shadow_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c0804c0u);
+    FRAME(8);
+    if (*VIEW(int16_t, fx + 0x22u) == 0) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+    }
+}
+PORT(8c0804c0) {
+    fx_shadow_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C080500: FX_CreateGroundShadow(inst, quad_xy, fx_tracker, out_prim0, out_prim1) */
+static void fx_create_ground_shadow(kr_ctx *c, uint32_t inst, uint32_t quad_xy,
+                                    uint32_t fx_tracker, uint32_t out_p0, uint32_t out_p1) {
+    ENTER(0x8c080500u);
+    FRAME(184); /* 0xB8; s_B8 = IN_FRAME(0), s_8C = IN_FRAME(0x2C) */
+
+    uint32_t query = IN_FRAME(0x00u);   /* s_B8 */
+    uint32_t new_pos = IN_FRAME(0x2Cu); /* s_8C */
+
+    int16_t ix = *VIEW(int16_t, inst + 0x58u);
+    int16_t iy = *VIEW(int16_t, inst + 0x5Au);
+    int16_t iz = (int16_t)(*VIEW(int16_t, inst + 0x5Cu) - 4096);
+    *EDIT(int16_t, new_pos + 0u) = ix;
+    *EDIT(int16_t, new_pos + 2u) = iy;
+    *EDIT(int16_t, new_pos + 4u) = iz;
+    *EDIT(int16_t, new_pos + 6u) = 0;
+
+    *EDIT(uint32_t, query + 0x28u) = inst;
+    *EDIT(uint32_t, query + 0x14u) = new_pos;
+    *EDIT(uint32_t, query + 0x18u) = inst + 0x58u;
+    *EDIT(uint32_t, query + 0x24u) = 9u;
+
+    *EDIT(uint32_t, inst + 0x10u) |= 0x40u;
+    c->r[4] = query;
+    c->r[5] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    CALL(0x8C0C0D80u);
+    *EDIT(uint32_t, inst + 0x10u) &= ~0x40u;
+
+    if (*VIEW(uint32_t, query) != 3u) return;
+    int32_t nz = *VIEW(int16_t, query + 0x10u);
+    if (nz <= 255) return;
+
+    int32_t nx = *VIEW(int16_t, query + 0x0Cu);
+    int32_t ny = *VIEW(int16_t, query + 0x0Eu);
+
+    int16_t x0 = *VIEW(int16_t, quad_xy + 0x00u), y0 = *VIEW(int16_t, quad_xy + 0x02u);
+    int16_t x1 = *VIEW(int16_t, quad_xy + 0x04u), y1 = *VIEW(int16_t, quad_xy + 0x06u);
+    int16_t x2 = *VIEW(int16_t, quad_xy + 0x08u), y2 = *VIEW(int16_t, quad_xy + 0x0Au);
+    int16_t x3 = *VIEW(int16_t, quad_xy + 0x0Cu), y3 = *VIEW(int16_t, quad_xy + 0x0Eu);
+
+    int16_t z0 = (int16_t)b3_sdivsi3(c, (-x0 * nx) - (y0 * ny), nz);
+    int16_t z1 = (int16_t)b3_sdivsi3(c, (-x1 * nx) - (y1 * ny), nz);
+    int16_t z2 = (int16_t)b3_sdivsi3(c, (-x2 * nx) - (y2 * ny), nz);
+    int16_t z3 = (int16_t)b3_sdivsi3(c, (-x3 * nx) - (y3 * ny), nz);
+
+    c->r[4] = fx_tracker;
+    CALL(0x8C07E640u);
+    uint32_t mat = c->r[0];
+    if (!mat) return;
+
+    c->r[4] = mat + 12u;
+    CALL(0x8C08F4E0u);  /* MATH3D_SetIdentityMatrix */
+    *EDIT(uint32_t, mat + 0x20u) = 0u;
+    *EDIT(uint32_t, mat + 0x24u) = 0u;
+    *EDIT(uint32_t, mat + 0x28u) = 0u;
+
+    c->r[4] = fx_tracker;
+    CALL(0x8C07E6C0u);
+    uint32_t p0 = c->r[0];
+    *EDIT(uint32_t, out_p0) = p0;
+
+    c->r[4] = fx_tracker;
+    CALL(0x8C07E6C0u);
+    uint32_t p1 = c->r[0];
+    *EDIT(uint32_t, out_p1) = p1;
+
+    if (!p0 || !p1) {
+        if (p0) {
+            c->r[4] = fx_tracker + 0x15018u;
+            c->r[5] = p0;
+            CALL(0x8C0B4F40u);
+        }
+        if (p1) {
+            c->r[4] = fx_tracker + 0x15018u;
+            c->r[5] = p1;
+            CALL(0x8C0B4F40u);
+        }
+        return;
+    }
+
+    int16_t px = *VIEW(int16_t, new_pos + 0u);
+    int16_t py = *VIEW(int16_t, new_pos + 2u);
+    int16_t pz = *VIEW(int16_t, new_pos + 4u);
+
+    *EDIT(int16_t, p0 + 0x1Cu) = px;
+    *EDIT(int16_t, p0 + 0x1Eu) = py;
+    *EDIT(int16_t, p0 + 0x20u) = pz;
+    *EDIT(int16_t, p0 + 0x24u) = x1;
+    *EDIT(int16_t, p0 + 0x26u) = y1;
+    *EDIT(int16_t, p0 + 0x28u) = z1;
+    *EDIT(int16_t, p0 + 0x2Cu) = x2;
+    *EDIT(int16_t, p0 + 0x2Eu) = y2;
+    *EDIT(int16_t, p0 + 0x30u) = z2;
+    *EDIT(int16_t, p0 + 0x34u) = x0;
+    *EDIT(int16_t, p0 + 0x36u) = y0;
+    *EDIT(int16_t, p0 + 0x38u) = z0;
+    *EDIT(uint32_t, p0 + 0x14u) = mat;
+    *EDIT(uint32_t, p0 + 0x10u) = 0x8C0804C0u;
+    *EDIT(int16_t, p0 + 0x22u) = 1;
+
+    *EDIT(int16_t, p1 + 0x1Cu) = px;
+    *EDIT(int16_t, p1 + 0x1Eu) = py;
+    *EDIT(int16_t, p1 + 0x20u) = pz;
+    *EDIT(int16_t, p1 + 0x24u) = x2;
+    *EDIT(int16_t, p1 + 0x26u) = y2;
+    *EDIT(int16_t, p1 + 0x28u) = z2;
+    *EDIT(int16_t, p1 + 0x2Cu) = x3;
+    *EDIT(int16_t, p1 + 0x2Eu) = y3;
+    *EDIT(int16_t, p1 + 0x30u) = z3;
+    *EDIT(int16_t, p1 + 0x34u) = x0;
+    *EDIT(int16_t, p1 + 0x36u) = y0;
+    *EDIT(int16_t, p1 + 0x38u) = z0;
+    *EDIT(uint32_t, p1 + 0x14u) = mat;
+    *EDIT(uint32_t, p1 + 0x10u) = 0x8C0804C0u;
+    *EDIT(int16_t, p1 + 0x22u) = 1;
+
+    uint32_t shadow_obj = *VIEW(uint32_t, MRT_FX_SHADOW_OBJ_ADDR);
+    if (shadow_obj) {
+        *EDIT(uint32_t, p0 + 0x0Cu) |= 1u;
+        *EDIT(uint32_t, p1 + 0x0Cu) |= 1u;
+        uint32_t faces = *VIEW(uint32_t, *VIEW(uint32_t, *VIEW(uint32_t, shadow_obj + 0x10u)) + 0x14u);
+        *EDIT(uint32_t, p0 + 0x08u) = *VIEW(uint32_t, faces + 0x08u);
+        *EDIT(uint32_t, p1 + 0x08u) = *VIEW(uint32_t, faces + 0x14u);
+        *EDIT(uint32_t, p0 + 0x18u) = 0x26808080u;
+        *EDIT(uint32_t, p1 + 0x18u) = 0x26808080u;
+    }
+
+    c->r[4] = fx_tracker + 0x15010u;
+    c->r[5] = *VIEW(uint32_t, out_p0);
+    CALL(0x8C0B4F40u);
+
+    c->r[4] = fx_tracker + 0x15010u;
+    c->r[5] = *VIEW(uint32_t, out_p1);
+    CALL(0x8C0B4F40u);
+}
+PORT(8c080500) {
+    uint32_t out_p1 = *VIEW(uint32_t, c->r[15]);
+    fx_create_ground_shadow(c, c->r[4], c->r[5], c->r[6], c->r[7], out_p1);
+}
+
+/* 0x8C080B60: FX_RibbonProcess(fx, tracker) */
+static void fx_ribbon_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c080b60u);
+    FRAME(16);
+
+    int16_t life = *VIEW(int16_t, fx + 0x22u);
+    if (life > 0) {
+        life = (int16_t)(life - 1);
+        *EDIT(int16_t, fx + 0x22u) = life;
+    }
+    if (life == 0) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+        return;
+    }
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x2000u;
+    *EDIT(int16_t, fx + 0x26u) = (int16_t)(*VIEW(int16_t, fx + 0x26u) - *VIEW(int16_t, fx + 0x44u));
+    *EDIT(int16_t, fx + 0x36u) = (int16_t)(*VIEW(int16_t, fx + 0x36u) - *VIEW(int16_t, fx + 0x48u));
+
+    fx_integrate_motion(c, fx);
+
+    if (*VIEW(uint32_t, fx + 0x0Cu) & 4u) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E900u);
+    }
+
+    uint32_t mat = *VIEW(uint32_t, fx + 0x14u);
+    uint32_t mflags = *VIEW(uint32_t, mat + 0x08u);
+    if ((mflags & 2u) == 0u) {
+        *EDIT(uint32_t, mat + 0x08u) = mflags | 2u;
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        c->r[4] = mat + 12u;
+        c->r[5] = *VIEW(uint32_t, gt + 0x64u);
+        c->r[6] = fx + 0x1Cu;
+        c->r[7] = 0u;
+        CALL(0x8C07ED00u);
+    }
+}
+PORT(8c080b60) {
+    fx_ribbon_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C0811E0: FX_SpawnSplineRibbon(spline_data, model, mat, tracker) */
+static void fx_spawn_spline_ribbon(kr_ctx *c, uint32_t spline_data, uint32_t model,
+                                   uint32_t mat, uint32_t tracker) {
+    ENTER(0x8c0811e0u);
+    FRAME(28);
+
+    if (*VIEW(uint32_t, spline_data + 0u) == 0u && *VIEW(uint32_t, spline_data + 8u) == 0u) {
+        CALL(0x8C085B40u);  /* GAMEPAD_Clear */
+    }
+    if (!mat) {
+        c->r[4] = tracker;
+        CALL(0x8C07E640u);
+        mat = c->r[0];
+    }
+    if (!mat) return;
+
+    uint32_t pos = *VIEW(uint32_t, *VIEW(uint32_t, spline_data + 0u)) + 2u;
+    uint32_t fx;
+    ON_STACK(4) {
+        fx = fx_spawn_model_tris(c, pos, model, tracker, -2, mat);
+    }
+    if (!fx) return;
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x200u;
+    *EDIT(uint32_t, fx + 0x4Cu) = spline_data;
+    *EDIT(int16_t, fx + 0x22u) = -2;
+
+    uint32_t prev = *VIEW(uint32_t, fx + 0x04u);
+    if (prev) {
+        *EDIT(uint32_t, prev + 0x0Cu) |= 0x200u;
+        *EDIT(uint32_t, prev + 0x4Cu) = spline_data;
+        *EDIT(int16_t, prev + 0x22u) = -2;
+    }
+
+    uint32_t sp0 = *VIEW(uint32_t, spline_data + 0u);
+    if (sp0) {
+        c->r[4] = sp0;
+        c->r[5] = fx + 0x50u;
+        CALL(0x8C09D440u);
+        if (prev) {
+            *EDIT(int16_t, prev + 0x50u) = *VIEW(int16_t, fx + 0x50u);
+            *EDIT(int16_t, prev + 0x52u) = *VIEW(int16_t, fx + 0x52u);
+        }
+    }
+
+    uint32_t sp1 = *VIEW(uint32_t, spline_data + 8u);
+    if (sp1) {
+        c->r[4] = sp1;
+        c->r[5] = fx + 0x54u;
+        CALL(0x8C09D440u);
+        if (prev) {
+            *EDIT(int16_t, prev + 0x54u) = *VIEW(int16_t, fx + 0x54u);
+            *EDIT(int16_t, prev + 0x56u) = *VIEW(int16_t, fx + 0x56u);
+        }
+    }
+}
+PORT(8c0811e0) {
+    fx_spawn_spline_ribbon(c, c->r[4], c->r[5], c->r[6], c->r[7]);
+}
+
+/* 0x8C081300: FX_SpawnModelTris(pos, model, tracker, lifetime, mat) -> last FXPrim* */
+static uint32_t fx_spawn_model_tris(kr_ctx *c, uint32_t pos, uint32_t model,
+                                    uint32_t tracker, int16_t lifetime, uint32_t mat) {
+    ENTER(0x8c081300u);
+    FRAME(64);
+
+    if (!model) return 0u;
+
+    uint32_t face = *VIEW(uint32_t, model + 0x14u);
+    uint32_t fx = 0u;
+    for (int i = 0; i <= 1; i++) {
+        c->r[4] = tracker;
+        CALL(0x8C07E6C0u);
+        fx = c->r[0];
+        if (!fx) break;
+
+        uint32_t verts = *VIEW(uint32_t, model + 0x08u);
+        uint32_t v0 = verts + ((uint32_t)(uint16_t)*VIEW(int16_t, face + 0u) << 3);
+        uint32_t v1 = verts + ((uint32_t)(uint16_t)*VIEW(int16_t, face + 2u) << 3);
+        uint32_t v2 = verts + ((uint32_t)(uint16_t)*VIEW(int16_t, face + 4u) << 3);
+
+        *EDIT(int16_t, fx + 0x1Cu) = *VIEW(int16_t, pos + 0u);
+        *EDIT(int16_t, fx + 0x1Eu) = *VIEW(int16_t, pos + 2u);
+        *EDIT(int16_t, fx + 0x20u) = *VIEW(int16_t, pos + 4u);
+
+        *EDIT(int16_t, fx + 0x24u) = *VIEW(int16_t, v0 + 0u);
+        *EDIT(int16_t, fx + 0x26u) = *VIEW(int16_t, v0 + 2u);
+        *EDIT(int16_t, fx + 0x28u) = *VIEW(int16_t, v0 + 4u);
+
+        *EDIT(int16_t, fx + 0x2Cu) = *VIEW(int16_t, v1 + 0u);
+        *EDIT(int16_t, fx + 0x2Eu) = *VIEW(int16_t, v1 + 2u);
+        *EDIT(int16_t, fx + 0x30u) = *VIEW(int16_t, v1 + 4u);
+
+        *EDIT(int16_t, fx + 0x34u) = *VIEW(int16_t, v2 + 0u);
+        *EDIT(int16_t, fx + 0x36u) = *VIEW(int16_t, v2 + 2u);
+        *EDIT(int16_t, fx + 0x38u) = *VIEW(int16_t, v2 + 4u);
+
+        *EDIT(int16_t, fx + 0x22u) = lifetime;
+
+        c->r[4] = fx;
+        c->r[5] = face;
+        c->r[6] = model;
+        CALL(0x8C07E720u);
+
+        if (*VIEW(uint32_t, fx + 0x0Cu) & 4u) {
+            if (lifetime == 0) *EDIT(int16_t, fx + 0x22u) = -1;
+        } else if (*VIEW(int16_t, fx + 0x22u) == -1) {
+            *EDIT(int16_t, fx + 0x22u) = 30;
+        }
+
+        *EDIT(uint32_t, fx + 0x0Cu) |= 2u;
+        *EDIT(uint32_t, fx + 0x10u) = 0x8C07EDE0u;
+        *EDIT(uint32_t, fx + 0x14u) = mat;
+
+        c->r[4] = tracker + 0x15010u;
+        c->r[5] = fx;
+        CALL(0x8C0B4F40u);
+
+        face += 12u;
+        if (i == 0) SPEND(146);
+    }
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    c->r[4] = mat + 12u;
+    c->r[5] = *VIEW(uint32_t, gt + 0x64u);
+    c->r[6] = pos;
+    c->r[7] = 0u;
+    CALL(0x8C07ED00u);
+    return fx;
+}
+PORT(8c081300) {
+    uint32_t mat = *VIEW(uint32_t, c->r[15]);
+    c->r[0] = fx_spawn_model_tris(c, c->r[4], c->r[5], c->r[6], (int16_t)c->r[7], mat);
+}
+
+/* 0x8C081640: FX_SetVelocityPair(fx, vx, vy, vz) */
+static void fx_set_velocity_pair(kr_ctx *c, uint32_t fx, int16_t vx, int16_t vy, int16_t vz) {
+    ENTER(0x8c081640u);
+    if (!fx) return;
+    *EDIT(uint32_t, fx + 0x0Cu) &= ~2u;
+    *EDIT(int16_t, fx + 0x4Cu) = vx;
+    *EDIT(int16_t, fx + 0x4Eu) = vy;
+    *EDIT(int16_t, fx + 0x50u) = vz;
+
+    uint32_t prev = *VIEW(uint32_t, fx + 0x04u);
+    if (prev) {
+        *EDIT(uint32_t, prev + 0x0Cu) &= ~2u;
+        *EDIT(int16_t, prev + 0x4Cu) = vx;
+        *EDIT(int16_t, prev + 0x4Eu) = vy;
+        *EDIT(int16_t, prev + 0x50u) = vz;
+    }
+}
+PORT(8c081640) {
+    fx_set_velocity_pair(c, c->r[4], (int16_t)c->r[5], (int16_t)c->r[6], (int16_t)c->r[7]);
+}
+
+/* 0x8C081780: FX_IntegrateMotion(fx) — Euler step vel += accel, pos += vel */
+static void fx_integrate_motion(kr_ctx *c, uint32_t fx) {
+    ENTER(0x8c081780u);
+    int16_t vx = (int16_t)(*VIEW(int16_t, fx + 0x4Cu) + *VIEW(int16_t, fx + 0x52u));
+    int16_t vy = (int16_t)(*VIEW(int16_t, fx + 0x4Eu) + *VIEW(int16_t, fx + 0x54u));
+    int16_t vz = (int16_t)(*VIEW(int16_t, fx + 0x50u) + *VIEW(int16_t, fx + 0x56u));
+    *EDIT(int16_t, fx + 0x4Cu) = vx;
+    *EDIT(int16_t, fx + 0x4Eu) = vy;
+    *EDIT(int16_t, fx + 0x50u) = vz;
+    *EDIT(int16_t, fx + 0x1Cu) = (int16_t)(*VIEW(int16_t, fx + 0x1Cu) + vx);
+    *EDIT(int16_t, fx + 0x1Eu) = (int16_t)(*VIEW(int16_t, fx + 0x1Eu) + vy);
+    *EDIT(int16_t, fx + 0x20u) = (int16_t)(*VIEW(int16_t, fx + 0x20u) + vz);
+}
+PORT(8c081780) {
+    fx_integrate_motion(c, c->r[4]);
+}
+
+/* 0x8C0817E0: FX_InitQuad(fx, proc, mat, face, verts, pos, vel, accel, lifetime) */
+static void fx_init_quad(kr_ctx *c, uint32_t fx, uint32_t proc, uint32_t mat,
+                         uint32_t face, uint32_t verts, uint32_t pos,
+                         uint32_t vel, uint32_t accel, int16_t lifetime) {
+    ENTER(0x8c0817e0u);
+    FRAME(56);
+
+    if (mat) {
+        c->r[4] = mat + 12u;
+        CALL(0x8C08F4E0u);  /* MATH3D_SetIdentityMatrix */
+    }
+
+    *EDIT(int16_t, fx + 0x1Cu) = *VIEW(int16_t, pos + 0u);
+    *EDIT(int16_t, fx + 0x1Eu) = *VIEW(int16_t, pos + 2u);
+    *EDIT(int16_t, fx + 0x20u) = *VIEW(int16_t, pos + 4u);
+
+    *EDIT(int16_t, fx + 0x24u) = *VIEW(int16_t, verts + 0x00u);
+    *EDIT(int16_t, fx + 0x26u) = *VIEW(int16_t, verts + 0x02u);
+    *EDIT(int16_t, fx + 0x28u) = *VIEW(int16_t, verts + 0x04u);
+
+    *EDIT(int16_t, fx + 0x2Cu) = *VIEW(int16_t, verts + 0x18u);
+    *EDIT(int16_t, fx + 0x2Eu) = *VIEW(int16_t, verts + 0x1Au);
+    *EDIT(int16_t, fx + 0x30u) = *VIEW(int16_t, verts + 0x1Cu);
+
+    *EDIT(int16_t, fx + 0x34u) = *VIEW(int16_t, verts + 0x10u);
+    *EDIT(int16_t, fx + 0x36u) = *VIEW(int16_t, verts + 0x12u);
+    *EDIT(int16_t, fx + 0x38u) = *VIEW(int16_t, verts + 0x14u);
+
+    *EDIT(int16_t, fx + 0x3Cu) = *VIEW(int16_t, verts + 0x08u);
+    *EDIT(int16_t, fx + 0x3Eu) = *VIEW(int16_t, verts + 0x0Au);
+    *EDIT(int16_t, fx + 0x40u) = *VIEW(int16_t, verts + 0x0Cu);
+
+    uint32_t old_flags = *VIEW(uint32_t, fx + 0x0Cu);
+    *EDIT(uint32_t, fx + 0x0Cu) = old_flags | 8u;
+    if (*VIEW(int8_t, face + 7u) & 2) {
+        *EDIT(uint32_t, fx + 0x0Cu) = old_flags | 9u;
+        uint32_t tpage = *VIEW(uint32_t, face + 8u);
+        *EDIT(uint32_t, fx + 0x08u) = tpage;
+        *EDIT(uint32_t, fx + 0x18u) = (*VIEW(uint32_t, tpage + 0x0Cu) & 0x03FFFFFFu) | 0x2C000000u;
+    } else {
+        *EDIT(uint32_t, fx + 0x0Cu) = (old_flags | 8u) & ~1u;
+        *EDIT(uint32_t, fx + 0x18u) = (*VIEW(uint32_t, face + 8u) & 0x03FFFFFFu) | 0x28000000u;
+    }
+
+    *EDIT(uint32_t, fx + 0x10u) = proc ? proc : 0x8C07EA00u;
+    *EDIT(uint32_t, fx + 0x14u) = mat;
+
+    if (vel) {
+        *EDIT(int16_t, fx + 0x4Cu) = *VIEW(int16_t, vel + 0u);
+        *EDIT(int16_t, fx + 0x4Eu) = *VIEW(int16_t, vel + 2u);
+        *EDIT(int16_t, fx + 0x50u) = *VIEW(int16_t, vel + 4u);
+    } else {
+        *EDIT(int16_t, fx + 0x4Cu) = 0;
+        *EDIT(int16_t, fx + 0x4Eu) = 0;
+        *EDIT(int16_t, fx + 0x50u) = 0;
+    }
+
+    if (accel) {
+        *EDIT(int16_t, fx + 0x52u) = *VIEW(int16_t, accel + 0u);
+        *EDIT(int16_t, fx + 0x54u) = *VIEW(int16_t, accel + 2u);
+        *EDIT(int16_t, fx + 0x56u) = *VIEW(int16_t, accel + 4u);
+    } else {
+        *EDIT(int16_t, fx + 0x52u) = 0;
+        *EDIT(int16_t, fx + 0x54u) = 0;
+        *EDIT(int16_t, fx + 0x56u) = 0;
+    }
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x4000u;
+    *EDIT(int16_t, fx + 0x22u) = lifetime;
+}
+PORT(8c0817e0) {
+    uint32_t sp = c->r[15];
+    fx_init_quad(c, c->r[4], c->r[5], c->r[6],
+                 *VIEW(uint32_t, sp + 0x00u), *VIEW(uint32_t, sp + 0x04u),
+                 *VIEW(uint32_t, sp + 0x08u), *VIEW(uint32_t, sp + 0x0Cu),
+                 *VIEW(uint32_t, sp + 0x10u), *VIEW(int16_t, sp + 0x18u));
+}
+
+/* 0x8C0819A0: FX_InitQuadWrapper — forwards all 10 arguments to FX_InitQuad */
+static void fx_init_quad_wrapper(kr_ctx *c, uint32_t fx, uint32_t proc, uint32_t mat,
+                                 uint32_t face, uint32_t verts, uint32_t pos,
+                                 uint32_t vel, uint32_t accel, int16_t lifetime) {
+    ENTER(0x8c0819a0u);
+    FRAME(48);
+    fx_init_quad(c, fx, proc, mat, face, verts, pos, vel, accel, lifetime);
+}
+PORT(8c0819a0) {
+    uint32_t sp = c->r[15];
+    fx_init_quad_wrapper(c, c->r[4], c->r[5], c->r[6],
+                         *VIEW(uint32_t, sp + 0x00u), *VIEW(uint32_t, sp + 0x04u),
+                         *VIEW(uint32_t, sp + 0x08u), *VIEW(uint32_t, sp + 0x0Cu),
+                         *VIEW(uint32_t, sp + 0x10u), *VIEW(int16_t, sp + 0x18u));
+}
+
+/* 0x8C081A00: FX_GrowQuad(fx) — expands quad half-extents toward max_extent */
+static void fx_grow_quad(kr_ctx *c, uint32_t fx) {
+    ENTER(0x8c081a00u);
+    uint32_t flags = *VIEW(uint32_t, fx + 0x0Cu);
+    int16_t step = *VIEW(int16_t, fx + 0x48u);
+    int16_t limit = *VIEW(int16_t, fx + 0x4Au);
+    uint32_t off0, off1;
+
+    if (flags & 0x10000u) {
+        off0 = 0x28u;
+        off1 = 0x38u;
+    } else if (flags & 0x2000u) {
+        off0 = 0x26u;
+        off1 = 0x36u;
+    } else {
+        return;
+    }
+
+    int16_t v0 = (int16_t)(*VIEW(int16_t, fx + off0) + step);
+    *EDIT(int16_t, fx + off0) = (v0 > limit) ? limit : v0;
+
+    int16_t v1 = (int16_t)(*VIEW(int16_t, fx + off1) + step);
+    *EDIT(int16_t, fx + off1) = (v1 > limit) ? limit : v1;
+}
+PORT(8c081a00) {
+    fx_grow_quad(c, c->r[4]);
+}
+
+/* 0x8C081AA0: FX_RandomizeSpin(fx) */
+static void fx_randomize_spin(kr_ctx *c, uint32_t fx) {
+    ENTER(0x8c081aa0u);
+    FRAME(20);
+
+    CALL(0x8C084FA0u);
+    *EDIT(int8_t, fx + 0x49u) = (int8_t)((c->r[0] & 63u) - 16u);
+
+    CALL(0x8C084FA0u);
+    *EDIT(int16_t, fx + 0x4Au) = (int16_t)(int8_t)((c->r[0] & 63u) - 16u);
+
+    CALL(0x8C084FA0u);
+    *EDIT(int8_t, fx + 0x4Bu) = (int8_t)((c->r[0] & 63u) - 16u);
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x80u;
+    uint32_t mat = *VIEW(uint32_t, fx + 0x14u) + 12u;
+
+    c->r[4] = mat;
+    CALL(0x8C08F4E0u);
+
+    CALL(0x8C084FA0u);
+    c->r[4] = c->r[0] & 4095u;
+    c->r[5] = *VIEW(uint32_t, fx + 0x14u) + 12u;
+    CALL(0x8C061840u);
+
+    CALL(0x8C084FA0u);
+    c->r[4] = c->r[0] & 4095u;
+    c->r[5] = *VIEW(uint32_t, fx + 0x14u) + 12u;
+    CALL(0x8C061D80u);
+
+    CALL(0x8C084FA0u);
+    c->r[4] = c->r[0] & 4095u;
+    c->r[5] = *VIEW(uint32_t, fx + 0x14u) + 12u;
+    CALL(0x8C0622C0u);
+}
+PORT(8c081aa0) {
+    fx_randomize_spin(c, c->r[4]);
+}
+
+/* 0x8C081B60: FX_CountdownIfActive(fx, tracker) */
+static void fx_countdown_if_active(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081b60u);
+    FRAME(8);
+    if (*VIEW(uint32_t, MRT_FX_PAUSE_FLAG_ADDR) != 0u) return;
+    int16_t life = *VIEW(int16_t, fx + 0x22u);
+    if (life > 0) {
+        life = (int16_t)(life - 1);
+        *EDIT(int16_t, fx + 0x22u) = life;
+    }
+    if (life == 0) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+    }
+}
+PORT(8c081b60) {
+    fx_countdown_if_active(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081CE0: FX_GrowSplashProcess(fx, tracker) */
+static void fx_grow_splash_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081ce0u);
+    FRAME(16);
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x2000u;
+    fx_grow_quad(c, fx);
+    fx_water_drop_process(c, fx, tracker);
+    if (*VIEW(uint32_t, fx + 0x0Cu) & 4u) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E900u);
+    }
+}
+PORT(8c081ce0) {
+    fx_grow_splash_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081D40: FX_MotionCountdownProcess(fx, tracker) */
+static void fx_motion_countdown_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081d40u);
+    FRAME(16);
+    fx_integrate_motion(c, fx);
+    int16_t timer = (int16_t)(*VIEW(int16_t, fx + 0x48u) - 1);
+    *EDIT(int16_t, fx + 0x48u) = timer;
+    if (timer == -1) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+    }
+}
+PORT(8c081d40) {
+    fx_motion_countdown_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081DA0: FX_DampedMotionProcess(fx, tracker) */
+static void fx_damped_motion_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081da0u);
+    FRAME(24);
+    int16_t timer = (int16_t)(*VIEW(int16_t, fx + 0x48u) - 1);
+    *EDIT(int16_t, fx + 0x48u) = timer;
+    if (timer <= 0) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+        return;
+    }
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x2000u;
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    c->r[4] = *VIEW(uint32_t, fx + 0x14u) + 12u;
+    c->r[5] = *VIEW(uint32_t, gt + 0x64u);
+    c->r[6] = fx + 0x1Cu;
+    c->r[7] = 0u;
+    CALL(0x8C07ED00u);
+
+    fx_integrate_motion(c, fx);
+
+    for (uint32_t off = 0x4Cu; off <= 0x50u; off += 2u) {
+        c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, fx + off);
+        c->r[5] = (uint32_t)(int32_t)*VIEW(int16_t, fx + 0x58u);
+        CALL(0x8C097BC0u);
+        *EDIT(int16_t, fx + off) = (int16_t)c->r[0];
+    }
+}
+PORT(8c081da0) {
+    fx_damped_motion_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081E60: FX_InstanceNotifyProcess(fx, tracker) */
+static void fx_instance_notify_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081e60u);
+    FRAME(8);
+    uint32_t inst = *VIEW(uint32_t, fx + 0x5Cu);
+    int16_t timer = (int16_t)(*VIEW(int16_t, fx + 0x48u) - 1);
+    *EDIT(int16_t, fx + 0x48u) = timer;
+    if (timer <= 0) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+        return;
+    }
+    uint32_t proc = *VIEW(uint32_t, inst + 0xF8u);
+    if (proc) {
+        c->r[4] = inst;
+        c->r[5] = 0u;
+        c->r[6] = 2013u;
+        c->r[7] = fx;
+        CALL(proc);
+    }
+}
+PORT(8c081e60) {
+    fx_instance_notify_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081EE0: FX_RippleFadeProcess(fx, tracker) */
+static void fx_ripple_fade_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081ee0u);
+    FRAME(16);
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x10000u;
+    fx_grow_quad(c, fx);
+
+    int16_t max_r = *VIEW(int16_t, fx + 0x4Au);
+    if (*VIEW(int16_t, fx + 0x28u) == max_r) {
+        c->r[4] = fx;
+        c->r[5] = tracker;
+        CALL(0x8C07E5E0u);
+        return;
+    }
+    if (max_r != 0) {
+        int32_t q = b3_sdivsi3(c, (int32_t)*VIEW(int16_t, fx + 0x28u) << 7, (int32_t)max_r);
+        uint32_t nq = (uint32_t)(-q);
+        uint32_t rgb = (nq + 127u) | ((nq << 8) + 0x7F00u) | ((nq << 16) + 0x7F0000u);
+        *EDIT(uint32_t, fx + 0x18u) = (*VIEW(uint32_t, fx + 0x18u) & 0xFE000000u) | rgb;
+    }
+}
+PORT(8c081ee0) {
+    fx_ripple_fade_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C081F80: FX_WaterDropProcess(fx, tracker) */
+static void fx_water_drop_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c081f80u);
+    FRAME(32);
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    c->r[4] = *VIEW(uint32_t, fx + 0x14u) + 12u;
+    c->r[5] = *VIEW(uint32_t, gt + 0x64u);
+    c->r[6] = fx + 0x1Cu;
+    c->r[7] = 0u;
+    CALL(0x8C07ED00u);
+
+    int was_below = (*VIEW(int16_t, fx + 0x22u) > *VIEW(int16_t, fx + 0x20u));
+    fx_integrate_motion(c, fx);
+
+    int16_t water_z = *VIEW(int16_t, fx + 0x22u);
+    int now_below = (water_z > *VIEW(int16_t, fx + 0x20u));
+    if (was_below == now_below) return;
+
+    *EDIT(int16_t, fx + 0x20u) = water_z;
+    uint32_t obj = *VIEW(uint32_t, fx + 0x44u);
+    if (obj) {
+        *EDIT(uint32_t, fx + 0x0Cu) |= 0x8000u;
+        uint32_t m0 = *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x10u));
+        ON_STACK(20) {
+            *EDIT(uint32_t, c->r[15] + 0x00u) = 0u;
+            *EDIT(uint32_t, c->r[15] + 0x04u) = *VIEW(uint32_t, MRT_FX_TRACKER_PTR_ADDR);
+            *EDIT(uint32_t, c->r[15] + 0x08u) = 0x8C0817E0u;
+            *EDIT(uint32_t, c->r[15] + 0x0Cu) = 0x8C081EE0u;
+            *EDIT(uint32_t, c->r[15] + 0x10u) = 0u;
+            c->r[4] = m0;
+            c->r[5] = *VIEW(uint32_t, m0 + 0x14u);
+            c->r[6] = fx + 0x1Cu;
+            c->r[7] = 0u;
+            CALL(0x8C07F440u);
+        }
+        uint32_t ripple = c->r[0];
+        if (ripple) {
+            CALL(0x8C084FA0u);
+            uint32_t r = c->r[0] & 4095u;
+            *EDIT(uint32_t, ripple + 0x0Cu) |= 0x10000u;
+            *EDIT(int16_t, ripple + 0x28u) = (int16_t)(r >> 1);
+            *EDIT(int16_t, ripple + 0x38u) = (int16_t)(r >> 2);
+            *EDIT(int16_t, ripple + 0x48u) = (int16_t)((r >> 3) + 1u);
+            *EDIT(int16_t, ripple + 0x4Au) = (int16_t)(r * 3u);
+        }
+    }
+
+    c->r[4] = fx;
+    c->r[5] = tracker;
+    CALL(0x8C07E5E0u);
+}
+PORT(8c081f80) {
+    fx_water_drop_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C0820C0: FX_SpawnWaterDrop(pos, vel, accel, water_z, obj, model_idx) -> FXPrim* or 0 */
+static uint32_t fx_spawn_water_drop(kr_ctx *c, uint32_t pos, uint32_t vel, uint32_t accel,
+                                    int16_t water_z, uint32_t obj, int16_t model_idx) {
+    ENTER(0x8c0820c0u);
+    FRAME(36);
+
+    if (!obj) return 0u;
+    if ((int32_t)model_idx > (int32_t)*VIEW(int16_t, obj + 0x0Cu) - 1) return 0u;
+
+    uint32_t model = *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x10u) + ((uint32_t)(int32_t)model_idx << 2));
+    *EDIT(uint32_t, IN_FRAME(0x00u)) = accel;
+    *EDIT(uint32_t, IN_FRAME(0x04u)) = *VIEW(uint32_t, MRT_FX_TRACKER_PTR_ADDR);
+    *EDIT(uint32_t, IN_FRAME(0x08u)) = 0x8C0817E0u;
+    *EDIT(uint32_t, IN_FRAME(0x0Cu)) = 0x8C081F80u;
+    *EDIT(uint32_t, IN_FRAME(0x10u)) = (uint32_t)(int32_t)water_z;
+
+    c->r[4] = model;
+    c->r[5] = *VIEW(uint32_t, model + 0x14u) + 12u;
+    c->r[6] = pos;
+    c->r[7] = vel;
+    CALL(0x8C07F440u);
+
+    uint32_t fx = c->r[0];
+    if (!fx) return 0u;
+
+    *EDIT(uint32_t, fx + 0x44u) = obj;
+    uint32_t anim_tex = *VIEW(uint32_t, model + 0x1Cu);
+    if (anim_tex) {
+        uint32_t tpage = *VIEW(uint32_t, fx + 0x08u);
+        *EDIT(uint32_t, fx + 0x0Cu) |= 4u;
+        *EDIT(uint32_t, fx + 0x60u) = *VIEW(uint32_t, tpage + 0x00u);
+        *EDIT(uint32_t, fx + 0x64u) = *VIEW(uint32_t, tpage + 0x04u);
+        *EDIT(uint32_t, fx + 0x68u) = *VIEW(uint32_t, tpage + 0x08u);
+        *EDIT(uint32_t, fx + 0x6Cu) = *VIEW(uint32_t, tpage + 0x0Cu);
+        *EDIT(uint32_t, fx + 0x70u) = anim_tex + 4u;
+        *EDIT(int16_t, fx + 0x74u) = 0;
+    }
+    return fx;
+}
+PORT(8c0820c0) {
+    uint32_t sp = c->r[15];
+    uint32_t obj = *VIEW(uint32_t, sp + 0u);
+    int16_t model_idx = *VIEW(int16_t, sp + 4u);
+    c->r[0] = fx_spawn_water_drop(c, c->r[4], c->r[5], c->r[6], (int16_t)c->r[7], obj, model_idx);
+}
+
+/* 0x8C0821C0: FX_SpawnSplashDrop(pos, vel, accel, water_z) */
+static void fx_spawn_splash_drop(kr_ctx *c, uint32_t pos, uint32_t vel, uint32_t accel, int16_t water_z) {
+    ENTER(0x8c0821c0u);
+    FRAME(16);
+
+    uint32_t fx;
+    ON_STACK(8) {
+        fx = fx_spawn_water_drop(c, pos, vel, accel, water_z, *VIEW(uint32_t, MRT_FX_SPLASH_OBJ_ADDR), 3);
+    }
+    if (!fx) return;
+
+    *EDIT(uint32_t, fx + 0x0Cu) |= 0x2000u;
+    *EDIT(int16_t, fx + 0x26u) = 0;
+    *EDIT(int16_t, fx + 0x36u) = 0;
+    CALL(0x8C084FA0u);
+    *EDIT(int16_t, fx + 0x48u) = (int16_t)((c->r[0] & 31u) + 32u);
+    *EDIT(int16_t, fx + 0x4Au) = 0x2000;
+    *EDIT(uint32_t, fx + 0x10u) = 0x8C081CE0u;
+}
+PORT(8c0821c0) {
+    fx_spawn_splash_drop(c, c->r[4], c->r[5], c->r[6], (int16_t)c->r[7]);
+}
+
+/* 0x8C0823E0: FX_SpawnSplashBurst(pos, base_vel, count, spread, obj_slot_addr) */
+static void fx_spawn_splash_burst(kr_ctx *c, uint32_t pos, uint32_t base_vel,
+                                  int32_t count, int16_t spread, uint32_t obj_slot_addr) {
+    ENTER(0x8c0823e0u);
+    FRAME(80); /* 0x50; s_50 = IN_FRAME(0) */
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    if (*VIEW(int16_t, gt + 0x18104u) == 6) return;
+
+    int16_t model_idx = 2;
+    uint32_t obj = *VIEW(uint32_t, obj_slot_addr);
+    if (!obj) {
+        obj = *VIEW(uint32_t, MRT_FX_SPLASH_OBJ_ADDR);
+        *EDIT(uint32_t, obj_slot_addr) = obj;
+    } else {
+        model_idx = 0;
+    }
+    if (!obj || count <= 0) return;
+
+    int32_t s = (int32_t)spread;
+    int32_t z_off = (s * 5) / 3;
+    int32_t range_xy = s * 2;
+    int32_t range_z = (s * 2) / 3;
+    uint32_t vel_buf = IN_FRAME(0x00u); /* s_50 */
+
+    for (int32_t i = 0; i < count; i++) {
+        CALL(0x8C084FA0u);
+        int32_t r0 = (int32_t)c->r[0];
+        int32_t q0 = b3_sdivsi3(c, r0, range_xy);
+        int16_t vx = (int16_t)((r0 - q0 * range_xy) - s);
+
+        CALL(0x8C084FA0u);
+        int32_t r1 = (int32_t)c->r[0];
+        int32_t q1 = b3_sdivsi3(c, r1, range_xy);
+        int16_t vy = (int16_t)((r1 - q1 * range_xy) - s);
+
+        CALL(0x8C084FA0u);
+        int32_t r2 = (int32_t)c->r[0];
+        int32_t q2 = b3_sdivsi3(c, r2, range_z);
+        int16_t vz = (int16_t)((r2 - q2 * range_z) + z_off);
+
+        *EDIT(int16_t, vel_buf + 0u) = (int16_t)(vx + *VIEW(int16_t, base_vel + 0u));
+        *EDIT(int16_t, vel_buf + 2u) = (int16_t)(vy + *VIEW(int16_t, base_vel + 2u));
+        *EDIT(int16_t, vel_buf + 4u) = (int16_t)(vz + *VIEW(int16_t, base_vel + 4u));
+
+        ON_STACK(8) {
+            fx_spawn_water_drop(c, pos, vel_buf, MRT_FX_GRAVITY_VEC_ADDR,
+                                *VIEW(int16_t, pos + 4u), obj, model_idx);
+        }
+
+        if (i + 1 < count) SPEND(76);
+    }
+}
+PORT(8c0823e0) {
+    fx_spawn_splash_burst(c, c->r[4], c->r[5], (int32_t)c->r[6], (int16_t)c->r[7], c->r[15]);
+}
+
+/* 0x8C082560: FX_ShrinkQuadProcess(fx, tracker) */
+static void fx_shrink_quad_process(kr_ctx *c, uint32_t fx, uint32_t tracker) {
+    ENTER(0x8c082560u);
+    FRAME(16);
+
+    c->r[4] = fx;
+    c->r[5] = tracker;
+    CALL(0x8C07EA00u);
+
+    static const uint32_t voffs[12] = {
+        0x24u, 0x26u, 0x28u,
+        0x2Cu, 0x2Eu, 0x30u,
+        0x34u, 0x36u, 0x38u,
+        0x3Cu, 0x3Eu, 0x40u,
+    };
+    for (uint32_t i = 0u; i < 12u; i++) {
+        int32_t v = *VIEW(int16_t, fx + voffs[i]);
+        *EDIT(int16_t, fx + voffs[i]) = (int16_t)((v * 7) >> 3);
+    }
+
+    if (*VIEW(int16_t, fx + 0x74u) > 0) {
+        *EDIT(uint32_t, fx + 0x0Cu) |= 0x8000u;
+    }
+}
+PORT(8c082560) {
+    fx_shrink_quad_process(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C082640: FX_SpawnShrinkRing(pos, obj) */
+static void fx_spawn_shrink_ring(kr_ctx *c, uint32_t pos, uint32_t obj) {
+    ENTER(0x8c082640u);
+    FRAME(44);
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    if (*VIEW(int16_t, gt + 0x18104u) == 6 || !obj) return;
+
+    uint32_t model_idx = (*VIEW(int16_t, obj + 0x0Cu) > 1) ? 1u : 0u;
+    uint32_t model = *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x10u) + (model_idx << 2));
+
+    *EDIT(uint32_t, IN_FRAME(0x00u)) = 0u;
+    *EDIT(uint32_t, IN_FRAME(0x04u)) = *VIEW(uint32_t, MRT_FX_TRACKER_PTR_ADDR);
+    *EDIT(uint32_t, IN_FRAME(0x08u)) = 0x8C0817E0u;
+    *EDIT(uint32_t, IN_FRAME(0x0Cu)) = 0x8C082560u;
+    *EDIT(uint32_t, IN_FRAME(0x10u)) = 0xFFFFFFFFu;
+
+    c->r[4] = model;
+    c->r[5] = *VIEW(uint32_t, model + 0x14u);
+    c->r[6] = pos;
+    c->r[7] = 0u;
+    CALL(0x8C07F440u);
+
+    uint32_t fx = c->r[0];
+    if (!fx) return;
+
+    *EDIT(uint32_t, fx + 0x44u) = obj;
+    uint32_t anim_tex = *VIEW(uint32_t, model + 0x1Cu);
+    if (anim_tex) {
+        uint32_t tpage = *VIEW(uint32_t, fx + 0x08u);
+        *EDIT(uint32_t, fx + 0x0Cu) |= 4u;
+        *EDIT(uint32_t, fx + 0x60u) = *VIEW(uint32_t, tpage + 0x00u);
+        *EDIT(uint32_t, fx + 0x64u) = *VIEW(uint32_t, tpage + 0x04u);
+        *EDIT(uint32_t, fx + 0x68u) = *VIEW(uint32_t, tpage + 0x08u);
+        *EDIT(uint32_t, fx + 0x6Cu) = *VIEW(uint32_t, tpage + 0x0Cu);
+        *EDIT(uint32_t, fx + 0x70u) = anim_tex + 4u;
+        *EDIT(int16_t, fx + 0x74u) = 0;
+    } else {
+        *EDIT(int16_t, fx + 0x22u) = 30;
+    }
+}
+PORT(8c082640) {
+    fx_spawn_shrink_ring(c, c->r[4], c->r[5]);
+}
+
+/* 0x8C082720: FX_SpawnDefaultRing(pos) */
+static void fx_spawn_default_ring(kr_ctx *c, uint32_t pos) {
+    ENTER(0x8c082720u);
+    FRAME(8);
+    fx_spawn_shrink_ring(c, pos, *VIEW(uint32_t, MRT_FX_SPLASH_OBJ_ADDR));
+}
+PORT(8c082720) {
+    fx_spawn_default_ring(c, c->r[4]);
+}
