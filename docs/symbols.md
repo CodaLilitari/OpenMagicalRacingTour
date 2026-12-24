@@ -4,7 +4,7 @@ Three evidence-backed symbol tables live in `symbols/`, one for each release:
 
 | File | Build | Address space | Entries |
 | --- | --- | --- | --- |
-| [mrt_dc_us_v1.001.csv](../symbols/mrt_dc_us_v1.001.csv) | Dreamcast US (`1ST_READ.BIN`, T-36804N) | Dreamcast SH-4 (`0x8C010000`) | 494 |
+| [mrt_dc_us_v1.001.csv](../symbols/mrt_dc_us_v1.001.csv) | Dreamcast US (`1ST_READ.BIN`, T-36804N) | Dreamcast SH-4 (`0x8C010000`) | 673 |
 | [mrt_psx_us.csv](../symbols/mrt_psx_us.csv) | PlayStation US (`SLUS_011.06`, SLUS-01106) | PlayStation MIPS (`PSX 0x80010000`) | 201 |
 | [mrt_win_uk.csv](../symbols/mrt_win_uk.csv) | Windows UK (`WDWRacing.exe`, LTI Gray Matter) | Windows x86 PE32 (`Win32 0x00400000`) | 185 |
 
@@ -30,14 +30,21 @@ With the game-code boundary set to `0x8C05C6A0:0x8C0DAD20`, `boundary.py` report
 
 ## Dreamcast `1ST_READ.BIN` memory map
 
+See [library-boundary.md](library-boundary.md) for the full boundary breakdown and runtime profile.
+
 | Range | Module / library | Evidence |
 | --- | --- | --- |
-| `0x8C010000`–`0x8C01FFFF` | Boot stub, Kamui2 (`16,3,2,4 Jul 23 1999`), KAMUI-Darkness (`1,3,0,4`) | Boot CCR flush + version banners (`0x8C0146E0`, `0x8C01B33E`) |
-| `0x8C020000`–`0x8C043FFF` | CRI Sofdec (`mwPly 2.01`, `mwMng 2.00`, `mwRnv2 2.10km2`), ADX / ADXF (`5.53`) | 31 named `mw*`/`ADX*`/`ADXF*` functions |
-| `0x8C044000`–`0x8C05C69F` | Shinobi 1.43 (`gdFs 1.07`, `pd 1.46`, `pdLcd 1.03`, `pdVib 1.01`, `bu 1.44`, `sy*`) | Banners, ISO-9660 `"CD001"`, `KATANA_FLASH____`, BootROM vectors |
-| **`0x8C05C6A0`–`0x8C0DAD1F`** | **Game code** (`main` at `0x8C05DA80`, Crystal Dynamics Gex engine + Dreamcast port) | 23 `.c` assert paths, 133 signal handlers, 16 object scripts, debug menus |
-| `0x8C0DAD20`–`0x8C0E329E` | Audio64 (`Ver 9.0.b.3 Nov 01 1999`, `ac*`/`am*`) | 193 error-string-attributed functions |
-| `0x8C0E32C0`–`0x8C0F7xxx` | GCC runtime (`libgcc`, `libc`, C++ RTTI `CKamui` / `__class_type_info`) | `__sdivsi3`, `memset`/`strlen`/`printf`/`sprintf`, RTTI strings |
+| `0x8C010000`–`0x8C01002F` | Boot stub (`start`) | CCR setup (`0xFF00001C`), jumps to `syStart` (`0x8C05BDD8`) |
+| `0x8C010030`–`0x8C01061F` | Game SH-4 assembly 3D math/transform module | 10 pure-software `ftrv xmtrx`/color-pack routines; `0x8C0103D4` calls C game code `0x8C0633E0` |
+| `0x8C010620`–`0x8C0223FF` | Kamui2 (`16,3,2,4 Jul 23 1999`), KAMUI-Darkness (`1,3,0,4`) | Version banners (`kmInitDevice` `0x8C0146E0`, `0x8C01B33E`), PVR/TA/VRAM access |
+| `0x8C022400`–`0x8C026A3F` | Sega Sound Driver (`sd*` for `MANATEE2.DRV`) | `"MBLK"`/`"SDRV"` handles, uploads `MANATEE2.DRV` for CRI Sofdec movie audio |
+| `0x8C026A40`–`0x8C043FFF` | CRI Sofdec (`mwPly 2.01`, `mwMng 2.00`, `mwRnv2 2.10km2`), ADX / ADXF (`5.53`) | 31+ named `mw*`/`ADX*`/`ADXF*` functions + YUV/MPEG decoding |
+| `0x8C044000`–`0x8C05C68E` | Shinobi 1.43 (`gdFs 1.07`, `pd 1.46`, `pdLcd 1.03`, `pdVib 1.01`, `sy*`, `bu 1.44`, `syStart`) + SHC stdio | Banners, ISO-9660 `"CD001"`, `KATANA_FLASH____`, BootROM vectors, `stdin`/`stdout` |
+| **`0x8C05C6A0`–`0x8C0DAD1F`** | **Game code** (`main` at `0x8C05DA80`, Crystal Dynamics Gex engine + Dreamcast port) | 1,759 32-byte-aligned GCC functions, 23 `.c` assert paths, 133 signal handlers, 16 object scripts, debug menus |
+| `0x8C0DAD20`–`0x8C0E329E` | Audio64 (`Ver 9.0.b.3 Nov 01 1999`, `ac*`/`am*` for `AUDIO64.DRV`) | 193+ error-string-attributed functions |
+| `0x8C0E32C0`–`0x8C0E4526` | Shinobi 1.43 upper tail (`syBt*`, `syRtc*`, `syG2*`, BIOS trampolines) | BootROM/FlashROM vectors, AICA RTC (`0xA0710000`), Holly G2 DMA (`syG2DmaSuspend`/`Resume`/`Init`) |
+| `0x8C0E4528`–`0x8C0EFFFF` | SHC/Shinobi `libc`/`libm` and GCC `crt`/`libgcc`/EH | `memcpy`, `memset`, `printf`/`sprintf`/`vsprintf`, `sqrtf`, `__main`, `__sdivsi3`, `__udivsi3`, `__fixunssfsi` |
+| `0x8C0F11B0`–`0x8C0F739A` | CRI Sofdec SH-4 assembly MPEG/IDCT/YUV helpers | Called via function pointers from `0x8C03xxxx` |
 
 ### Source-file ranges in Dreamcast game code
 

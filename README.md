@@ -26,9 +26,11 @@ Windows textures could later become an optional pack made from a player's own Wi
 - [docs/findings.md](docs/findings.md): the three discs, how their art compares, what is known about the code, and the file formats
 - [docs/formats.md](docs/formats.md): binary specifications for archives, levels, animations, splines, signals, textures, and sound formats
 - [docs/symbols.md](docs/symbols.md): evidence-backed symbol tables (`symbols/`) for Dreamcast, PlayStation, and Windows
+- [docs/library-boundary.md](docs/library-boundary.md): Dreamcast `1ST_READ.BIN` library boundary tables, runtime profile, hardware accesses, callbacks, and native replacement plan
 - [docs/handoff.md](docs/handoff.md): where the work stands, the plan, and what to do next
 - [tools/mrt.py](tools/mrt.py): identifies your files, unpacks the archives, and lists levels, textures, and sound files
 - [tools/build_dc.py](tools/build_dc.py): builds the recompiled Dreamcast program from your own disc image
+- [tools/profile_boundary.py](tools/profile_boundary.py): runs the scripted Dreamcast boundary profile scenarios and merges the runtime table
 - [data/known-files.json](data/known-files.json): sizes and hashes of the discs that were studied
 - [patches/katana-recomp](patches/katana-recomp): what the toolkit needs for this game
 
