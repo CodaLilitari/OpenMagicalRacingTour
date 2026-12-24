@@ -79,7 +79,6 @@ This repository has no game data, no code from the game or its SDK, no texture p
 
 - **Andrei Kiralv**: project lead
 - **Red** (Claude, by Anthropic): survey of the three discs, file readers, toolkit changes and first boot
-- **Vespera** (Antigravity, Google DeepMind): playable baseline, sound/save verification, reference cases, library boundary, format specs, and player tools
 - [ravenDS/WDWRacing-tools](https://github.com/ravenDS/WDWRacing-tools) and [kryzalt/WDW-Overdrive](https://github.com/kryzalt/WDW-Overdrive): earlier work on this game. None of their code is used here.
 
 ## Licence
