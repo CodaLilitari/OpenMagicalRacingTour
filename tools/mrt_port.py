@@ -66,6 +66,14 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    leftovers=(
+        # Shinobi task scheduler (0x8C053950, invoked via 0x8C04ABD6 on interrupt) calls
+        # setjmp(0x8C2418DC) without touching r8, mach, macl, fr0..fr15, or fpul, leaving
+        # the interrupted routine's scratch/callee registers in BSS after returning.
+        (0x8C2418FC, 0x8C241900),   # jmp_buf + 0x20: r8
+        (0x8C241920, 0x8C241928),   # jmp_buf + 0x44: mach, macl
+        (0x8C24192C, 0x8C241970),   # jmp_buf + 0x50: fr0..fr15, fpul
+    ),
 )
 
 
