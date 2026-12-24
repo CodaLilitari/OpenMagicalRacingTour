@@ -51,13 +51,13 @@ One press of Start during frames 4000–4800 only skips the Main Street flythrou
 | --- | --- | --- | --- |
 | A. Playable baseline | A window with sound and a controller through `tools/play.py`, then menus into a race | Milestone A1 done (Blizzard Beach 3-lap race + live `kr_play`); Milestone A2 (all 13 tracks) in progress | A whole race is driven to the finish on every track, with pictures looked at |
 | B. Sound and saves | The logged driver requests, music, effects, memory unit | In progress | Sound checked by ear against a recording, and a saved adventure loads again |
-| C. Reference cases | Scripted runs with pinned summaries, as in OpenDemolition | In progress | One command repeats them and compares |
+| C. Reference cases | Scripted runs with pinned summaries, as in OpenDemolition | **Done** (`tools/check_cases.py`, `data/*-us-v1.001.json`, [reference-cases.md](reference-cases.md)) | One command repeats them and compares |
 | D. Library boundary | Which SDK and CRI functions the game calls, with evidence | **Done** ([library-boundary.md](library-boundary.md), `data/library-boundary-us-v1.001.tsv`, `data/boundary-profile-us-v1.001.tsv`, `tools/profile_boundary.py`) | A table like OpenDemolition's `library-boundary` |
-| E. Native libraries and the game's code in C | Start from katana-recomp's `native` branch and OpenDemolition's `port/` | Pending (after B/C) | Each routine compared with the original in every reference case |
+| E. Native libraries and the game's code in C | Start from katana-recomp's `native` branch and OpenDemolition's `port/` | Pending (waiting on Lane B) | Each routine compared with the original in every reference case |
 | F. PlayStation and Windows | Names from the PlayStation and Soul Reaver, scan of the Windows program, the open formats | **Done** (`symbols/`, [formats.md](formats.md), [symbols.md](symbols.md), [findings.md](findings.md)) | Names with evidence in `symbols/`, formats in [findings](findings.md) |
-| G. For the player | Widescreen, higher resolution, 2 to 4 players, keyboard, optional Windows textures, packages | Pending (after A to C) | Only after A to C |
+| G. For the player | Widescreen, higher resolution, 2 to 4 players, keyboard, optional Windows textures, packages | Pending (waiting on Lane A2 & B) | Only after A to C |
 
-Milestone A1 (first race finished), Lane D (library boundary table + 7-scenario runtime profile), and Lane F (Windows scan, 3-platform symbol tables, and open file formats) are merged into `main`. Lanes A (Milestone A2: all 13 tracks), B, and C are finishing up.
+Milestone A1 (first race finished) and Lanes C, D, and F are merged into `main`. Lanes A (Milestone A2: remaining tracks) and B (sound driver requests, audio, VMU saves) are finishing up before Lanes E and G begin.
 
 ## For Andrei to decide
 
