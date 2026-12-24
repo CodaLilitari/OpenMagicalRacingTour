@@ -1635,3 +1635,1733 @@ static uint32_t fx_spawn_spark(kr_ctx *c, uint32_t inst, uint32_t gt, uint32_t o
     return fx;
 }
 PORT(8c0cb020) { c->r[0] = fx_spawn_spark(c, c->r[4], c->r[5], c->r[6]); }
+
+/* ---- Batch 7: Magic weapons & effects (0x8C0CB1E0..0x8C0CE8C0) ------------------------------- */
+
+/* Forward declarations for Magic script helpers */
+static void magic_init(kr_ctx *c, uint32_t inst);
+static void magic_update(kr_ctx *c, uint32_t inst);
+static int32_t magic_ai_eval(kr_ctx *c, uint32_t car);
+static void magic_step_motion(kr_ctx *c, uint32_t inst, uint32_t data, uint32_t extra);
+static void magic_collide_world(kr_ctx *c, uint32_t inst, uint32_t col);
+static void magic_collide_inst(kr_ctx *c, uint32_t inst, uint32_t col);
+static void magic_shield_homing_step(kr_ctx *c, uint32_t inst, uint32_t data);
+static void magic_guided_post_step(kr_ctx *c, uint32_t inst, uint32_t data);
+
+/* 0x8C0CB1E0: SCRIPT_Magic main weapon/powerup script dispatcher */
+static uint32_t script_magic(kr_ctx *c, uint32_t inst, int32_t msg, uint32_t arg) {
+    ENTER(0x8c0cb1e0u);
+    FRAME(40);
+    if (msg == 10 || msg == 11) {
+        *EDIT(uint32_t, B7_MAGIC_LAST_TIME_ADDR) = 0u;
+        return 1u;
+    }
+    switch (msg) {
+    case 1:
+        magic_init(c, inst);
+        return 1u;
+    case 2:
+        magic_update(c, inst);
+        return 1u;
+    case 3:
+        magic_collide_inst(c, inst, arg);
+        return 1u;
+    case 4: {
+        uint32_t obj = *VIEW(uint32_t, inst + 0x1Cu);
+        if ((*VIEW(uint32_t, obj) & 0x400000u) == 0u) {
+            SPEND(17);
+            return 1u;
+        }
+        c->r[4] = *VIEW(uint32_t, obj + 0x2Cu);
+        c->r[5] = inst + 64u;
+        CALL(0x8C0D7040u);
+        return 1u;
+    }
+    case 17:
+        magic_collide_world(c, inst, arg);
+        return 1u;
+    case 2009:
+        return (uint32_t)magic_ai_eval(c, arg);
+    case 2010: {
+        c->r[4] = inst;
+        CALL(0x8C0ADB60u);
+        uint32_t car = c->r[0];
+        if (car == 0u) {
+            SPEND(48);
+            return 1u;
+        }
+        c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, arg + 0x10u) + 0x28u);
+        CALL(0x8C0CFDC0u);
+        if ((uint32_t)(c->r[0] - 2u) > 1u) return 1u;
+
+        *EDIT(int16_t, arg + 0x26u) = 0;
+        c->r[4] = car; c->r[5] = 7u;
+        CALL(0x8C0A34C0u);
+        if (c->r[0] != 0u) *EDIT(int16_t, arg + 0x1Au) = 3;
+
+        int32_t i = (int32_t)*VIEW(int16_t, arg + 0x1Au) - 1;
+        if (i == -1) return 1u;
+        int32_t phase = i * 1600;
+        for (;;) {
+            c->r[4] = inst;
+            c->r[5] = *VIEW(uint32_t, arg + 0x10u);
+            CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+            uint32_t orb = c->r[0];
+            if (orb != 0u) {
+                *EDIT(int16_t, orb + 0x150u) = (int16_t)i;
+                *EDIT(int16_t, orb + 0x14Cu) = (int16_t)phase;
+                *EDIT(int16_t, orb + 0x14Eu) = (i == 2) ? -150 : 150;
+                uint32_t odata = orb + 268u;
+                *EDIT(uint32_t, odata + 0x20u) = 0x8C0CD140u;
+                *EDIT(int16_t, *VIEW(uint32_t, odata + 0x38u) + 0x8Au) = 1;
+                *EDIT(uint32_t, orb + 0x10u) = *VIEW(uint32_t, orb + 0x10u) | 0xE800u;
+            }
+            i--;
+            phase -= 1600;
+            if (i == -1) break;
+            SPEND(44);
+        }
+        return 1u;
+    }
+    case 2011:
+        if (arg != 0u) {
+            uint32_t data = inst + 268u;
+            int32_t v0 = *VIEW(int16_t, arg + 0u);
+            if (v0 >= 0) *EDIT(int32_t, data + 0x40u) = v0;
+            int32_t v1 = *VIEW(int16_t, arg + 2u);
+            if (v1 >= 0) *EDIT(int32_t, data + 0x44u) = v1;
+        }
+        return 1u;
+    case 2012: {
+        uint32_t bp = *VIEW(uint32_t, arg + 0x100u);
+        uint32_t slot = *VIEW(uint32_t, bp + 8u);
+        if (slot == 0u) {
+            SPEND(32);
+            return 1u;
+        }
+        int16_t rem = (int16_t)(*VIEW(int16_t, slot + 0x1Au) - 1);
+        *EDIT(int16_t, slot + 0x1Au) = rem;
+        if (rem > 0) {
+            SPEND(39);
+            return 1u;
+        }
+        *EDIT(int16_t, arg + 0x8Au) = 0;
+        c->r[4] = bp; c->r[5] = *VIEW(uint32_t, bp + 8u);
+        CALL(0x8C06EE60u);
+        c->r[4] = *VIEW(uint32_t, arg + 0u); c->r[5] = 0xFFFFFFFFu;
+        CALL(0x8C0899E0u);
+        return 1u;
+    }
+    default:
+        return 0u;
+    }
+}
+PORT(8c0cb1e0) { c->r[0] = script_magic(c, c->r[4], (int32_t)c->r[6], c->r[7]); }
+
+/* 0x8C0CB560: initialize a newly spawned Magic weapon/effect instance */
+static void magic_init(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0cb560u);
+    FRAME(108);
+    int32_t launch_dir = 0;
+    uint32_t parent = *VIEW(uint32_t, inst + 0x2Cu);
+    uint32_t extra = *VIEW(uint32_t, inst + 0x24u);
+    uint32_t data = inst + 268u;
+
+    if (parent == 0u) CALL(B7_FN_GAMEPAD_CLEAR);
+    if (extra == 0u) CALL(B7_FN_GAMEPAD_CLEAR);
+
+    c->r[4] = parent;
+    CALL(0x8C0ADB60u);
+    uint32_t car = c->r[0];
+    *EDIT(uint32_t, data + 0x38u) = car;
+
+    *EDIT(uint32_t, data + 0x00u) = 0u;
+    *EDIT(uint32_t, data + 0x08u) = 0u;
+    *EDIT(uint32_t, data + 0x0Cu) = 0u;
+    *EDIT(uint32_t, data + 0x10u) = 0u;
+    *EDIT(uint32_t, data + 0x04u) = 1u;
+
+    c->r[4] = extra;
+    CALL(0x8C0CFDC0u);
+    int32_t kind = (int32_t)c->r[0];
+    *EDIT(int32_t, data + 0x14u) = kind;
+    if (kind == -1) CALL(B7_FN_GAMEPAD_CLEAR);
+
+    *EDIT(uint32_t, data + 0x34u) = 0u;
+    *EDIT(int16_t, data + 0x3Cu) = 140;
+    *EDIT(int16_t, data + 0x3Eu) = 0x1000;
+    uint32_t ifl = *VIEW(uint32_t, inst + 0x10u) | 1024u;
+    *EDIT(uint32_t, inst + 0x10u) = ifl;
+    if ((uint32_t)(kind - 4) > 1u) {
+        *EDIT(uint32_t, inst + 0x10u) = ifl & ~0x200000u;
+    }
+
+    int32_t m10 = 0, m11 = 0, m12 = 0;
+    int32_t m20 = 0, m21 = 0, m22 = 0;
+    uint32_t pmat = *VIEW(uint32_t, parent + 0x30u);
+    if (pmat != 0u) {
+        m10 = *VIEW(int16_t, pmat + 2u);
+        m11 = *VIEW(int16_t, pmat + 8u);
+        m12 = *VIEW(int16_t, pmat + 14u);
+        m20 = *VIEW(int16_t, pmat + 4u);
+        m21 = *VIEW(int16_t, pmat + 10u);
+        m22 = *VIEW(int16_t, pmat + 16u);
+    }
+
+    switch (kind) {
+    case 0: /* Turbo boost */
+        *EDIT(int16_t, data + 0x3Cu) = 86;
+        *EDIT(uint32_t, data + 0x1Cu) = 0x8C0CE320u;
+        *EDIT(uint32_t, data + 0x20u) = 0x8C0CE360u;
+        *EDIT(uint32_t, data + 0x28u) = 0x8C0CE400u;
+        *EDIT(int32_t, data + 0x40u) = 40;
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 2048u;
+        car = *VIEW(uint32_t, data + 0x38u);
+        if (*VIEW(int32_t, car + 4u) >= 0) {
+            ON_STACK(8) {
+                uint32_t *sp = EDIT(uint32_t, c->r[15]);
+                sp[0] = 5u;
+                sp[1] = 0u;
+                c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, car + 4u);
+                c->r[5] = 0u;
+                c->r[6] = 0xFFFFFFFFu;
+                c->r[7] = 0x1000u;
+                CALL(0x8C097740u);
+            }
+        }
+        break;
+
+    case 1: { /* Acorn / dropped mine */
+        launch_dir = (*VIEW(int16_t, car + 0x7Cu) > -32) ? -1 : 1;
+        int32_t fwd_s = (launch_dir <= 0) ? -8 : 48;
+        int32_t up_s = (launch_dir > 0) ? 48 : 8;
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, car + 0x14u) + m10 * fwd_s + m20 * up_s;
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, car + 0x18u) + m11 * fwd_s + m21 * up_s;
+        *EDIT(int32_t, data + 0x10u) = *VIEW(int32_t, car + 0x1Cu) + m12 * fwd_s + m22 * up_s;
+        *EDIT(int32_t, data + 0x18u) = -20480; /* 0xFFFFB000 */
+        *EDIT(uint32_t, data + 0x20u) = 0x8C0CD820u;
+        *EDIT(uint32_t, data + 0x28u) = 0x8C0CE260u;
+        *EDIT(uint32_t, data + 0x30u) = 0x8C0CDF20u;
+        *EDIT(uint32_t, data + 0x2Cu) = 0x8C0CDD20u;
+        *EDIT(uint32_t, data + 0x40u) = 0u;
+        *EDIT(uint32_t, data + 0x44u) = 0u;
+        *EDIT(uint32_t, data + 0x48u) = 0u;
+        break;
+    }
+
+    case 2:
+    case 3:
+    case 4: { /* Straight / homing / remote-guided projectile */
+        launch_dir = 1;
+        if (kind == 2) {
+            launch_dir = ((*VIEW(int16_t, car + 0x7Cu) - 32) > 0) ? -1 : 1;
+        }
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, car + 0x14u) + (launch_dir * m10) * 200;
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, car + 0x18u) + (launch_dir * m11) * 200;
+        *EDIT(int32_t, data + 0x10u) = 0;
+        *EDIT(uint32_t, data + 0x2Cu) = 0x8C0CC620u;
+        *EDIT(uint32_t, data + 0x34u) = 2007u;
+        *EDIT(uint32_t, data + 0x20u) = 0x8C0CCAC0u;
+        *EDIT(uint32_t, data + 0x30u) = 0x8C0CC6A0u;
+        *EDIT(int16_t, inst + 0x68u) = 768;
+        *EDIT(int16_t, inst + 0x6Au) = 768;
+        *EDIT(int16_t, inst + 0x6Cu) = 768;
+
+        if (kind == 3 || (kind == 4 && *VIEW(int32_t, car + 4u) < 0)) {
+            c->r[4] = car;
+            CALL(0x8C0A5080u);
+            uint32_t route_pt = c->r[0];
+            *EDIT(int16_t, data + 0x44u) = *VIEW(int16_t, route_pt + 0u);
+            *EDIT(int16_t, data + 0x46u) = *VIEW(int16_t, route_pt + 2u);
+            *EDIT(int16_t, data + 0x42u) = *VIEW(int16_t, car + 0xC0u);
+            *EDIT(int16_t, data + 0x40u) = 0;
+            *EDIT(uint32_t, data + 0x50u) = 0u;
+            *EDIT(int32_t, data + 0x18u) = 0;
+            *EDIT(int16_t, data + 0x3Eu) = 0x2000;
+            *EDIT(int32_t, data + 0x14u) = 3;
+            *EDIT(int32_t, data + 0x10u) = 0;
+
+            int16_t px = (int16_t)(*VIEW(int16_t, inst + 0x58u) + (((int32_t)*VIEW(int16_t, car + 0x4Cu) << 11) >> 12));
+            int16_t py = (int16_t)(*VIEW(int16_t, inst + 0x5Au) + (((int32_t)*VIEW(int16_t, car + 0x4Eu) << 11) >> 12));
+            int16_t pz = (int16_t)(*VIEW(int16_t, inst + 0x5Cu) + (((int32_t)*VIEW(int16_t, car + 0x50u) << 11) >> 12));
+            *EDIT(int16_t, data + 0x48u) = px;
+            *EDIT(int16_t, data + 0x4Au) = py;
+            *EDIT(int16_t, data + 0x4Cu) = pz;
+
+            c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x42u);
+            CALL(0x8C0A52E0u);
+            uint32_t spl = c->r[0];
+
+            uint32_t key_out = IN_FRAME(0);
+            uint32_t pt_out = IN_FRAME(40);
+            ON_STACK(8) {
+                uint32_t *sp = EDIT(uint32_t, c->r[15]);
+                sp[0] = 0u;
+                sp[1] = 0u;
+                c->r[4] = spl; c->r[5] = data + 68u; c->r[6] = 4u; c->r[7] = key_out;
+                CALL(0x8C0A4A00u);
+            }
+            c->r[4] = spl; c->r[5] = key_out; c->r[6] = pt_out;
+            CALL(0x8C09EE60u);
+
+            uint32_t cinst = *VIEW(uint32_t, car + 8u);
+            int16_t ax = (int16_t)(*VIEW(int16_t, pt_out + 0u) - *VIEW(int16_t, cinst + 0x58u));
+            int16_t ay = (int16_t)(*VIEW(int16_t, pt_out + 2u) - *VIEW(int16_t, cinst + 0x5Au));
+            int16_t az = (int16_t)(*VIEW(int16_t, pt_out + 4u) - *VIEW(int16_t, cinst + 0x5Cu));
+            int16_t bx = (int16_t)(*VIEW(int16_t, data + 0x48u) - *VIEW(int16_t, cinst + 0x58u));
+            int16_t by = (int16_t)(*VIEW(int16_t, data + 0x4Au) - *VIEW(int16_t, cinst + 0x5Au));
+            int16_t bz = (int16_t)(*VIEW(int16_t, data + 0x4Cu) - *VIEW(int16_t, cinst + 0x5Cu));
+
+            int16_t step = (ax * bx + ay * by + az * bz > 0) ? 12 : -12;
+            if (*VIEW(int32_t, car + 4u) < 0) step = 8;
+            *EDIT(int16_t, data + 0x4Eu) = step;
+        } else if (kind == 2) {
+            *EDIT(int32_t, data + 0x18u) = -40960; /* 0xFFFF6000 */
+        } else if (kind == 4) {
+            *EDIT(int32_t, data + 0x18u) = -40960;
+            *EDIT(uint32_t, data + 0x20u) = 0x8C0CCB40u;
+            *EDIT(uint32_t, data + 0x30u) = 0x8C0CCEE0u;
+            *EDIT(uint32_t, data + 0x24u) = 0x8C0CCF00u;
+            *EDIT(uint32_t, data + 0x28u) = 0x8C0CD100u;
+            if (*VIEW(int32_t, car + 0x64u) > *VIEW(int32_t, car + 0x68u) / 4) {
+                c->r[4] = car; c->r[5] = 0x1000u;
+                CALL(0x8C0A3D20u);
+            }
+            *EDIT(uint32_t, data + 0x4Cu) = 0u;
+            *EDIT(int32_t, data + 0x40u) = -1;
+            *EDIT(int16_t, data + 0x3Cu) = 150;
+            int32_t pnum = *VIEW(int32_t, car + 4u);
+            if (pnum >= 0) {
+                uint32_t f2 = *VIEW(uint32_t, inst + 0x18u) | 0x2000u;
+                *EDIT(uint32_t, inst + 0x18u) = f2 | (0x4000u << pnum) | 0x40000u;
+            } else {
+                SPEND(67);
+            }
+        } else {
+            SPEND(29);
+        }
+        break;
+    }
+
+    case 5: { /* Storm cloud / global attack */
+        uint32_t obj = *VIEW(uint32_t, inst + 0x1Cu);
+        uint32_t anim_tbl = *VIEW(uint32_t, obj + 0x14u);
+        int32_t nframes = *VIEW(int16_t, *VIEW(uint32_t, anim_tbl + ((uint32_t)*VIEW(uint16_t, inst + 0x6Eu) << 2)) + 2u);
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        *EDIT(uint32_t, B7_MAGIC_LAST_TIME_ADDR) = *VIEW(uint32_t, gt + 0x17DCCu);
+
+        uint32_t bp = *VIEW(uint32_t, car + 0x100u);
+        uint32_t slot = (bp != 0u) ? *VIEW(uint32_t, bp + 8u) : 0u;
+        if (slot != 0u && *VIEW(uint32_t, slot + 0x10u) == obj && *VIEW(int16_t, slot + 0x2Cu) == 4) {
+            c->r[4] = car; c->r[5] = 1u;
+            CALL(0x8C0D0F20u);
+            if (c->r[0] != 0u) {
+                CALL(0x8C0ADD00u);
+                uint32_t cars = c->r[0];
+                for (int32_t i = 0; i < 8; i++) {
+                    uint32_t c_i = *VIEW(uint32_t, cars + ((uint32_t)i << 2));
+                    if (i != *VIEW(int32_t, car + 0u) && c_i != 0u &&
+                        *VIEW(int16_t, c_i + 0x88u) == 0) {
+                        uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, c_i) * 332);
+                        if (*VIEW(uint32_t, rstate + 0x10u) == 0u && *VIEW(uint32_t, rstate + 0x12Cu) == 0u) {
+                            c->r[4] = *VIEW(uint32_t, c_i + 8u);
+                            c->r[5] = *VIEW(uint32_t, inst + 0x1Cu);
+                            CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+                            uint32_t ci_inst = *VIEW(uint32_t, *VIEW(uint32_t, cars + ((uint32_t)i << 2)) + 8u);
+                            if ((*VIEW(uint32_t, ci_inst + 0x10u) & 512u) != 0u) {
+                                ON_STACK(8) {
+                                    uint32_t *sp = EDIT(uint32_t, c->r[15]);
+                                    sp[0] = 0x4000u;
+                                    sp[1] = 32u;
+                                    c->r[4] = ci_inst;
+                                    c->r[5] = 4u;
+                                    c->r[6] = *VIEW(uint32_t, B7_OBJ_SPARK_ALT_ADDR);
+                                    c->r[7] = 4u;
+                                    CALL(0x8C0D0D80u);
+                                }
+                            }
+                        }
+                    }
+                    if (i + 1 < 8) SPEND(52);
+                }
+            }
+            *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 2048u;
+            *EDIT(uint32_t, data + 0x00u) = 3u;
+            *EDIT(uint32_t, data + 0x04u) = 0u;
+        } else {
+            *EDIT(uint32_t, car + 0x8Cu) = 1u;
+            int32_t r = b7_rand(c);
+            int32_t q = b7_sdiv(c, r, nframes);
+            *EDIT(int16_t, inst + 0x5Eu) = (int16_t)(r - q * nframes);
+            uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+            *EDIT(uint32_t, rstate + 0x10u) = inst;
+            if (*VIEW(int16_t, car + 0x82u) <= 3) {
+                *EDIT(uint32_t, car + 0x6Cu) = 0u;
+            }
+            int32_t cam = *VIEW(int32_t, car + 0x0Cu);
+            if (cam >= 0) {
+                c->r[4] = (uint32_t)cam;
+                CALL(0x8C0A77C0u);
+                *EDIT(uint32_t, data + 0x40u) = c->r[0];
+                if (c->r[0] == 0u) {
+                    c->r[4] = *VIEW(uint32_t, car + 0x0Cu);
+                    CALL(0x8C0A7760u);
+                }
+            }
+            *EDIT(uint32_t, parent + 0x10u) = *VIEW(uint32_t, parent + 0x10u) | 2048u;
+            *EDIT(uint32_t, data + 0x20u) = 0x8C0CE440u;
+            *EDIT(uint32_t, data + 0x28u) = 0x8C0CE840u;
+            *EDIT(int16_t, data + 0x3Cu) = 120;
+            c->r[4] = *VIEW(uint32_t, car + 0u);
+            c->r[5] = *VIEW(uint32_t, car + 8u);
+            CALL(0x8C08D180u);
+        }
+        break;
+    }
+
+    case 6: /* Invulnerability shield */
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 2048u;
+        *EDIT(uint32_t, data + 0x20u) = 0x8C0CE8C0u;
+        *EDIT(uint32_t, data + 0x28u) = 0x8C0CEAA0u;
+        *EDIT(int16_t, car + 0xB4u) = 24;
+        *EDIT(int16_t, car + 0x88u) = 1;
+        if (*VIEW(int32_t, car + 4u) != -1) {
+            c->r[4] = 2133u;
+            CALL(0x8C0D5D80u);
+            *EDIT(uint32_t, B7_MAGIC_SHIELD_SND_ADDR) = c->r[0];
+        }
+        break;
+
+    default:
+        CALL(B7_FN_GAMEPAD_CLEAR);
+        break;
+    }
+
+    if (launch_dir != 0) {
+        car = *VIEW(uint32_t, data + 0x38u);
+        int16_t x = *VIEW(int16_t, parent + 0x58u);
+        int16_t y = *VIEW(int16_t, parent + 0x5Au);
+        int16_t z = *VIEW(int16_t, parent + 0x5Cu);
+        x = (int16_t)(x + (((launch_dir * *VIEW(int16_t, car + 0x4Cu)) << 7) >> 12));
+        y = (int16_t)(y + (((launch_dir * *VIEW(int16_t, car + 0x4Eu)) << 7) >> 12));
+        z = (int16_t)(z + (((launch_dir * *VIEW(int16_t, car + 0x50u)) << 7) >> 12));
+        x = (int16_t)(x + (*VIEW(int32_t, car + 0x14u) >> 12));
+        y = (int16_t)(y + (*VIEW(int32_t, car + 0x18u) >> 12));
+        z = (int16_t)(z + (*VIEW(int32_t, car + 0x1Cu) >> 12));
+        x = (int16_t)(x + (((int32_t)*VIEW(int16_t, car + 0x5Cu) << 6) >> 12));
+        y = (int16_t)(y + (((int32_t)*VIEW(int16_t, car + 0x5Eu) << 6) >> 12));
+        z = (int16_t)(z + (((int32_t)*VIEW(int16_t, car + 0x60u) << 6) >> 12));
+        *EDIT(int16_t, inst + 0x58u) = x;
+        *EDIT(int16_t, inst + 0x5Au) = y;
+        *EDIT(int16_t, inst + 0x5Cu) = z;
+    }
+    *EDIT(uint32_t, inst + 0x14u) = *VIEW(uint32_t, inst + 0x14u) | 0x1000u;
+}
+PORT(8c0cb560) { magic_init(c, c->r[4]); }
+
+/* 0x8C0CBE00: per-frame state machine for active Magic instances */
+static void magic_update(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0cbe00u);
+    FRAME(20);
+    uint32_t data = inst + 268u;
+    uint32_t extra = *VIEW(uint32_t, inst + 0x24u);
+    uint32_t state = *VIEW(uint32_t, data);
+
+    switch (state) {
+    case 0u: {
+        int32_t t = *VIEW(int32_t, data + 4u) - 1;
+        *EDIT(int32_t, data + 4u) = t;
+        if (t == -1) {
+            *EDIT(uint32_t, data + 0u) = 1u;
+            *EDIT(int32_t, data + 4u) = (int32_t)*VIEW(int16_t, data + 0x3Cu);
+            return;
+        }
+        uint32_t cb = *VIEW(uint32_t, data + 0x1Cu);
+        if (cb != 0u) {
+            c->r[4] = inst; c->r[5] = data; c->r[6] = extra;
+            CALL(cb);
+        }
+        return;
+    }
+    case 1u: {
+        int32_t t = *VIEW(int32_t, data + 4u) - 1;
+        *EDIT(int32_t, data + 4u) = t;
+        if (t == -1) {
+            *EDIT(uint32_t, inst + 0x18u) = *VIEW(uint32_t, inst + 0x18u) | 512u;
+            c->r[4] = inst;
+            CALL(0x8C097DE0u);
+            *EDIT(uint32_t, data + 0u) = 2u;
+            *EDIT(uint32_t, data + 4u) = 0u;
+            return;
+        }
+        magic_step_motion(c, inst, data, extra);
+        return;
+    }
+    case 2u: {
+        uint32_t cb = *VIEW(uint32_t, data + 0x24u);
+        if (cb != 0u) {
+            c->r[4] = inst; c->r[5] = data; c->r[6] = extra;
+            CALL(cb);
+        }
+        int32_t t = *VIEW(int32_t, data + 4u) - 1;
+        *EDIT(int32_t, data + 4u) = t;
+        if (t == -1) {
+            *EDIT(uint32_t, data + 0u) = 3u;
+            *EDIT(uint32_t, data + 4u) = 0u;
+            uint32_t obj = *VIEW(uint32_t, inst + 0x1Cu);
+            if ((*VIEW(uint32_t, obj) & 0x400000u) != 0u) {
+                c->r[4] = *VIEW(uint32_t, obj + 0x2Cu);
+                c->r[5] = inst + 64u;
+                CALL(0x8C0D7040u);
+            }
+        }
+        return;
+    }
+    case 3u: {
+        c->r[4] = *VIEW(uint32_t, data + 0x14u);
+        CALL(0x8C0D0CE0u);
+        uint32_t cb = *VIEW(uint32_t, data + 0x28u);
+        if (cb != 0u) {
+            c->r[4] = inst; c->r[5] = data; c->r[6] = extra;
+            CALL(cb);
+        }
+        c->r[4] = inst;
+        CALL(0x8C088340u);
+        return;
+    }
+    default:
+        return;
+    }
+}
+PORT(8c0cbe00) { magic_update(c, c->r[4]); }
+
+/* 0x8C0CBF60: AI firing heuristic returning confidence score for held Magic item */
+static int32_t magic_ai_eval(kr_ctx *c, uint32_t car) {
+    ENTER(0x8c0cbf60u);
+    FRAME(72);
+    uint32_t slot = *VIEW(uint32_t, *VIEW(uint32_t, car + 0x100u) + 8u);
+    c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, slot + 0x10u) + 0x28u);
+    CALL(0x8C0CFDC0u);
+    int32_t kind = (int32_t)c->r[0];
+
+    switch (kind) {
+    case 0: { /* Turbo: fire when steering straight */
+        int32_t steer = *VIEW(int32_t, car + 0x78u);
+        if (steer < 0) steer = -steer;
+        return (steer <= 16) ? 2048 : 0;
+    }
+    case 1: { /* Acorn: fire if a rival is close behind on same route */
+        uint32_t behind = *VIEW(uint32_t, car + 0xE4u);
+        if (behind == 0u) { SPEND(11); return 0; }
+        if (*VIEW(uint32_t, behind + 0xC0u) != *VIEW(uint32_t, car + 0xC0u)) { SPEND(17); return 0; }
+        int32_t d_car = *VIEW(int32_t, car + 0xD0u);
+        int32_t d_beh = *VIEW(int32_t, behind + 0xD0u);
+        if (d_beh > d_car) { SPEND(21); return 0; }
+        if (d_beh < d_car - 64) { SPEND(24); return 0; }
+        return 3072;
+    }
+    case 2: { /* Straight projectile: aim forward or backward */
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        if (*VIEW(uint32_t, gt + 0x17DC4u) < *VIEW(uint32_t, slot + 0x28u) + 32u) return 0;
+
+        int32_t dir = 1;
+        uint32_t tgt = 0u;
+        uint32_t ahead = *VIEW(uint32_t, car + 0xE0u);
+        if (ahead != 0u &&
+            *VIEW(uint32_t, ahead + 0xC0u) == *VIEW(uint32_t, car + 0xC0u) &&
+            *VIEW(int32_t, ahead + 0xD0u) >= *VIEW(int32_t, car + 0xD0u) &&
+            *VIEW(int32_t, ahead + 0xD0u) <= *VIEW(int32_t, car + 0xD0u) + 64) {
+            tgt = ahead;
+        } else {
+            uint32_t behind = *VIEW(uint32_t, car + 0xE4u);
+            if (behind != 0u &&
+                *VIEW(uint32_t, behind + 0xC0u) == *VIEW(uint32_t, car + 0xC0u) &&
+                *VIEW(int32_t, behind + 0xD0u) <= *VIEW(int32_t, car + 0xD0u) &&
+                *VIEW(int32_t, behind + 0xD0u) >= *VIEW(int32_t, car + 0xD0u) - 64) {
+                dir = -1;
+                tgt = behind;
+            }
+        }
+        if (tgt == 0u) { SPEND(73); return 0; }
+
+        uint32_t lead_v = IN_FRAME(0);  /* s_48 */
+        uint32_t fwd_v = IN_FRAME(8);   /* s_40 */
+        uint32_t diff_v = IN_FRAME(16); /* s_38 */
+
+        uint32_t t_inst = *VIEW(uint32_t, tgt + 8u);
+        uint32_t c_inst = *VIEW(uint32_t, car + 8u);
+        *EDIT(int16_t, diff_v + 0u) = (int16_t)(*VIEW(int16_t, t_inst + 0x58u) - *VIEW(int16_t, c_inst + 0x58u));
+        *EDIT(int16_t, diff_v + 2u) = (int16_t)(*VIEW(int16_t, t_inst + 0x5Au) - *VIEW(int16_t, c_inst + 0x5Au));
+        *EDIT(int16_t, diff_v + 4u) = (int16_t)(*VIEW(int16_t, t_inst + 0x5Cu) - *VIEW(int16_t, c_inst + 0x5Cu));
+        c->r[4] = diff_v;
+        CALL(0x8C0901C0u);
+        int32_t lead_t = ((int32_t)c->r[0] / 200) + 1;
+
+        int16_t lx = (int16_t)((*VIEW(int16_t, t_inst + 0x58u) + ((*VIEW(int32_t, tgt + 0x14u) * lead_t) >> 12)) - *VIEW(int16_t, c_inst + 0x58u));
+        int16_t ly = (int16_t)((*VIEW(int16_t, t_inst + 0x5Au) + ((*VIEW(int32_t, tgt + 0x18u) * lead_t) >> 12)) - *VIEW(int16_t, c_inst + 0x5Au));
+        int16_t lz = (int16_t)((*VIEW(int16_t, t_inst + 0x5Cu) + ((*VIEW(int32_t, tgt + 0x1Cu) * lead_t) >> 12)) - *VIEW(int16_t, c_inst + 0x5Cu));
+        *EDIT(int16_t, lead_v + 0u) = lx;
+        *EDIT(int16_t, lead_v + 2u) = ly;
+        *EDIT(int16_t, lead_v + 4u) = lz;
+
+        if (dir < 0) {
+            *EDIT(int16_t, fwd_v + 0u) = (int16_t)(-*VIEW(int16_t, car + 0x4Cu));
+            *EDIT(int16_t, fwd_v + 2u) = (int16_t)(-*VIEW(int16_t, car + 0x4Eu));
+            *EDIT(int16_t, fwd_v + 4u) = (int16_t)(-*VIEW(int16_t, car + 0x50u));
+        } else {
+            *EDIT(int16_t, fwd_v + 0u) = *VIEW(int16_t, car + 0x4Cu);
+            *EDIT(int16_t, fwd_v + 2u) = *VIEW(int16_t, car + 0x4Eu);
+            *EDIT(int16_t, fwd_v + 4u) = *VIEW(int16_t, car + 0x50u);
+        }
+
+        c->r[4] = lead_v;
+        CALL(0x8C0905C0u);
+        int32_t dot = ((int32_t)*VIEW(int16_t, lead_v + 0u) * (int32_t)*VIEW(int16_t, fwd_v + 0u) +
+                       (int32_t)*VIEW(int16_t, lead_v + 2u) * (int32_t)*VIEW(int16_t, fwd_v + 2u) +
+                       (int32_t)*VIEW(int16_t, lead_v + 4u) * (int32_t)*VIEW(int16_t, fwd_v + 4u)) >> 12;
+
+        int32_t tol = 4;
+        int32_t spread = *VIEW(int16_t, slot + 0x24u);
+        if (spread != 0) {
+            int32_t r = b7_rand(c);
+            tol = r - b7_sdiv(c, r, spread) * spread;
+        }
+        int32_t score = (dot >= 0x1000 - tol) ? dot : 0;
+        if (dir < 0) score = -score;
+        return score;
+    }
+    case 3:
+    case 4: { /* Homing / guided: fire if rival is ahead on same route */
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        if (*VIEW(uint32_t, gt + 0x17DC4u) < *VIEW(uint32_t, slot + 0x28u) + 32u) return 0;
+        uint32_t ahead = *VIEW(uint32_t, car + 0xE0u);
+        if (ahead == 0u) return 0;
+        if (*VIEW(uint32_t, ahead + 0xC0u) != *VIEW(uint32_t, car + 0xC0u)) return 0;
+        int32_t d_car = *VIEW(int32_t, car + 0xD0u);
+        int32_t d_ah = *VIEW(int32_t, ahead + 0xD0u);
+        if (d_ah < d_car + 2 || d_ah > d_car + 144) return 0;
+        return 3072;
+    }
+    case 5: { /* Storm cloud: throttle global cooldown */
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        return ((*VIEW(uint32_t, gt + 0x17DCCu) - *VIEW(uint32_t, B7_MAGIC_LAST_TIME_ADDR)) > 899u) ? 3584 : 0;
+    }
+    case 6: /* Shield */
+        return 3584;
+    default:
+        return 0;
+    }
+}
+PORT(8c0cbf60) { c->r[0] = (uint32_t)magic_ai_eval(c, c->r[4]); }
+
+/* 0x8C0CC340: integrate Magic velocity/gravity and invoke per-type update callback (dynamically entered) */
+static void magic_step_motion(kr_ctx *c, uint32_t inst, uint32_t data, uint32_t extra) {
+    ENTER(0x8c0cc340u);
+    FRAME(8);
+    *EDIT(int16_t, inst + 0x58u) = (int16_t)(((*VIEW(int32_t, data + 0x08u) + 2048) >> 12) + *VIEW(int16_t, inst + 0x58u));
+    *EDIT(int16_t, inst + 0x5Au) = (int16_t)(((*VIEW(int32_t, data + 0x0Cu) + 2048) >> 12) + *VIEW(int16_t, inst + 0x5Au));
+    *EDIT(int16_t, inst + 0x5Cu) = (int16_t)(((*VIEW(int32_t, data + 0x10u) + 2048) >> 12) + *VIEW(int16_t, inst + 0x5Cu));
+    *EDIT(int32_t, data + 0x10u) = *VIEW(int32_t, data + 0x10u) + *VIEW(int32_t, data + 0x18u);
+
+    uint32_t cb = *VIEW(uint32_t, data + 0x20u);
+    if (cb != 0u) {
+        c->r[4] = inst; c->r[5] = data; c->r[6] = extra;
+        CALL(cb);
+    }
+}
+PORT(8c0cc340) { magic_step_motion(c, c->r[4], c->r[5], c->r[6]); }
+
+/* 0x8C0CC3A0: resolve Magic world-geometry collision and invoke bounce callback */
+static void magic_collide_world(kr_ctx *c, uint32_t inst, uint32_t col) {
+    ENTER(0x8c0cc3a0u);
+    FRAME(64);
+    int16_t nx = *VIEW(int16_t, col + 0x4Cu);
+    int16_t ny = *VIEW(int16_t, col + 0x4Eu);
+    int16_t nz = *VIEW(int16_t, col + 0x50u);
+    uint32_t extra = *VIEW(uint32_t, inst + 0x24u);
+    uint32_t data = inst + 268u;
+    int16_t vx = (int16_t)(*VIEW(int32_t, data + 0x08u) >> 12);
+    int16_t vy = (int16_t)(*VIEW(int32_t, data + 0x0Cu) >> 12);
+    int16_t vz = (int16_t)(*VIEW(int32_t, data + 0x10u) >> 12);
+
+    int32_t pen = (*VIEW(int32_t, col + 0x44u) * 0x1004) / 4096;
+    int16_t px = (int16_t)((nx * pen + 2048) >> 12);
+    int16_t py = (int16_t)((ny * pen + 2048) >> 12);
+    int16_t pz = (int16_t)((nz * pen + 2048) >> 12);
+    *EDIT(int16_t, col + 0x54u) = px;
+    *EDIT(int16_t, col + 0x56u) = py;
+    *EDIT(int16_t, col + 0x58u) = pz;
+
+    int32_t vn = (int32_t)nx * vx + (int32_t)ny * vy + (int32_t)nz * vz + 2;
+    if (vn < 0) {
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, data + 0x08u) - ((nx * vn) >> 12);
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, data + 0x0Cu) - ((ny * vn) >> 12);
+        *EDIT(int32_t, data + 0x10u) = *VIEW(int32_t, data + 0x10u) - ((nz * vn) >> 12);
+    }
+    if (nz <= 2999) {
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, data + 0x08u) + ((int32_t)nx << 5);
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, data + 0x0Cu) + ((int32_t)ny << 5);
+        *EDIT(int32_t, data + 0x10u) = *VIEW(int32_t, data + 0x10u) + ((int32_t)nz << 5);
+    }
+
+    *EDIT(int16_t, inst + 0x58u) = (int16_t)(*VIEW(int16_t, inst + 0x58u) + px);
+    *EDIT(int16_t, inst + 0x5Au) = (int16_t)(*VIEW(int16_t, inst + 0x5Au) + py);
+    *EDIT(int16_t, inst + 0x5Cu) = (int16_t)(*VIEW(int16_t, inst + 0x5Cu) + pz);
+    c->r[4] = inst; c->r[5] = col + 84u;
+    CALL(0x8C0BF080u);
+
+    uint32_t cb = *VIEW(uint32_t, data + 0x2Cu);
+    if (cb != 0u) {
+        c->r[4] = inst; c->r[5] = data; c->r[6] = extra; c->r[7] = col;
+        CALL(cb);
+    }
+}
+PORT(8c0cc3a0) { magic_collide_world(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CC540: resolve Magic-to-car instance impact and notify hit car */
+static void magic_collide_inst(kr_ctx *c, uint32_t inst, uint32_t col) {
+    ENTER(0x8c0cc540u);
+    FRAME(32);
+    uint32_t other = *VIEW(uint32_t, col + 0x10u);
+    if (other == inst) other = *VIEW(uint32_t, col + 0x14u);
+    if (other == 0u) CALL(B7_FN_GAMEPAD_CLEAR);
+
+    uint32_t data = inst + 268u;
+    if (other == *VIEW(uint32_t, inst + 0x2Cu) && *VIEW(int32_t, data + 0x14u) != 1) return;
+
+    c->r[4] = other;
+    CALL(0x8C0ADB60u);
+    uint32_t car = c->r[0];
+    if (car == 0u) return;
+
+    *EDIT(uint32_t, data + 0x00u) = 2u;
+    *EDIT(uint32_t, data + 0x04u) = 7u;
+    *EDIT(int16_t, inst + 0xA2u) = 1;
+    *EDIT(int16_t, inst + 0x9Eu) = 0;
+
+    uint32_t cb = *VIEW(uint32_t, data + 0x30u);
+    if (cb != 0u) {
+        ON_STACK(4) {
+            *EDIT(uint32_t, c->r[15]) = col;
+            c->r[4] = inst;
+            c->r[5] = car;
+            c->r[6] = data;
+            c->r[7] = *VIEW(uint32_t, inst + 0x24u);
+            CALL(cb);
+        }
+    }
+
+    uint32_t hit_msg = *VIEW(uint32_t, data + 0x34u);
+    if (hit_msg != 0u) {
+        uint32_t ocb = *VIEW(uint32_t, other + 0xF8u);
+        if (ocb != 0u) {
+            c->r[4] = other;
+            c->r[5] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+            c->r[6] = hit_msg;
+            c->r[7] = inst;
+            CALL(ocb);
+        }
+    }
+}
+PORT(8c0cc540) { magic_collide_inst(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CC620: projectile wall-hit callback (burst into sparks on steep walls) */
+static void magic_proj_hit_world(kr_ctx *c, uint32_t inst, uint32_t data, uint32_t col) {
+    ENTER(0x8c0cc620u);
+    FRAME(12);
+    int32_t kind = *VIEW(int32_t, data + 0x14u);
+    if ((kind == 2 || kind == 4) && *VIEW(int16_t, col + 0x50u) <= 2999) {
+        *EDIT(uint32_t, data + 0x00u) = 2u;
+        *EDIT(uint32_t, data + 0x04u) = 7u;
+        *EDIT(int16_t, inst + 0xA2u) = 1;
+        *EDIT(int16_t, inst + 0x9Eu) = 0;
+        ON_STACK(8) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = 0x1000u;
+            sp[1] = 96u;
+            c->r[4] = inst; c->r[5] = 8u; c->r[6] = 0u; c->r[7] = 32u;
+            CALL(0x8C0D0D80u);
+        }
+        *EDIT(uint32_t, data + 0x08u) = 0u;
+        *EDIT(uint32_t, data + 0x0Cu) = 0u;
+        *EDIT(uint32_t, data + 0x10u) = 0u;
+    }
+}
+PORT(8c0cc620) { magic_proj_hit_world(c, c->r[4], c->r[5], c->r[7]); }
+
+/* 0x8C0CC6A0: projectile car-hit callback (emit spark burst) */
+static void magic_proj_hit_car(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0cc6a0u);
+    FRAME(8);
+    ON_STACK(8) {
+        uint32_t *sp = EDIT(uint32_t, c->r[15]);
+        sp[0] = 0x1000u;
+        sp[1] = 96u;
+        c->r[4] = inst; c->r[5] = 12u; c->r[6] = 0u; c->r[7] = 32u;
+        CALL(0x8C0D0D80u);
+    }
+}
+PORT(8c0cc6a0) { magic_proj_hit_car(c, c->r[4]); }
+
+/* 0x8C0CC6E0: route spline branch filter callback returning 0 */
+static uint32_t magic_route_filter_zero(kr_ctx *c) {
+    ENTER(0x8c0cc6e0u);
+    return 0u;
+}
+PORT(8c0cc6e0) { c->r[0] = magic_route_filter_zero(c); }
+
+/* 0x8C0CC700: homing projectile route tracking and target lock-on steering */
+static void magic_shield_homing_step(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0cc700u);
+    FRAME(128);
+    c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x42u);
+    CALL(0x8C0A52E0u);
+    uint32_t spl = c->r[0];
+
+    uint32_t next_key = IN_FRAME(0); /* s_80 */
+    uint32_t cur_pt = IN_FRAME(4);   /* s_7C */
+    uint32_t steer_v = IN_FRAME(12); /* s_74 */
+    uint32_t next_pt = IN_FRAME(20); /* s_6C */
+
+    uint32_t next_spl;
+    ON_STACK(8) {
+        uint32_t *sp = EDIT(uint32_t, c->r[15]);
+        sp[0] = 0u;
+        sp[1] = 0x8C0CC6E0u;
+        c->r[4] = spl;
+        c->r[5] = data + 68u;
+        c->r[6] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x4Eu);
+        c->r[7] = next_key;
+        CALL(0x8C0A4A00u);
+        next_spl = c->r[0];
+    }
+
+    c->r[4] = spl; c->r[5] = data + 68u; c->r[6] = cur_pt;
+    CALL(0x8C09EE60u);
+    c->r[4] = next_spl; c->r[5] = next_key; c->r[6] = next_pt;
+    CALL(0x8C09EE60u);
+
+    int16_t dx0 = (int16_t)(*VIEW(int16_t, cur_pt + 0u) - *VIEW(int16_t, inst + 0x58u));
+    int16_t dy0 = (int16_t)(*VIEW(int16_t, cur_pt + 2u) - *VIEW(int16_t, inst + 0x5Au));
+    int16_t dx1 = (int16_t)(*VIEW(int16_t, next_pt + 0u) - *VIEW(int16_t, inst + 0x58u));
+    int16_t dy1 = (int16_t)(*VIEW(int16_t, next_pt + 2u) - *VIEW(int16_t, inst + 0x5Au));
+
+    if ((int32_t)dx0 * dx0 + (int32_t)dy0 * dy0 > (int32_t)dx1 * dx1 + (int32_t)dy1 * dy1) {
+        *EDIT(int16_t, data + 0x44u) = *VIEW(int16_t, next_key + 0u);
+        *EDIT(int16_t, data + 0x46u) = *VIEW(int16_t, next_key + 2u);
+        c->r[4] = next_spl;
+        CALL(0x8C0A5980u);
+        *EDIT(int16_t, data + 0x42u) = (int16_t)c->r[0];
+
+        uint32_t ahead_spl;
+        ON_STACK(8) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = 0u;
+            sp[1] = 0x8C0CC6E0u;
+            c->r[4] = spl;
+            c->r[5] = next_key;
+            c->r[6] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x4Eu);
+            c->r[7] = next_key;
+            CALL(0x8C0A4A00u);
+            ahead_spl = c->r[0];
+        }
+        c->r[4] = ahead_spl; c->r[5] = next_key; c->r[6] = data + 72u;
+        CALL(0x8C09EE60u);
+    }
+
+    uint32_t owner_ahead = *VIEW(uint32_t, *VIEW(uint32_t, data + 0x38u) + 0xE0u);
+    c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x42u);
+    c->r[5] = data + 68u;
+    CALL(0x8C0A53A0u);
+    int32_t prog = (int32_t)c->r[0];
+
+    uint32_t scan = owner_ahead;
+    if (*VIEW(int16_t, data + 0x40u) > 1 && scan != 0u && *VIEW(uint32_t, data + 0x50u) == 0u) {
+        for (;;) {
+            uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, scan) * 332);
+            if (*VIEW(uint32_t, rstate) != 6u && *VIEW(int16_t, data + 0x4Eu) > 0) {
+                int32_t sp = *VIEW(int32_t, scan + 0xD0u);
+                if (sp >= prog && sp <= prog + 64) {
+                    *EDIT(uint32_t, data + 0x50u) = scan;
+                }
+            }
+            scan = *VIEW(uint32_t, scan + 0xE0u);
+            if (scan == 0u || *VIEW(uint32_t, data + 0x50u) != 0u) break;
+            SPEND(29);
+        }
+    }
+
+    uint32_t locked = *VIEW(uint32_t, data + 0x50u);
+    if (locked != 0u) {
+        uint32_t li = *VIEW(uint32_t, locked + 8u);
+        int16_t ix = *VIEW(int16_t, inst + 0x58u);
+        int16_t iy = *VIEW(int16_t, inst + 0x5Au);
+        int16_t iz = *VIEW(int16_t, inst + 0x5Cu);
+        int16_t lx = *VIEW(int16_t, li + 0x58u);
+        int16_t ly = *VIEW(int16_t, li + 0x5Au);
+        int16_t lz = *VIEW(int16_t, li + 0x5Cu);
+
+        *EDIT(int16_t, steer_v + 0u) = (int16_t)(lx - ix);
+        *EDIT(int16_t, steer_v + 2u) = (int16_t)(ly - iy);
+        *EDIT(int16_t, steer_v + 4u) = (int16_t)((lz - iz) + 32);
+
+        int16_t bx = (int16_t)(ix - lx);
+        int16_t by = (int16_t)(iy - ly);
+        int16_t bz = (int16_t)(iz - lz);
+        int drop = 0;
+        if (scan != 0u) {
+            uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, scan) * 332);
+            if (*VIEW(uint32_t, rstate) == 6u) drop = 1;
+        }
+        if (!drop) {
+            int32_t dot = (int32_t)*VIEW(int16_t, locked + 0x4Cu) * bx +
+                          (int32_t)*VIEW(int16_t, locked + 0x4Eu) * by +
+                          (int32_t)*VIEW(int16_t, locked + 0x50u) * bz;
+            if (dot < 0) drop = 1;
+        }
+        if (drop) *EDIT(uint32_t, data + 0x50u) = 0u;
+    } else {
+        *EDIT(int16_t, steer_v + 0u) = (int16_t)(*VIEW(int16_t, next_pt + 0u) - *VIEW(int16_t, inst + 0x58u));
+        *EDIT(int16_t, steer_v + 2u) = (int16_t)(*VIEW(int16_t, next_pt + 2u) - *VIEW(int16_t, inst + 0x5Au));
+        *EDIT(int16_t, steer_v + 4u) = (int16_t)((*VIEW(int16_t, next_pt + 4u) - *VIEW(int16_t, inst + 0x5Cu)) + 64);
+    }
+
+    int16_t ticks = *VIEW(int16_t, data + 0x40u);
+    *EDIT(int16_t, data + 0x40u) = (int16_t)(ticks + 1);
+    if (ticks <= 2) return;
+
+    c->r[4] = steer_v;
+    CALL(0x8C0905C0u);
+    int32_t gain = (int32_t)c->r[0];
+    if (gain > 256) gain = 256;
+
+    int32_t vx = (*VIEW(int32_t, data + 0x08u) * 3 + gain * *VIEW(int16_t, steer_v + 0u)) / 4;
+    int32_t vy = (*VIEW(int32_t, data + 0x0Cu) * 3 + gain * *VIEW(int16_t, steer_v + 2u)) / 4;
+    int32_t vz = (*VIEW(int32_t, data + 0x10u) * 3 + gain * *VIEW(int16_t, steer_v + 4u)) / 4;
+    *EDIT(int32_t, data + 0x08u) = vx;
+    *EDIT(int32_t, data + 0x0Cu) = vy;
+    *EDIT(int32_t, data + 0x10u) = vz;
+
+    c->r[4] = (uint32_t)vx; c->r[5] = (uint32_t)vy; c->r[6] = (uint32_t)vz;
+    CALL(0x8C0ADBA0u);
+    int32_t spd = (int32_t)c->r[0] >> 12;
+    if (spd > 320) {
+        *EDIT(int32_t, data + 0x08u) = b7_sdiv(c, vx, spd) * 320;
+        *EDIT(int32_t, data + 0x0Cu) = b7_sdiv(c, vy, spd) * 320;
+        *EDIT(int32_t, data + 0x10u) = b7_sdiv(c, vz, spd) * 320;
+    }
+}
+PORT(8c0cc700) { magic_shield_homing_step(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CCAC0: projectile growth, homing steering, and trail spark emission */
+static void magic_proj_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ccac0u);
+    FRAME(12);
+    if (*VIEW(int16_t, inst + 0x68u) <= 4095) {
+        *EDIT(int16_t, inst + 0x68u) = (int16_t)(*VIEW(int16_t, inst + 0x68u) + 256);
+        *EDIT(int16_t, inst + 0x6Au) = (int16_t)(*VIEW(int16_t, inst + 0x6Au) + 256);
+        *EDIT(int16_t, inst + 0x6Cu) = (int16_t)(*VIEW(int16_t, inst + 0x6Cu) + 256);
+    }
+    if (*VIEW(int32_t, data + 0x14u) == 3) {
+        magic_shield_homing_step(c, inst, data);
+        fx_spawn_spark(c, inst, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR), 0u);
+    }
+}
+PORT(8c0ccac0) { magic_proj_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CCB40: remote-guided projectile player steering, camera handoff, and thrust */
+static void magic_guided_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ccb40u);
+    FRAME(84);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    *EDIT(int32_t, car + 0x6Cu) = 200;
+
+    if (*VIEW(int16_t, inst + 0x68u) <= 4095) {
+        *EDIT(int16_t, inst + 0x68u) = (int16_t)(*VIEW(int16_t, inst + 0x68u) + 256);
+        *EDIT(int16_t, inst + 0x6Au) = (int16_t)(*VIEW(int16_t, inst + 0x6Au) + 256);
+        *EDIT(int16_t, inst + 0x6Cu) = (int16_t)(*VIEW(int16_t, inst + 0x6Cu) + 256);
+    }
+
+    c->r[4] = inst; c->r[5] = 0xFFFFFFFFu;
+    CALL(0x8C087A80u);
+
+    if (*VIEW(int32_t, data + 4u) == (int32_t)*VIEW(int16_t, data + 0x3Cu) - 4) {
+        int32_t cam = *VIEW(int32_t, car + 0x0Cu);
+        *EDIT(int32_t, data + 0x40u) = cam;
+        *EDIT(int32_t, car + 0x0Cu) = -1;
+        if (cam != -1) {
+            c->r[4] = (uint32_t)cam;
+            c->r[5] = (*VIEW(int32_t, B7_VIEWPORT_COUNT_ADDR) > 1) ? 1u : 4u;
+            c->r[6] = inst;
+            CALL(0x8C0A7840u);
+        }
+    }
+
+    int32_t pnum = *VIEW(int32_t, car + 4u);
+    if (pnum >= 0) {
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        uint32_t pad = gt + 0x17DE0u + (uint32_t)(pnum * 20);
+        int16_t st = (int16_t)(*VIEW(int16_t, data + 0x44u) / 8);
+        if (st >= -7 && st <= 7) st = 0;
+        st = (int16_t)((st + *VIEW(int32_t, pad + 0x0Cu)) / 2);
+        *EDIT(int16_t, data + 0x44u) = st;
+        if ((*VIEW(uint32_t, pad + 4u) & 256u) != 0u) {
+            *EDIT(uint32_t, data + 4u) = 0u;
+        }
+    }
+
+    *EDIT(int16_t, inst + 0x60u) = (int16_t)(*VIEW(int16_t, inst + 0x60u) / 2);
+    *EDIT(int16_t, inst + 0x62u) = (int16_t)(*VIEW(int16_t, inst + 0x62u) / 2);
+
+    uint32_t gtri = *VIEW(uint32_t, inst + 0xB4u);
+    if (gtri != 0u) {
+        uint32_t norm = IN_FRAME(16); /* s_44 */
+        uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        uint32_t level = *VIEW(uint32_t, *VIEW(uint32_t, gt + 0x60u));
+        c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, gtri + 8u);
+        c->r[5] = *VIEW(uint32_t, level + 0x40u);
+        c->r[6] = norm;
+        CALL(0x8C0BF000u);
+
+        c->r[4] = (uint32_t)(-(int32_t)*VIEW(int16_t, norm + 2u));
+        c->r[5] = (uint32_t)(int32_t)*VIEW(int16_t, norm + 4u);
+        CALL(0x8C08EB40u);
+        int32_t rx = (int32_t)c->r[0];
+
+        c->r[4] = (uint32_t)(int32_t)*VIEW(int16_t, norm + 0u);
+        c->r[5] = (uint32_t)(int32_t)*VIEW(int16_t, norm + 4u);
+        CALL(0x8C08EB40u);
+        int32_t ry = (int32_t)c->r[0];
+
+        if (rx > 2048) rx -= 4096;
+        if (rx < -2048) rx += 4096;
+        if (ry > 2048) ry -= 4096;
+        if (ry < -2048) ry += 4096;
+
+        *EDIT(int16_t, inst + 0x60u) = (int16_t)((uint32_t)(*VIEW(int16_t, inst + 0x60u) * 3 + rx) >> 2);
+        *EDIT(int16_t, inst + 0x62u) = (int16_t)((uint32_t)(*VIEW(int16_t, inst + 0x62u) * 3 + ry) >> 2);
+    }
+
+    uint32_t vel_v = IN_FRAME(0);  /* s_54 */
+    uint32_t right_v = IN_FRAME(8); /* s_4C */
+    uint32_t fwd_v = IN_FRAME(24); /* s_3C */
+
+    uint32_t mat = *VIEW(uint32_t, inst + 0x30u);
+    *EDIT(int16_t, fwd_v + 0u) = *VIEW(int16_t, mat + 2u);
+    *EDIT(int16_t, fwd_v + 2u) = *VIEW(int16_t, mat + 8u);
+    *EDIT(int16_t, fwd_v + 4u) = *VIEW(int16_t, mat + 14u);
+    *EDIT(int16_t, right_v + 0u) = *VIEW(int16_t, mat + 0u);
+    *EDIT(int16_t, right_v + 2u) = *VIEW(int16_t, mat + 6u);
+    *EDIT(int16_t, right_v + 4u) = *VIEW(int16_t, mat + 12u);
+
+    *EDIT(int16_t, vel_v + 0u) = (int16_t)(*VIEW(int32_t, data + 0x08u) >> 12);
+    *EDIT(int16_t, vel_v + 2u) = (int16_t)(*VIEW(int32_t, data + 0x0Cu) >> 12);
+    *EDIT(int16_t, vel_v + 4u) = (int16_t)(*VIEW(int32_t, data + 0x10u) >> 12);
+    c->r[4] = vel_v;
+    CALL(0x8C0905C0u);
+
+    int32_t st_val = *VIEW(int16_t, data + 0x44u);
+    int32_t abs_st = (st_val < 0) ? -st_val : st_val;
+    c->r[4] = vel_v; c->r[5] = fwd_v;
+    CALL(0x8C08EF80u);
+    int32_t ang = (int32_t)c->r[0];
+    if (ang > 2048) ang -= 4096;
+    if (ang < -2048) ang += 4096;
+
+    if (ang < abs_st + 740) {
+        *EDIT(int16_t, inst + 0x64u) = (int16_t)(*VIEW(int16_t, inst + 0x64u) - (st_val * 12) / 16);
+    }
+    *EDIT(int16_t, inst + 0x64u) = (int16_t)(*VIEW(int16_t, inst + 0x64u) & 4095);
+
+    int32_t thrust = (*VIEW(int32_t, data + 0x48u) * 15 + 40) / 16;
+    *EDIT(int32_t, data + 0x48u) = thrust;
+    int32_t vx = *VIEW(int32_t, data + 0x08u) + thrust * *VIEW(int16_t, fwd_v + 0u);
+    int32_t vy = *VIEW(int32_t, data + 0x0Cu) + thrust * *VIEW(int16_t, fwd_v + 2u);
+    int32_t vz = *VIEW(int32_t, data + 0x10u) + thrust * *VIEW(int16_t, fwd_v + 4u);
+    *EDIT(int32_t, data + 0x08u) = vx;
+    *EDIT(int32_t, data + 0x0Cu) = vy;
+    *EDIT(int32_t, data + 0x10u) = vz;
+
+    c->r[4] = (uint32_t)vx; c->r[5] = (uint32_t)vy; c->r[6] = (uint32_t)vz;
+    CALL(0x8C0ADBA0u);
+    int32_t spd = (int32_t)c->r[0] >> 12;
+    if (spd > 200) {
+        *EDIT(int32_t, data + 0x08u) = b7_sdiv(c, vx, spd) * 200;
+        *EDIT(int32_t, data + 0x0Cu) = b7_sdiv(c, vy, spd) * 200;
+        *EDIT(int32_t, data + 0x10u) = b7_sdiv(c, vz, spd) * 200;
+        spd = 200;
+    }
+
+    int32_t cam = *VIEW(int32_t, data + 0x40u);
+    if (cam != -1) {
+        ON_STACK(16) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = (uint32_t)spd;
+            sp[1] = 200u;
+            sp[2] = 2048u;
+            sp[3] = 2048u;
+            c->r[4] = (uint32_t)cam;
+            c->r[5] = inst;
+            c->r[6] = fwd_v;
+            c->r[7] = right_v;
+            CALL(0x8C0A5F60u);
+        }
+    }
+}
+PORT(8c0ccb40) { magic_guided_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CCEE0: record target instance struck by a guided projectile */
+static void magic_guided_hit_car(kr_ctx *c, uint32_t car, uint32_t data) {
+    ENTER(0x8c0ccee0u);
+    *EDIT(uint32_t, data + 0x4Cu) = *VIEW(uint32_t, car + 8u);
+}
+PORT(8c0ccee0) { magic_guided_hit_car(c, c->r[5], c->r[6]); }
+
+/* 0x8C0CCF00: begin guided projectile post-detonation sequence */
+static void magic_guided_post_start(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ccf00u);
+    FRAME(20);
+    c->r[4] = inst;
+    CALL(0x8C097DE0u);
+    *EDIT(uint32_t, data + 0x24u) = 0x8C0CCF40u;
+    magic_guided_post_step(c, inst, data);
+}
+PORT(8c0ccf00) { magic_guided_post_start(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CCF40: step guided projectile post-detonation camera handback and smoke sparks */
+static void magic_guided_post_step(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ccf40u);
+    FRAME(32);
+    *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 2048u;
+
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    if (*VIEW(int32_t, data + 0x40u) != -1) {
+        int32_t pnum = *VIEW(int32_t, car + 4u);
+        if (pnum >= 0) {
+            uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+            if ((*VIEW(uint32_t, gt + 0x17DE4u + (uint32_t)(pnum * 20)) & 128u) != 0u) {
+                *EDIT(int32_t, data + 4u) = 9;
+            }
+        }
+        int32_t rem = *VIEW(int32_t, data + 4u);
+        if (rem <= 7) {
+            *EDIT(int32_t, data + 4u) = 38;
+        } else if (rem == 9) {
+            *EDIT(int32_t, data + 4u) = 60;
+            int32_t cam = *VIEW(int32_t, data + 0x40u);
+            *EDIT(int32_t, car + 0x0Cu) = cam;
+            if (cam != -1) {
+                c->r[4] = (uint32_t)cam;
+                c->r[5] = 0xFFFFFFFFu;
+                c->r[6] = *VIEW(uint32_t, car + 8u);
+                CALL(0x8C0A7840u);
+            }
+            *EDIT(int32_t, data + 0x40u) = -1;
+        }
+    } else {
+        uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+        int32_t val = (*VIEW(int32_t, rstate + 0x0Cu) * 3900) / 4096;
+        c->r[4] = car; c->r[5] = (uint32_t)val;
+        CALL(0x8C0A3D20u);
+    }
+
+    if (*VIEW(int16_t, inst + 0x9Eu) == 0) {
+        *EDIT(int16_t, inst + 0x58u) = (int16_t)((b7_rand(c) % 16) + *VIEW(int16_t, inst + 0x58u));
+        *EDIT(int16_t, inst + 0x5Au) = (int16_t)((b7_rand(c) % 16) + *VIEW(int16_t, inst + 0x5Au));
+        *EDIT(int16_t, inst + 0x5Cu) = (int16_t)((b7_rand(c) % 16) + *VIEW(int16_t, inst + 0x5Cu));
+    }
+
+    uint32_t victim = *VIEW(uint32_t, data + 0x4Cu);
+    if (victim != 0u) {
+        *EDIT(int16_t, inst + 0x58u) = *VIEW(int16_t, victim + 0x58u);
+        *EDIT(int16_t, inst + 0x5Au) = *VIEW(int16_t, victim + 0x5Au);
+        *EDIT(int16_t, inst + 0x5Cu) = *VIEW(int16_t, victim + 0x5Cu);
+    }
+
+    if ((*VIEW(uint32_t, inst + 0x10u) & 512u) != 0u &&
+        (victim != 0u || *VIEW(int32_t, data + 4u) > 24)) {
+        ON_STACK(8) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = 0x1000u;
+            sp[1] = 96u;
+            c->r[4] = inst; c->r[5] = 1u; c->r[6] = 0u; c->r[7] = 32u;
+            CALL(0x8C0D0D80u);
+        }
+    }
+}
+PORT(8c0ccf40) { magic_guided_post_step(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CD100: clean up guided projectile autopilot override */
+static void magic_guided_end(kr_ctx *c, uint32_t data) {
+    ENTER(0x8c0cd100u);
+    FRAME(12);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    c->r[4] = car; c->r[5] = 0u;
+    CALL(0x8C0A3D20u);
+    *EDIT(int32_t, car + 0x6Cu) = -1;
+}
+PORT(8c0cd100) { magic_guided_end(c, c->r[5]); }
+
+/* 0x8C0CD140: orbiting held-projectile update (orbits around owner car until fired) */
+static void magic_orbit_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0cd140u);
+    FRAME(60);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    uint32_t bp = *VIEW(uint32_t, car + 0x100u);
+    uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+
+    if ((*VIEW(uint32_t, *VIEW(uint32_t, car + 8u) + 0x10u) & 512u) == 0u ||
+        *VIEW(uint32_t, rstate + 0x10u) != 0u ||
+        *VIEW(uint32_t, rstate + 0x12Cu) != 0u) {
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 2048u | 0x80000000u;
+    } else {
+        int skip = 0;
+        if (*VIEW(int32_t, car + 4u) >= 0) {
+            c->r[4] = *VIEW(uint32_t, car + 0u);
+            CALL(0x8C089AC0u);
+            if (c->r[0] != 0u) skip = 1;
+        }
+        if (!skip) {
+            uint32_t ifl = *VIEW(uint32_t, inst + 0x10u);
+            if ((ifl & 2048u) != 0u) {
+                *EDIT(uint32_t, inst + 0x10u) = ifl & ~2048u & ~0x80000000u;
+                *EDIT(int32_t, data + 0x48u) = 32;
+            } else {
+                int32_t rad = *VIEW(int32_t, data + 0x48u);
+                if (rad <= 95) {
+                    *EDIT(int32_t, data + 0x48u) = (rad * 3 + 96) / 4;
+                }
+            }
+        }
+    }
+
+    if ((*VIEW(uint32_t, inst + 0x10u) & 2048u) == 0u) {
+        uint32_t parent = *VIEW(uint32_t, inst + 0x2Cu);
+        int16_t px = *VIEW(int16_t, parent + 0x58u);
+        int16_t py = *VIEW(int16_t, parent + 0x5Au);
+        int16_t pz = (int16_t)(*VIEW(int16_t, parent + 0x5Cu) + 96);
+
+        int32_t ang = *VIEW(int16_t, data + 0x40u);
+        int32_t rad = *VIEW(int32_t, data + 0x48u);
+        int16_t ox = (int16_t)(((b7_rsin(c, ang) * rad) >> 12) + (*VIEW(int32_t, car + 0x14u) >> 12));
+        int16_t oy = (int16_t)(((b7_rcos(c, ang) * rad) >> 12) + (*VIEW(int32_t, car + 0x18u) >> 12));
+
+        *EDIT(int16_t, inst + 0x58u) = (int16_t)(px + ox);
+        *EDIT(int16_t, inst + 0x5Au) = (int16_t)(py + oy);
+        *EDIT(int16_t, inst + 0x5Cu) = pz;
+        *EDIT(int16_t, inst + 0x68u) = 768;
+        *EDIT(int16_t, inst + 0x6Au) = 768;
+        *EDIT(int16_t, inst + 0x6Cu) = 768;
+        *EDIT(int16_t, data + 0x40u) = (int16_t)((*VIEW(int16_t, data + 0x40u) + *VIEW(int16_t, data + 0x42u)) & 4095);
+    }
+
+    uint32_t slot = *VIEW(uint32_t, bp + 8u);
+    if (slot == 0u ||
+        *VIEW(uint32_t, slot + 0x10u) != *VIEW(uint32_t, inst + 0x1Cu) ||
+        *VIEW(int16_t, data + 0x44u) >= *VIEW(int16_t, slot + 0x1Au)) {
+        ON_STACK(8) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = 0x1000u;
+            sp[1] = 0u;
+            c->r[4] = inst;
+            c->r[5] = 4u;
+            c->r[6] = *VIEW(uint32_t, B7_OBJ_SPARK_ALT_ADDR);
+            c->r[7] = 2u;
+            CALL(0x8C0D0D80u);
+        }
+        *EDIT(uint32_t, data + 4u) = 0u;
+        *EDIT(uint32_t, data + 0u) = 3u;
+        slot = *VIEW(uint32_t, bp + 8u);
+        if (slot == 0u || *VIEW(uint32_t, slot + 0x10u) != *VIEW(uint32_t, inst + 0x1Cu)) {
+            *EDIT(int16_t, car + 0x8Au) = 0;
+        }
+    } else {
+        uint32_t ahead = *VIEW(uint32_t, car + 0xE0u);
+        if (ahead != 0u && (*VIEW(int32_t, ahead + 0xD0u) - *VIEW(int32_t, car + 0xD0u)) > 64) {
+            int16_t bonus = (int16_t)(*VIEW(int16_t, slot + 0x1Au) << 2);
+            if (*VIEW(int16_t, car + 0xB4u) < bonus) {
+                *EDIT(int16_t, car + 0xB4u) = bonus;
+            }
+        }
+    }
+
+    int32_t t = *VIEW(int32_t, data + 4u);
+    *EDIT(int32_t, data + 4u) = (t > 0) ? (t + 1) : 42;
+}
+PORT(8c0cd140) { magic_orbit_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CD820: acorn/mine hazard update (falls until landed, or wobbles victim car when attached) */
+static void magic_acorn_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0cd820u);
+    int32_t age = *VIEW(int32_t, data + 0x48u);
+    *EDIT(int32_t, data + 0x48u) = age + 1;
+    if (age > 16) *EDIT(uint32_t, data + 0x44u) = 1u;
+
+    uint32_t victim = *VIEW(uint32_t, data + 0x40u);
+    if (victim == 0u) {
+        *EDIT(int32_t, data + 4u) = 42;
+        if (*VIEW(int32_t, data + 0x48u) > 128 && *VIEW(int32_t, data + 0x10u) < -0x80000) {
+            *EDIT(uint32_t, data + 4u) = 0u;
+            *EDIT(uint32_t, data + 0u) = 2u;
+        }
+        return;
+    }
+
+    if (*VIEW(uint32_t, victim + 0x70u) == 0u) {
+        *EDIT(uint32_t, victim + 0x70u) = 6u;
+    }
+    if (*VIEW(int32_t, data + 4u) <= 8 && *VIEW(int16_t, victim + 0x30u) == 0) {
+        *EDIT(uint32_t, data + 0u) = 2u;
+        *EDIT(uint32_t, data + 4u) = 0u;
+        uint32_t owner_inst = *VIEW(uint32_t, *VIEW(uint32_t, data + 0x38u) + 8u);
+        *EDIT(uint32_t, owner_inst + 0x10u) = *VIEW(uint32_t, owner_inst + 0x10u) & ~2048u;
+        uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, victim) * 332);
+        *EDIT(int32_t, rstate + 0x12Cu) = *VIEW(int32_t, rstate + 0x12Cu) - 1;
+        *EDIT(uint32_t, inst + 0xFCu) = 0u;
+    }
+
+    uint32_t vinst = *VIEW(uint32_t, victim + 8u);
+    *EDIT(int16_t, inst + 0x58u) = *VIEW(int16_t, vinst + 0x58u);
+    *EDIT(int16_t, inst + 0x5Au) = *VIEW(int16_t, vinst + 0x5Au);
+    *EDIT(int16_t, inst + 0x5Cu) = *VIEW(int16_t, vinst + 0x5Cu);
+
+    int32_t phase = *VIEW(int32_t, data + 0x50u);
+    *EDIT(int16_t, inst + 0x60u) = (int16_t)(*VIEW(int16_t, vinst + 0x60u) + b7_rsin(c, phase) / 32);
+    *EDIT(int16_t, inst + 0x62u) = (int16_t)(*VIEW(int16_t, vinst + 0x62u) + b7_rcos(c, phase) / 32);
+    *EDIT(int32_t, data + 0x50u) = phase + 128;
+    *EDIT(int16_t, inst + 0x64u) = (int16_t)(*VIEW(int16_t, inst + 0x64u) + 192);
+}
+PORT(8c0cd820) { magic_acorn_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CDD20: acorn/mine world-geometry collision callback */
+static void magic_acorn_hit_world(kr_ctx *c, uint32_t inst, uint32_t data, uint32_t col) {
+    ENTER(0x8c0cdd20u);
+    FRAME(40);
+    int16_t nx = *VIEW(int16_t, col + 0x4Cu);
+    int16_t ny = *VIEW(int16_t, col + 0x4Eu);
+    int16_t nz = *VIEW(int16_t, col + 0x50u);
+
+    if (nz <= 2999) {
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, data + 0x08u) + ((int32_t)nx << 5);
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, data + 0x0Cu) + ((int32_t)ny << 5);
+        *EDIT(int32_t, data + 0x10u) = *VIEW(int32_t, data + 0x10u) + ((int32_t)nz << 5);
+        return;
+    }
+
+    uint32_t tri = *VIEW(uint32_t, col + 0x20u);
+    if ((*VIEW(int16_t, tri + 6u) & 15) == 2) {
+        int16_t ax = (nx < 0) ? (int16_t)-nx : nx;
+        int16_t ay = (ny < 0) ? (int16_t)-ny : ny;
+        int16_t hi = (ax >= ay) ? ax : ay;
+        int16_t mid = (ax >= ay) ? ay : ax;
+        int32_t norm = (30 * (int32_t)hi + 12 * (int32_t)mid) / 8;
+        int16_t sx = nx, sy = ny;
+        if (norm != 0) {
+            sx = (int16_t)b7_sdiv(c, (int32_t)nx << 14, norm);
+            sy = (int16_t)b7_sdiv(c, (int32_t)ny << 14, norm);
+            (void)b7_sdiv(c, 0, norm);
+        }
+        *EDIT(int32_t, data + 0x08u) = *VIEW(int32_t, data + 0x08u) + ((int32_t)sx << 3);
+        *EDIT(int32_t, data + 0x0Cu) = *VIEW(int32_t, data + 0x0Cu) + ((int32_t)sy << 3);
+        return;
+    }
+
+    int32_t vx = *VIEW(int32_t, data + 0x08u) / 8;
+    int32_t vy = *VIEW(int32_t, data + 0x0Cu) / 8;
+    int32_t vz = *VIEW(int32_t, data + 0x10u) / 8;
+    *EDIT(int32_t, data + 0x08u) = vx;
+    *EDIT(int32_t, data + 0x0Cu) = vy;
+    *EDIT(int32_t, data + 0x10u) = vz;
+    if (vx <= 0x7FFF && vy <= 0x7FFF) {
+        *EDIT(uint32_t, data + 0x08u) = 0u;
+        *EDIT(uint32_t, data + 0x0Cu) = 0u;
+        *EDIT(uint32_t, data + 0x10u) = 0u;
+        *EDIT(uint32_t, data + 0x18u) = 0u;
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 0x8000u;
+    }
+}
+PORT(8c0cdd20) { magic_acorn_hit_world(c, c->r[4], c->r[5], c->r[7]); }
+
+/* 0x8C0CDF20: acorn/mine car-hit callback (traps victim car, knocks loose coins) */
+static void magic_acorn_hit_car(kr_ctx *c, uint32_t inst, uint32_t car, uint32_t data, uint32_t col) {
+    ENTER(0x8c0cdf20u);
+    FRAME(60);
+    *EDIT(uint32_t, data + 0x00u) = 1u;
+    *EDIT(int32_t, data + 0x04u) = 160;
+
+    if (*VIEW(uint32_t, data + 0x44u) == 0u && car == *VIEW(uint32_t, data + 0x38u)) {
+        *EDIT(int16_t, inst + 0xA2u) = 0;
+        return;
+    }
+
+    uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+    if (*VIEW(uint32_t, rstate + 0x10u) != 0u) {
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) & ~0x8000u;
+        uint32_t ci = *VIEW(uint32_t, car + 8u);
+        int32_t dx = *VIEW(int16_t, ci + 0x58u) - *VIEW(int16_t, inst + 0x58u);
+        int32_t dy = *VIEW(int16_t, ci + 0x5Au) - *VIEW(int16_t, inst + 0x5Au);
+        int32_t dz = *VIEW(int16_t, ci + 0x5Cu) - *VIEW(int16_t, inst + 0x5Cu);
+        int32_t vx = *VIEW(int32_t, car + 0x14u);
+        int32_t vy = *VIEW(int32_t, car + 0x18u);
+        int32_t vz = *VIEW(int32_t, car + 0x1Cu);
+        if ((vx >> 12) * dx + (vy >> 12) * dy + (vz >> 12) * dz < 0) {
+            *EDIT(int32_t, car + 0x14u) = (-vx) / 2;
+            *EDIT(int32_t, car + 0x18u) = (-vy) / 2;
+            *EDIT(int32_t, car + 0x1Cu) = (-vz) / 2;
+        }
+        *EDIT(int16_t, ci + 0x58u) = (int16_t)(*VIEW(int16_t, ci + 0x58u) - (((int32_t)*VIEW(int16_t, col + 0x20u) * 0x1068) >> 12));
+        *EDIT(int16_t, ci + 0x5Au) = (int16_t)(*VIEW(int16_t, ci + 0x5Au) - (((int32_t)*VIEW(int16_t, col + 0x22u) * 0x1068) >> 12));
+        *EDIT(int16_t, ci + 0x5Cu) = (int16_t)(*VIEW(int16_t, ci + 0x5Cu) - (((int32_t)*VIEW(int16_t, col + 0x24u) * 0x1068) >> 12));
+        c->r[4] = ci; c->r[5] = col + 32u;
+        CALL(0x8C0BF080u);
+        *EDIT(int16_t, inst + 0xA2u) = 0;
+        return;
+    }
+
+    if (*VIEW(uint32_t, rstate + 0x12Cu) != 0u || *VIEW(uint32_t, car + 0x88u) != 0u) {
+        *EDIT(uint32_t, data + 0x04u) = 0u;
+        *EDIT(uint32_t, data + 0x00u) = 2u;
+        uint32_t cb = *VIEW(uint32_t, inst + 0xF8u);
+        if (cb == 0u) {
+            SPEND(29);
+            return;
+        }
+        c->r[4] = inst;
+        c->r[5] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        c->r[6] = 2012u;
+        c->r[7] = car;
+        CALL(cb);
+        return;
+    }
+
+    if (*VIEW(uint32_t, data + 0x40u) != 0u) {
+        SPEND(28);
+        return;
+    }
+
+    *EDIT(uint32_t, inst + 0xFCu) = 0x8C0CE2E0u;
+    uint32_t car_extra_inst = *VIEW(uint32_t, car + 0x15Cu);
+    if (car_extra_inst != 0u) {
+        *EDIT(uint32_t, inst + 0xA4u) = *VIEW(uint32_t, car_extra_inst + 0xA4u);
+    }
+    *EDIT(int32_t, rstate + 0x12Cu) = *VIEW(int32_t, rstate + 0x12Cu) + 1;
+    *EDIT(uint32_t, data + 0x40u) = car;
+    *EDIT(int16_t, car + 0x30u) = 0;
+    *EDIT(int32_t, car + 0x6Cu) = (*VIEW(int32_t, car + 0xA8u) * 3) / 4;
+    *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 0xE000u;
+
+    uint32_t ci = *VIEW(uint32_t, car + 8u);
+    *EDIT(uint32_t, ci + 0x10u) = *VIEW(uint32_t, ci + 0x10u) | 2048u;
+    if ((*VIEW(uint32_t, ci + 0x10u) & 512u) != 0u) {
+        ON_STACK(8) {
+            uint32_t *sp = EDIT(uint32_t, c->r[15]);
+            sp[0] = 0x6000u;
+            sp[1] = 128u;
+            c->r[4] = ci;
+            c->r[5] = 4u;
+            c->r[6] = *VIEW(uint32_t, B7_OBJ_SPARK_ALT_ADDR);
+            c->r[7] = 10u;
+            CALL(0x8C0D0D80u);
+        }
+    }
+
+    uint32_t ce = *VIEW(uint32_t, car + 0x15Cu);
+    if (ce != 0u) {
+        uint32_t cdata = *VIEW(uint32_t, ce + 0x24u);
+        if (cdata != 0u) {
+            int16_t sc = (int16_t)((*VIEW(int32_t, cdata + 4u) << 12) / 100);
+            *EDIT(int16_t, inst + 0x68u) = sc;
+            *EDIT(int16_t, inst + 0x6Au) = sc;
+            *EDIT(int16_t, inst + 0x6Cu) = sc;
+        }
+    }
+
+    uint32_t coins = *VIEW(uint32_t, car + 0x104u);
+    if (coins != 0u && *VIEW(int16_t, coins + 0x1Au) > 1) {
+        int32_t drop = 1;
+        c->r[4] = car; c->r[5] = 7u;
+        CALL(0x8C0A34C0u);
+        if (c->r[0] == 0u) {
+            drop = (b7_rand(c) % 4) + 2;
+        }
+        int32_t cur = *VIEW(int16_t, coins + 0x1Au);
+        if (drop > cur) drop = cur;
+        int16_t rem = (int16_t)(cur - drop);
+        *EDIT(int16_t, coins + 0x1Au) = rem;
+        c->r[4] = *VIEW(uint32_t, car + 0u);
+        c->r[5] = (uint32_t)(int32_t)rem;
+        CALL(0x8C08BC40u);
+        for (int32_t i = drop - 1; i >= 0; i--) {
+            c->r[4] = *VIEW(uint32_t, car + 8u);
+            c->r[5] = *VIEW(uint32_t, B7_OBJ_COIN_ADDR);
+            CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+            if (i > 0) SPEND(8);
+        }
+    }
+    c->r[4] = *VIEW(uint32_t, car + 0u);
+    c->r[5] = *VIEW(uint32_t, car + 8u);
+    CALL(0x8C08D180u);
+}
+PORT(8c0cdf20) {
+    uint32_t col = *VIEW(uint32_t, c->r[15]);
+    magic_acorn_hit_car(c, c->r[4], c->r[5], c->r[6], col);
+}
+
+/* 0x8C0CE260: acorn/mine cleanup callback (restores trapped victim car visibility) */
+static void magic_acorn_end(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ce260u);
+    FRAME(16);
+    *EDIT(uint32_t, inst + 0xFCu) = 0u;
+    c->r[4] = inst;
+    CALL(0x8C097EC0u);
+    uint32_t victim = *VIEW(uint32_t, data + 0x40u);
+    if (victim != 0u) {
+        uint32_t vi = *VIEW(uint32_t, victim + 8u);
+        *EDIT(uint32_t, vi + 0x10u) = *VIEW(uint32_t, vi + 0x10u) & ~2048u;
+        *EDIT(int32_t, victim + 0x6Cu) = -1;
+        uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, victim) * 332);
+        *EDIT(int32_t, rstate + 0x12Cu) = *VIEW(int32_t, rstate + 0x12Cu) - 1;
+    }
+}
+PORT(8c0ce260) { magic_acorn_end(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CE2E0: custom draw callback for a car trapped inside an acorn */
+static uint32_t magic_acorn_draw(kr_ctx *c, uint32_t view_mat, uint32_t inst, uint32_t r6,
+                                 uint32_t r7, uint32_t ot) {
+    ENTER(0x8c0ce2e0u);
+    FRAME(8);
+    uint32_t victim = *VIEW(uint32_t, inst + 0x14Cu);
+    uint32_t car_extra = *VIEW(uint32_t, victim + 0x15Cu);
+    uint32_t pal = *VIEW(uint32_t, *VIEW(uint32_t, car_extra + 0x24u) + 8u);
+    ON_STACK(16) {
+        uint32_t *sp = EDIT(uint32_t, c->r[15]);
+        sp[0] = r6;
+        sp[1] = r7;
+        sp[2] = ot;
+        sp[3] = pal;
+        c->r[4] = inst;
+        c->r[5] = car_extra;
+        c->r[6] = 0u;
+        c->r[7] = view_mat;
+        CALL(0x8C0AC680u);
+    }
+    return c->r[0];
+}
+PORT(8c0ce2e0) {
+    uint32_t ot = *VIEW(uint32_t, c->r[15]);
+    c->r[0] = magic_acorn_draw(c, c->r[4], c->r[5], c->r[6], c->r[7], ot);
+}
+
+/* 0x8C0CE320: turbo boost start callback */
+static void magic_boost_start(kr_ctx *c, uint32_t data) {
+    ENTER(0x8c0ce320u);
+    *EDIT(int16_t, data + 0x3Cu) = 64;
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    *EDIT(int16_t, car + 0xB4u) = *VIEW(int16_t, data + 0x40u);
+    *EDIT(uint32_t, car + 0x70u) = 6u;
+    int16_t cnt = (int16_t)(*VIEW(int16_t, car + 0x80u) + 1);
+    *EDIT(int16_t, car + 0x80u) = cnt;
+    *EDIT(int32_t, data + 0x48u) = (int32_t)cnt;
+}
+PORT(8c0ce320) { magic_boost_start(c, c->r[5]); }
+
+/* 0x8C0CE360: turbo boost per-frame update callback */
+static void magic_boost_update(kr_ctx *c, uint32_t data) {
+    ENTER(0x8c0ce360u);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    if (*VIEW(int32_t, data + 4u) <= 16) {
+        if (*VIEW(int16_t, car + 0x80u) == 1) {
+            *EDIT(int16_t, car + 0x2Cu) = (int16_t)(((int32_t)*VIEW(int16_t, car + 0x2Cu) * 3000) / 4096);
+        }
+    } else {
+        *EDIT(int16_t, car + 0x2Cu) = (int16_t)((*VIEW(int16_t, car + 0x2Cu) + 256) / 2);
+    }
+    *EDIT(int16_t, car + 0xB4u) = *VIEW(int16_t, data + 0x40u);
+    if (*VIEW(int16_t, car + 0x80u) == 0) {
+        *EDIT(int16_t, car + 0xB4u) = 0;
+        *EDIT(uint32_t, data + 4u) = 0u;
+        *EDIT(uint32_t, data + 0u) = 2u;
+    }
+}
+PORT(8c0ce360) { magic_boost_update(c, c->r[5]); }
+
+/* 0x8C0CE400: turbo boost end callback */
+static void magic_boost_end(kr_ctx *c, uint32_t data) {
+    ENTER(0x8c0ce400u);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    if (*VIEW(int16_t, car + 0x80u) == 1) {
+        *EDIT(int16_t, car + 0x2Cu) = 0;
+    }
+    int16_t cnt = *VIEW(int16_t, car + 0x80u);
+    if (cnt != 0) *EDIT(int16_t, car + 0x80u) = (int16_t)(cnt - 1);
+}
+PORT(8c0ce400) { magic_boost_end(c, c->r[5]); }
+
+/* 0x8C0CE440: storm cloud / rain-on-car update callback */
+static void magic_cloud_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ce440u);
+    FRAME(84);
+    uint32_t parent = *VIEW(uint32_t, inst + 0x2Cu);
+    uint32_t gtri = *VIEW(uint32_t, parent + 0xB4u);
+    int on_water = (gtri != 0u && (*VIEW(int16_t, gtri + 6u) & 14) == 6);
+
+    uint32_t cur_anim = *VIEW(uint16_t, inst + 0x6Eu);
+    uint32_t obj = *VIEW(uint32_t, inst + 0x1Cu);
+    int32_t nframes = *VIEW(int16_t, *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x14u) + (cur_anim << 2)) + 2u);
+
+    uint32_t vel_buf = IN_FRAME(0);  /* s_54 */
+    uint32_t acc_buf = IN_FRAME(8);  /* s_4C */
+    uint32_t pos_buf = IN_FRAME(16); /* s_44 */
+    *EDIT(int16_t, vel_buf + 0u) = 0;
+    *EDIT(int16_t, vel_buf + 2u) = 0;
+    *EDIT(int16_t, vel_buf + 4u) = 1;
+    *EDIT(int16_t, vel_buf + 6u) = 0;
+    *EDIT(int16_t, acc_buf + 0u) = 0;
+    *EDIT(int16_t, acc_buf + 2u) = 0;
+    *EDIT(int16_t, acc_buf + 4u) = 0;
+    *EDIT(int16_t, acc_buf + 6u) = 0;
+
+    if (cur_anim == 0u && on_water && *VIEW(int16_t, inst + 0x5Eu) > 3) {
+        *EDIT(int16_t, inst + 0x6Eu) = 1;
+        *EDIT(int16_t, inst + 0x5Eu) = 0;
+    } else if (!on_water && *VIEW(int16_t, inst + 0x6Eu) == 1 && *VIEW(int16_t, inst + 0x5Eu) == 0) {
+        *EDIT(int16_t, inst + 0x6Eu) = 0;
+        *EDIT(int16_t, inst + 0x5Eu) = 0;
+    }
+
+    *EDIT(uint32_t, parent + 0x10u) = *VIEW(uint32_t, parent + 0x10u) | 2048u;
+    *EDIT(int16_t, inst + 0x58u) = *VIEW(int16_t, parent + 0x58u);
+    *EDIT(int16_t, inst + 0x5Au) = *VIEW(int16_t, parent + 0x5Au);
+    *EDIT(int16_t, inst + 0x5Cu) = *VIEW(int16_t, parent + 0x5Cu);
+    *EDIT(int16_t, inst + 0x60u) = *VIEW(int16_t, parent + 0x60u);
+    *EDIT(int16_t, inst + 0x62u) = *VIEW(int16_t, parent + 0x62u);
+    *EDIT(int16_t, inst + 0x64u) = *VIEW(int16_t, parent + 0x64u);
+    *EDIT(int16_t, inst + 0x66u) = *VIEW(int16_t, parent + 0x66u);
+
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    int16_t frame = *VIEW(int16_t, inst + 0x5Eu);
+    if (frame == 0) {
+        uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+        if (*VIEW(uint32_t, car + 0x70u) != 0u && *VIEW(uint32_t, rstate) != 6u) {
+            *EDIT(int32_t, car + 0x6Cu) = 80;
+            c->r[4] = inst; c->r[5] = 0xFFFFFFFFu;
+            CALL(0x8C087A80u);
+        } else if (!on_water && *VIEW(int16_t, car + 0x82u) <= 3) {
+            *EDIT(uint32_t, car + 0x6Cu) = 0u;
+        }
+    } else {
+        if (frame > nframes - 4 && !on_water && *VIEW(int16_t, car + 0x82u) <= 3) {
+            *EDIT(uint32_t, car + 0x6Cu) = 0u;
+        }
+        c->r[4] = inst; c->r[5] = 0xFFFFFFFFu;
+        CALL(0x8C087A80u);
+    }
+
+    if (!on_water) {
+        *EDIT(uint32_t, inst + 0x14u) = *VIEW(uint32_t, inst + 0x14u) | 64u;
+        return;
+    }
+
+    *EDIT(uint32_t, inst + 0x14u) = *VIEW(uint32_t, inst + 0x14u) & ~64u;
+    int32_t count = (*VIEW(int32_t, car + 0x64u) > 16) ? 1 : 4;
+    for (int32_t i = count - 1; i >= 0; i--) {
+        uint32_t p = *VIEW(uint32_t, inst + 0x2Cu);
+        int16_t rx = (int16_t)((*VIEW(int16_t, p + 0x58u) - 32) + (b7_rand(c) % 64));
+        int16_t ry = (int16_t)((*VIEW(int16_t, p + 0x5Au) - 32) + (b7_rand(c) % 64));
+        int16_t rz = (int16_t)(*VIEW(int16_t, p + 0x5Cu) - 2);
+        *EDIT(int16_t, pos_buf + 0u) = rx;
+        *EDIT(int16_t, pos_buf + 2u) = ry;
+        *EDIT(int16_t, pos_buf + 4u) = rz;
+        c->r[4] = pos_buf;
+        c->r[5] = vel_buf;
+        c->r[6] = acc_buf;
+        c->r[7] = (uint32_t)(int32_t)*VIEW(int16_t, p + 0x5Cu);
+        CALL(0x8C0821C0u);
+        if (i > 0) SPEND(60);
+    }
+
+    if (*VIEW(int32_t, car + 0x64u) > 16 && *VIEW(int32_t, car + 4u) < 0) {
+        uint32_t p = *VIEW(uint32_t, inst + 0x2Cu);
+        *EDIT(int16_t, pos_buf + 0u) = (int16_t)((*VIEW(int16_t, p + 0x58u) - 32) + (b7_rand(c) % 64));
+        *EDIT(int16_t, pos_buf + 2u) = (int16_t)((*VIEW(int16_t, p + 0x5Au) - 32) + (b7_rand(c) % 64));
+        *EDIT(int16_t, pos_buf + 4u) = (int16_t)(*VIEW(int16_t, p + 0x5Cu) - 2);
+
+        int16_t vx = (int16_t)((*VIEW(int32_t, car + 0x14u) >> 12) + (((int32_t)*VIEW(int16_t, car + 0x4Cu) * 20) >> 12));
+        int16_t vy = (int16_t)((*VIEW(int32_t, car + 0x18u) >> 12) + (((int32_t)*VIEW(int16_t, car + 0x4Eu) * 20) >> 12));
+        int16_t vz = (int16_t)((*VIEW(int32_t, car + 0x1Cu) >> 12) + (((int32_t)*VIEW(int16_t, car + 0x50u) * 20) >> 12));
+        int32_t jit = (b7_rand(c) % 20) - 10;
+        *EDIT(int16_t, vel_buf + 0u) = (int16_t)(vx + (((int32_t)*VIEW(int16_t, car + 0x54u) * jit) >> 12));
+        *EDIT(int16_t, vel_buf + 2u) = (int16_t)(vy + (((int32_t)*VIEW(int16_t, car + 0x56u) * jit) >> 12));
+        *EDIT(int16_t, vel_buf + 4u) = (int16_t)(vz + (((int32_t)*VIEW(int16_t, car + 0x58u) * jit) >> 12));
+
+        ON_STACK(4) {
+            *EDIT(uint32_t, c->r[15]) = 0u;
+            c->r[4] = pos_buf;
+            c->r[5] = vel_buf;
+            c->r[6] = 1u;
+            c->r[7] = 10u;
+            CALL(0x8C0823E0u);
+        }
+    }
+}
+PORT(8c0ce440) { magic_cloud_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0CE840: storm cloud cleanup callback */
+static void magic_cloud_end(kr_ctx *c, uint32_t data) {
+    ENTER(0x8c0ce840u);
+    FRAME(12);
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    *EDIT(uint32_t, B7_MAGIC_LAST_TIME_ADDR) = *VIEW(uint32_t, gt + 0x17DCCu);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    *EDIT(uint32_t, car + 0x8Cu) = 0u;
+    *EDIT(int32_t, car + 0x6Cu) = -1;
+    uint32_t rstate = B7_RACER_STATE_BASE_ADDR + (uint32_t)(*VIEW(int32_t, car) * 332);
+    *EDIT(uint32_t, rstate + 0x10u) = 0u;
+    uint32_t ci = *VIEW(uint32_t, car + 8u);
+    *EDIT(uint32_t, ci + 0x10u) = *VIEW(uint32_t, ci + 0x10u) & ~2048u;
+    int32_t cam = *VIEW(int32_t, car + 0x0Cu);
+    if (cam >= 0 && *VIEW(uint32_t, data + 0x40u) == 0u) {
+        c->r[4] = (uint32_t)cam;
+        CALL(0x8C0A7760u);
+    }
+}
+PORT(8c0ce840) { magic_cloud_end(c, c->r[5]); }
+
+/* 0x8C0CE8C0: shield per-frame sparkle emission callback */
+static void magic_shield_update(kr_ctx *c, uint32_t inst, uint32_t data) {
+    ENTER(0x8c0ce8c0u);
+    FRAME(56);
+    uint32_t car = *VIEW(uint32_t, data + 0x38u);
+    int32_t scale = 0x1000;
+    if (*VIEW(int32_t, car + 0x0Cu) >= 0) {
+        scale = ((256 - *VIEW(int32_t, car + 0x64u)) << 4) + 128;
+    }
+    int32_t vx = *VIEW(int32_t, car + 0x14u) >> 12;
+    int32_t vy = *VIEW(int32_t, car + 0x18u) >> 12;
+    int32_t vz = *VIEW(int32_t, car + 0x1Cu) >> 12;
+
+    for (int32_t i = 2; i >= 0; i--) {
+        uint32_t fx = fx_spawn_spark(c, *VIEW(uint32_t, car + 8u), *VIEW(uint32_t, MRT_GAME_TRACKER_PTR), 0u);
+        if (fx != 0u) {
+            *EDIT(int16_t, fx + 0x20u) = (int16_t)(*VIEW(int16_t, fx + 0x20u) + 32);
+            *EDIT(int16_t, fx + 0x1Cu) = (int16_t)((((int32_t)*VIEW(int16_t, car + 0x4Cu) * 96) >> 12) + *VIEW(int16_t, fx + 0x1Cu));
+            *EDIT(int16_t, fx + 0x1Eu) = (int16_t)((((int32_t)*VIEW(int16_t, car + 0x4Eu) * 96) >> 12) + *VIEW(int16_t, fx + 0x1Eu));
+            *EDIT(int16_t, fx + 0x20u) = (int16_t)((((int32_t)*VIEW(int16_t, car + 0x50u) * 96) >> 12) + *VIEW(int16_t, fx + 0x20u));
+            *EDIT(uint32_t, fx + 0x10u) = 0x8C0D0D20u;
+
+            int32_t sx = vx + (b7_rand(c) % 16) - 8;
+            int32_t sy = vy + (b7_rand(c) % 16) - 8;
+            int32_t sz = vz + (b7_rand(c) % 16);
+            c->r[4] = fx; c->r[5] = (uint32_t)sx; c->r[6] = (uint32_t)sy; c->r[7] = (uint32_t)sz;
+            CALL(0x8C081640u);
+
+            for (uint32_t off = 0x24u; off <= 0x40u; off += 4u) {
+                *EDIT(int16_t, fx + off) = (int16_t)(((int32_t)*VIEW(int16_t, fx + off) * scale) >> 12);
+            }
+            *EDIT(uint32_t, fx + 0x5Cu) = inst;
+        }
+        if (i > 0) SPEND(157);
+    }
+    *EDIT(int16_t, car + 0xB4u) = 24;
+}
+PORT(8c0ce8c0) { magic_shield_update(c, c->r[4], c->r[5]); }
