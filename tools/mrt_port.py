@@ -88,6 +88,10 @@ GAME = port.Game(
             for jbuf in range(0x8C241B00, 0x8C241B00 + 8 * 0x124, 0x124)
             for low, high in ((0x18, 0x34), (0x44, 0x4C), (0x50, 0x94), (0x98, 0x100))
         ),
+        # Temporary cross-band (removable once Band 4's 0x8C091820 merges, matches #43/#46):
+        # Recompiled 0x8C091820 (PIPE3D_InvertTransform) copies an uninitialized 4-byte
+        # VECTOR.pad from its own stack frame into 0x8C1A95D4 when called from 0x8C0BCFA0.
+        (0x8C1A95D4, 0x8C1A95D8),
     ),
     unread={
         # Band 6 void menu draw/item callbacks (called only via function pointers in menu_run / menu_dispatch_item)
