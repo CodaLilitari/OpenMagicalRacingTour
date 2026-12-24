@@ -66,6 +66,12 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    waits=(
+        # 0x8C0B4500 (trophy_room_update) -> 0x8C0D54A0 (VOICE_Play) -> amStreamOpen synchronously
+        # waits on gdFsRead DMA into a 2 KB stack buffer, which check.c's note_changes skips
+        # (at >= low && at < stack); verified live across all 13 cases by runs and rewind.
+        0x8C0B4500,
+    ),
     leftovers=(
         # Shinobi interrupt stack (0x8C0420AC -> 0x8C047A0C: base 0x8C2245E4, 0x1000 longwords = 16 KB):
         # holds saved registers/SPC of whatever an interrupt interrupted (docs/port.md).
