@@ -66,6 +66,33 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    # Shinobi interrupt & backup-task leftover memory (registers/stacks captured on interrupt or task switch):
+    # - 0x8C049194..0x8C049198, 0x8C049478..0x8C04947C: interrupted r0 scratch slots (f_8c049168, f_8c0492e8)
+    # - 0x8C049468..0x8C04946C: interrupted r15 saved on IRQ stack switch (f_8c0492e8)
+    # - 0x8C2245E4..0x8C2285E4: 16 KB interrupt stack (f_8c0420ac -> f_8c047a0c -> f_8c048f94)
+    # - 0x8C231D64..0x8C239D64: 8 x 4 KB backup/VMU task stacks (f_8c04a5c8)
+    # - 0x8C2418DC: backup scheduler setjmp buffer (f_8c053950 -> f_8c0e4918): caller r15, r8..r0, mach/macl, fr0..fr15, fpul
+    # - 0x8C2419DC + 0..8 * 0x124: template + 8 VMU task setjmp buffers (f_8c053648, f_8c0536de -> f_8c0e4918):
+    #   r10..r0, mach/macl (+0x18..+0x4C), fr0..fr15/fpul (+0x50..+0x94), and trailing stack copy (+0x98..+0x100)
+    leftovers=(
+        (0x8C049194, 0x8C049198),
+        (0x8C049468, 0x8C04946C),
+        (0x8C049478, 0x8C04947C),
+        (0x8C2245E4, 0x8C2285E4),
+        (0x8C231D64, 0x8C239D64),
+        (0x8C2418DC, 0x8C2418E0),
+        (0x8C2418FC, 0x8C241928),
+        (0x8C24192C, 0x8C241970),
+        *(
+            (jmp + low, jmp + high)
+            for jmp in range(0x8C2419DC, 0x8C2419DC + 9 * 0x124, 0x124)
+            for low, high in ((0x18, 0x4C), (0x50, 0x94), (0x98, 0x100))
+        ),
+    ),
+    unread={
+        0x8C0AF9C0: (),  # CKamui global dtor thunk (void(*)(void) via __do_global_dtors)
+        0x8C0AFA00: (),  # CKamui_global_ctor thunk (void(*)(void) via __do_global_ctors)
+    },
 )
 
 
