@@ -107,6 +107,7 @@ GAME = port.Game(
         0x8C0A5FC0,
     ),
     unread={
+        0x8C0AC880: (),  # racer post-draw callback (void(*)(...) via inst->0xFC)
         0x8C0AD4C0: (),  # racer exhaust particle FX callback (void(*)(fx, pool) via 0x8C0817E0)
         0x8C0AD800: (),  # racer skidmark fade FX callback (void(*)(fx, pool) via 0x8C0817E0)
         0x8C0AF9C0: (),  # CKamui global dtor thunk (void(*)(void) via __do_global_dtors)
