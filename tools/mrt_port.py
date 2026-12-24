@@ -66,6 +66,28 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    # Shinobi 1.43 interrupt/coroutine register save areas (disassembly-verified):
+    # - 0x8C049468..0x8C04946C, 0x8C049478..0x8C04947C: saved interrupted r15/r0 in IRQ stub 0x8C0492E8
+    # - 0x8C2245E4..0x8C2285E4: 16 KiB interrupt stack (syThrdInitPool via 0x8C0420AC)
+    # - 0x8C2418DC..0x8C241ADC: Shinobi bu coroutine scheduler setjmp buffers (0x8C053648, slot 0)
+    # - 0x8C241AE8 + t*0x124 (t=0..7): 8 bu VMU coroutine task jmp_bufs copied by 0x8C0536DE via
+    #   setjmp (0x8C0E4918, 0x98 B) + memcpy(task+0x18, buf, 0x100): caller/scratch regs (+0x34..+0x64),
+    #   unused FP regs/fpul (+0x68..+0xAC), and 0x68 B stack over-read past jmp_buf (+0xB0..+0x118).
+    leftovers=(
+        (0x8C049468, 0x8C04946C),
+        (0x8C049478, 0x8C04947C),
+        (0x8C2245E4, 0x8C2285E4),
+        (0x8C2418DC, 0x8C241ADC),
+        *(
+            (task + low, task + high)
+            for task in range(0x8C241AE8, 0x8C241AE8 + 8 * 0x124, 0x124)
+            for low, high in ((0x34, 0x64), (0x68, 0xAC), (0xB0, 0x118))
+        ),
+    ),
+    # 0x8C05CD80 (MOVIE_VblankCallback): calls sdSysServer -> syG2DmaStart (0xA05F7818), where
+    # kr_dev.c:g2_sound_dma re-enters wrapped kr_write32_slow for AICA RAM; verified end-to-end by runs/rewind.
+    # 0x8C05DA80 (main): top-level game loop that runs across all frames; verified end-to-end by runs/rewind.
+    waits=(0x8C05CD80, 0x8C05DA80),
 )
 
 
