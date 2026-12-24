@@ -22,7 +22,7 @@ Terrain and models were compared by reading every level file. Textures were pair
 | Libraries | PSY-Q, at about `0x8006D0B0`–`0x8007A0E0` | Katana (Shinobi 1.43, Kamui2), CRI Sofdec and ADX, Audio64 | DirectDraw, DirectInput, DirectSound |
 | Built with | PSY-Q | GCC | Visual C++ 6 |
 
-- **It is Crystal Dynamics' Gex engine**, the one Soul Reaver uses too. The [Soul Reaver decompilation](https://github.com/FedericoMilesi/soul-re) may help to name PlayStation functions. Its licence has not been checked.
+- **It is Crystal Dynamics' Gex engine**, the one Soul Reaver uses too. The [Soul Reaver decompilation](https://github.com/fmil95/soul-re) may help to name PlayStation functions. Its licence has not been checked.
 - **The Dreamcast program keeps the names of its source files** in debug messages: `Gameloop.c`, `Instance.c`, `Load3d.c`, `Signal.c`, `Spline.c`, `Fx.c`, `Backpack.c`, `Kart.c`, `Sound.c`, `racer\ai.c`, `racer\carcam.c`, `racer\racer.c`, `menu\menu.c`, `mcard\mcard.c`, `collide\col_inst.c`, `ascripts\zippa.c` and more. The text of its debug menus is there as well.
 - **`DRACER.BIN`** on the Dreamcast disc (1,530,852 bytes) looks like an earlier build without the film library. Nothing was found that loads it.
 - **Two sound drivers** take turns on the Dreamcast: `AUDIO64.DRV` 1.90b.1 for the game and `MANATEE2.DRV` (16 June 1999) for the films. What was measured is in the toolkit patch, in `docs/aica.md`.
