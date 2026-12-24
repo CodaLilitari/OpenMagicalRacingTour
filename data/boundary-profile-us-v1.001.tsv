@@ -1,0 +1,237 @@
+kind	address	name	runs	calls	irq	callers	tail	via	devices	sample
+call	0x8c010104		7	668098	0	3		0x8c010404	-	pr=8c062e9e r4=8cdffee0 r5=00000401 r6=8c231900 r7=00000000
+call	0x8c0101fc		7	15633486	0	4			-	pr=8c06457e r4=8ca28464 r5=8cfffe18 r6=8ca28464 r7=00000000
+call	0x8c0102c0		7	20592786	0	8+			-	pr=8c064b0a r4=ff000000 r5=8ca31b0c r6=8c178a50 r7=8c178b18
+call	0x8c010300		3	16504	0	2			-	pr=8c06656c r4=ff000000 r5=8cfffe84 r6=00000000 r7=00000000
+call	0x8c010320		7	571308	0	1			-	pr=8c0652d2 r4=8cdf75c0 r5=8ca7b844 r6=8ca7b89c r7=0000656b
+call	0x8c0103d4		7	86039	0	1			-	pr=8c066494 r4=00000000 r5=00006083 r6=8ca7b89c r7=8c123908
+call	0x8c010404		7	86039	0	1	0x8c010104		-	pr=8c06649a r4=8c1a9564 r5=8cdfff2c r6=8cdfff3c r7=8cdfff4c
+call	0x8c010418		7	9270497	0	4			-	pr=8c065bce r4=8ccf6c50 r5=8ca7b9c8 r6=ff000000 r7=8c8bf367
+call	0x8c01050c		7	2626192	0	4			-	pr=8c065dec r4=8ccf7190 r5=8ca56bb8 r6=ff000000 r7=8cdf7a68
+call	0x8c010620	kmSetSystemConfiguration	7	25	0	2			pvr:97,vram:2241450	pr=8c0af0f0 r4=8c14b720 r5=00010001 r6=8c231900 r7=00000000
+call	0x8c010840	kmSetWaitVsyncCount	7	7	0	1			-	pr=8c06714e r4=00000001 r5=00800005 r6=00000000 r7=00000000
+call	0x8c010880	kmSetEORCallback	7	7	0	1			-	pr=8c0af03a r4=8c14b960 r5=00000000 r6=00000000 r7=8c05bbbc
+call	0x8c0108c0	kmBeginPass	7	15446	0	1			pvr:51403,sq-control:92676,ta-poly:4673	pr=8c0af216 r4=8c14b970 r5=00000e20 r6=000001c4 r7=00000e20
+call	0x8c010a60	kmBeginScene	7	15446	0	1			pvr:51403,vram:25494	pr=8c0af20a r4=8c14b720 r5=00000000 r6=00000280 r7=000001e0
+call	0x8c010c80		7	18	0	1			pvr:54	pr=8c0aefb8 r4=00000001 r5=00000008 r6=0000008c r7=00000014
+call	0x8c010de0		7	6133684	0	1			-	pr=8c0c21d4 r4=8c1984e4 r5=00000000 r6=8cffff78 r7=00000280
+call	0x8c010ea0	kmCreateTextureSurface	7	9710	0	4			-	pr=8c0ae9bc r4=8c198338 r5=00000040 r6=00000040 r7=00000203
+call	0x8c010f60	kmEndPass	7	15441	0	1			sq-control:83300,timer:4673	pr=8c0af472 r4=8c14b970 r5=8c1969dc r6=00000000 r7=ff000038
+call	0x8c011100	kmEndScene	7	15441	0	1			holly:164,sound-ram:81,sq-control:3946168,timer:3655768	pr=8c0af486 r4=8c14b720 r5=00000000 r6=000001c4 r7=00000e20
+call	0x8c012d80	kmFreeTexture	7	5664	0	2			-	pr=8c0ae94c r4=8cffff78 r5=00000001 r6=00000000 r7=00000e20
+call	0x8c012de0	kmGenerateStripHead03	7	105	0	7			-	pr=8c0af870 r4=8cfffe58 r5=8cfffe98 r6=00000040 r7=00000040
+call	0x8c0130e0	kmGenerateStripHead05	7	56	0	8+			-	pr=8c0c1f66 r4=8c1984e4 r5=8cfffef4 r6=00000090 r7=00000090
+call	0x8c0135e0	kmGenerateStripHead	7	25	0	1			-	pr=8c066a58 r4=8c1969bc r5=8c19692c r6=00000090 r7=00000090
+call	0x8c014600		7	15441	0	1			-	pr=8c066dec r4=e0e000e0 r5=8c1969bc r6=00000020 r7=ff000038
+call	0x8c0146e0	kmInitDevice	7	7	0	1			holly:77,pvr:20202,timer:19117,vram:14680064	pr=8c067138 r4=00000000 r5=8c254e20 r6=8c231900 r7=0000000f
+call	0x8c014840	kmLoadTexture	7	9685	0	3			vram:8522484	pr=8c0ae9ce r4=8c198338 r5=8cdfd000 r6=8c14b9d8 r7=00000048
+call	0x8c014ac0	kmRender	7	15441	0	1			holly:74361,pvr:118448,sh4:148722,ta-poly:35397628,timer:35555	pr=8c0af47c r4=00000000 r5=8c1d539c r6=00000000 r7=00000001
+call	0x8c014bc0	kmSetBackGroundPlane	7	63	0	1			-	pr=8c0af8ce r4=8cfffe58 r5=00000000 r6=8cffff28 r7=8cffff48
+call	0x8c016080	kmSetBorderColor	7	7	0	1			pvr:7	pr=8c0af110 r4=00000008 r5=00000008 r6=00000000 r7=00000130
+call	0x8c0160c0	kmSetCullingRegister	7	7	0	1			-	pr=8c0af0fa r4=00000014 r5=00000008 r6=0000008c r7=00000014
+call	0x8c016120	kmSetDisplayMode	7	7	0	1			pvr:72702,timer:72534	pr=8c067146 r4=00000031 r5=00000000 r6=00000001 r7=00000000
+call	0x8c016280	kmSetRegionClipping	7	26216	0	2			-	pr=8c0af200 r4=00000000 r5=00000000 r6=00000280 r7=000001e0
+call	0x8c0162c0	kmSetPunchthroughPolygonAlphaThreshold	7	7	0	1			-	pr=8c0af12e r4=000000ff r5=8c19692c r6=8c19690c r7=10000000
+call	0x8c016360	kmStartVertexStrip	7	32310	0	3			sq-control:258480,ta-poly:42	pr=8c0c6d10 r4=8c14b970 r5=00000002 r6=00000000 r7=8c178b04
+call	0x8c016540	kmSetVertex	7	37641237	0	8+			sq-control:75282474,ta-poly:28	pr=8c0c6934 r4=8c14b970 r5=8c198768 r6=00000003 r7=00000020
+call	0x8c0165c0	kmSetVertexQuad	7	6359122	0	1			sq-control:12718242,ta-poly:7	pr=8c0c21e0 r4=8c14b970 r5=8c1984e4 r6=8cffff78 r7=8c1984ec
+call	0x8c022400	sdDrvInit	7	9	0	1			holly:2255283,sound-ram:4919316,sound-reg:54	"pr=8c05c872 r4=8c1ddfc8""MBLK"" r5=8c1ddfc8""MBLK"" r6=00000000 r7=ffffffff"
+call	0x8c022510	sdLibInit	7	9	0	1			other:144,timer:9	pr=8c05c84e r4=00000000 r5=00000000 r6=00000000 r7=00000000
+call	0x8c022594	sdMemBlkCreate	7	9	0	1			-	pr=8c05c858 r4=8cffff84 r5=0000002b r6=00000060 r7=00000000
+call	0x8c02262c	sdMemBlkDestroy	7	9	0	1			-	pr=8c05c87a r4=8c1ddfc8 r5=8c1ddfc8 r6=00000000 r7=00000000
+call	0x8c022750	sdMemBlkSetPrm	7	9	0	1			-	"pr=8c05c86a r4=8c1ddfc8""MBLK"" r5=8c8ba020 r6=00000000 r7=ffffffff"
+call	0x8c0228ec	sdSndSetMasterVolume	7	9	0	1			-	pr=8c05c882 r4=00000001 r5=8cffff4c r6=00000000 r7=00000000
+call	0x8c022bac	sdSysSetSlotMax	7	9	0	1			timer:9	pr=8c05ca60 r4=0000007c r5=00000000 r6=8c1f0844 r7=00000000
+call	0x8c022c1c	sdSysFinish	7	9	0	1			holly:1181196,sound-ram:4718772,sound-reg:36,timer:18	pr=8c05cc46 r4=8c2306d0 r5=00000001 r6=8c2306e0 r7=8c230600
+call	0x8c026a40	mwPlyInitSofdec	7	9	0	1			cache-control:63	pr=8c05c830 r4=8cffff64 r5=00000000 r6=00000020 r7=00000020
+call	0x8c026ba8	mwPlyFinishSofdec	7	9	0	1	0x8c026ca8		cache-control:54	pr=8c05cc4c r4=8c1a7e24 r5=00000000 r6=00000000 r7=00080000
+call	0x8c026c84	mwPlyPreInitSofdec	7	7	0	1	0x8c0420ac		-	"pr=8c05c6ac r4=8c000068""KLMNOPQR"" r5=8cffbf80 r6=00000002 r7=00004008"
+call	0x8c026ca8		7	9	0	1		0x8c026ba8	-	pr=8c05cc4c r4=00000000 r5=8c1d6408 r6=8c1d6448 r7=8c230600
+call	0x8c026cbe	mwPlySetDefVer	7	9	0	1	0x8c042142		-	pr=8c05c838 r4=8c14b970 r5=8c028f76 r6=00000000 r7=00000000
+call	0x8c026fec	mwPlyCreate	7	9	0	1			holly:396,sound-ram:36,timer:90	pr=8c05c9b2 r4=8cffff44 r5=0001a04a r6=8c231900 r7=00000000
+call	0x8c02736a	mwPlyDestroy	7	9	0	1	0x8c0e4870		timer:54	pr=8c05cbde r4=8c1e58c0 r5=00000000 r6=00000010 r7=8cffff28
+call	0x8c0274c6	mwPlyStartFname	7	9	0	1			holly:396,sound-ram:36,timer:150	"pr=8c05ca58 r4=8c1e58c0 r5=8c123840""VLOGO.SFD"" r6=8c1ecf1c r7=8c217c14"
+call	0x8c0276b4	mwPlyStop	7	9	0	1			holly:160,sound-ram:72,timer:51	pr=8c05cbd4 r4=8c1e58c0 r5=00000001 r6=00000000 r7=00000e20
+call	0x8c0276e2	mwPlyGetStat	7	4604	0	1			-	pr=8c05cb8e r4=8c1e58c0 r5=8c22c714 r6=8c1d4ac0 r7=8cffff18
+call	0x8c028354	mwPlyExecSvrHndl	7	4612	0	1			cache-control:11,gdrom-call:4408,gdrom-sectors:22425,holly:6822,pvr:9096,sh4:13644,ta-yuv:8186400,timer:2274	pr=8c05ca6a r4=8c1d7e2c r5=00000100 r6=00000000 r7=0000001a
+call	0x8c0283b0	mwPlyExecDrawSvr	7	4612	0	1			sq-control:45600,ta-poly:22800,timer:2274	pr=8c05ca7e r4=00000000 r5=05000000 r6=8c1d4ac0 r7=8cffff18
+call	0x8c028a16	mwPlyCalcWorkCprmSfd	7	9	0	1			-	pr=8c05c98a r4=00000001 r5=00384000 r6=00000140 r7=000001e0
+call	0x8c041b66		7	9	0	1		0x8c0420e6	-	pr=8c05c842 r4=8c05cde0 r5=00000000 r6=00000000 r7=00000000
+call	0x8c041dec		7	4612	0	1		0x8c0420e0	-	pr=8c05ca78 r4=e0e8000c r5=05000000 r6=8c1d4ac0 r7=8cffff18
+call	0x8c0420ac		7	7	0	1	0x8c047a0c	0x8c026c84	-	"pr=8c05c6ac r4=8c000068""KLMNOPQR"" r5=8cffbf80 r6=00000002 r7=00004008"
+call	0x8c0420e0	mwPlyVsyncHndl	7	4612	0	1	0x8c041dec		-	pr=8c05ca78 r4=e0e8000c r5=05000000 r6=8c1d4ac0 r7=8cffff18
+call	0x8c0420e6	mwPlyEntryErrFunc	7	9	0	1	0x8c041b66		-	pr=8c05c842 r4=8c05cde0 r5=00000000 r6=00000000 r7=00000000
+call	0x8c042142		7	9	0	1		0x8c026cbe	-	pr=8c05c838 r4=8c14b970 r5=8c028f76 r6=00000000 r7=00000000
+call	0x8c044384	gdFsChangeDir	7	82	0	8+	0x8c044c26		-	pr=8c0d4728 r4=8c11cbc0 r5=8cfffec4 r6=00000000 r7=00000008
+call	0x8c04439c	gdFsClose	7	635	0	5			-	pr=8c09f6da r4=8c1b6754 r5=00003000 r6=00000000 r7=00000001
+call	0x8c0443d4	gdFsGetFileSize	7	434	0	3			-	pr=8c09f68a r4=8c1b6754 r5=8cfffeb4 r6=00047bf1 r7=00002acc
+call	0x8c0444c6	gdFsRead	7	385	0	6			cache-control:167,gdrom-call:1525,gdrom-sectors:64626,timer:385	pr=8c09f6ac r4=8c1b6754 r5=00002acc r6=8cdfcfe0 r7=00000000
+call	0x8c044bc0	gdFsInit_impl	7	7	0	1		0x8c04548e	gdrom-call:168,gdrom-sectors:28,holly:14,timer:42	pr=8c06718c r4=00000008 r5=8c1b5680 r6=00000400 r7=8c1c2a40
+call	0x8c044c26	gdFsChangeDir_stub	7	82	0	8+	0x8c0456fe	0x8c044384	-	pr=8c0d4728 r4=8c11cbc0 r5=00000000 r6=00000000 r7=00000008
+call	0x8c044c7e	gdFsOpen	7	635	0	5	0x8c045930		-	"pr=8c09f65e r4=8c11c764""Error.pvr"" r5=00000000 r6=00000000 r7=00000130"
+call	0x8c044d06	gdFsEntryErrFuncAll	7	7	0	1	0x8c045bac		-	pr=8c0671e4 r4=8c05cfe0 r5=00000000 r6=00000000 r7=8c1b5cea
+call	0x8c044d34	gdFsGetDrvStat	7	2267582	0	1	0x8c045ae4		-	pr=8c05dc8e r4=8c123908 r5=8c196ab8 r6=8c13e57c r7=8c13e574
+call	0x8c044d64	gdFsDaPlay	7	11	0	1	0x8c045bec		-	pr=8c0d67ca r4=00000012 r5=00000012 r6=0000000f r7=00000008
+call	0x8c044d94	gdFsDaStop	4	5	0	1	0x8c045df0		-	pr=8c0d6858 r4=a05f688c r5=00000011 r6=8c198108 r7=00000128
+call	0x8c044dac	gdFsDaPause	3	6	0	1	0x8c045e9a		-	pr=8c0d689a r4=ffffffff r5=00000011 r6=8c0b81c0 r7=00000003
+call	0x8c044dce	gdFsDaContinue	2	4	0	1	0x8c045f56		-	pr=8c0d68ce r4=0000000f r5=8c1d2b30 r6=00000015 r7=00000000
+call	0x8c04548e	gdFsInit	7	7	0	1	0x8c044bc0		-	pr=8c06718c r4=00000008 r5=8c1b5680 r6=00000400 r7=8c1c2a40
+call	0x8c0456fe	gdFsChangeDir_impl	7	82	0	8+		0x8c044c26	gdrom-call:948,gdrom-sectors:237,timer:237	pr=8c0d4728 r4=8c11cbc0 r5=00000000 r6=00000000 r7=00000008
+call	0x8c045930	gdFsOpen_impl	7	635	0	5		0x8c044c7e	-	"pr=8c09f65e r4=8c11c764""Error.pvr"" r5=00000000 r6=00000000 r7=00000130"
+call	0x8c045ae4	gdFsGetDrvStat_impl	7	2267582	0	1		0x8c044d34	gdrom-call:2267582	pr=8c05dc8e r4=8c123908 r5=8c196ab8 r6=8c13e57c r7=8c13e574
+call	0x8c045bac	gdFsEntryErrFuncAll_impl	7	7	0	1		0x8c044d06	-	pr=8c0671e4 r4=8c05cfe0 r5=00000000 r6=00000000 r7=8c1b5cea
+call	0x8c045bec	gdFsDaPlay_impl	7	11	0	1		0x8c044d64	gdrom-call:22	pr=8c0d67ca r4=00000012 r5=00000012 r6=0000000f r7=00000008
+call	0x8c045df0	gdFsDaStop_impl	4	5	0	1		0x8c044d94	gdrom-call:8	pr=8c0d6858 r4=a05f688c r5=00000011 r6=8c198108 r7=00000128
+call	0x8c045e9a	gdFsDaPause_impl	3	6	0	1		0x8c044dac	gdrom-call:6	pr=8c0d689a r4=ffffffff r5=00000011 r6=8c0b81c0 r7=00000003
+call	0x8c045f56	gdFsDaContinue_impl	2	4	0	1		0x8c044dce	gdrom-call:4	pr=8c0d68ce r4=0000000f r5=8c1d2b30 r6=00000015 r7=00000000
+call	0x8c0461b2	pdLcdCheckReady	7	64	0	1			-	pr=8c0ae102 r4=00000001 r5=8c13e860 r6=8c2403bc r7=00000000
+call	0x8c0461fc	pdLcdGetDirection	7	94	0	1			-	pr=8c0ae16a r4=00000001 r5=00000000 r6=00000028 r7=00000028
+call	0x8c0467e0	pdInitPeripheral	7	7	0	1			holly:35,maple:28	pr=8c067160 r4=00000000 r5=8c1b6a00 r6=8c1a9640 r7=80000000
+call	0x8c046bd6	pdExecPeripheralServer	7	2267582	0	1			-	pr=8c05dcaa r4=00000001 r5=8c196ab8 r6=00000000 r7=00000004
+call	0x8c046d06	pdGetPeripheral	7	57612	0	6			-	pr=8c05cb30 r4=00000000 r5=8c22c714 r6=8c1d4ac0 r7=8cffff18
+call	0x8c046d78	pdGetPeripheralInfo	7	57612	0	6			-	pr=8c05cb26 r4=00000000 r5=8c22c714 r6=8c1d4ac0 r7=8cffff18
+call	0x8c046ed4	pdVibMxIsReady	7	76480	0	8+	0x8c046fa8		-	pr=8c0974fc r4=00000001 r5=00000004 r6=00000004 r7=8c117e4f
+call	0x8c046fa8	pdVibMxIsReady_impl	7	76480	0	8+		0x8c046ed4	-	pr=8c0974fc r4=00000001 r5=00000004 r6=00000004 r7=8c117e4f
+call	0x8c047478	syCfgInit	7	16	0	3			-	"pr=8c0d5812 r4=8c8bf2c0""<=>?@ABCDEFGHIJKLMNOPQRSTUV"" r5=00000201 r6=8c231900 r7=00000000"
+call	0x8c04748a	syCfgExit	7	16	0	3			-	"pr=8c05d6e0 r4=8c000068""KLMNOPQR"" r5=8cffbf80 r6=00000002 r7=00000003"
+call	0x8c047494	syCfgSetSoundMode	1	2	0	1			flash-call:4	pr=8c0b5d4a r4=00000001 r5=00000201 r6=8c254e20 r7=00000001
+call	0x8c0474ca	syCfgGetSoundMode	7	7	0	1			flash-call:14	pr=8c0d581a r4=8cffffa0 r5=00000201 r6=8c231900 r7=00000000
+call	0x8c047548	syCfgGetLanguage	7	7	0	1			flash-call:14	pr=8c05d568 r4=8cffff98 r5=00000000 r6=00000020 r7=0002b27c
+call	0x8c0475a6	syCfgGetBroadcast	7	7	0	1			flash-call:7,sysinfo:14	pr=8c05d574 r4=8cffff98 r5=8c2400c4 r6=00000040 r7=00000001
+call	0x8c0475d0	syCfgGetRegion	7	7	0	1			flash-call:7,sysinfo:14	pr=8c05d6d0 r4=8cffff9c r5=8cffbf80 r6=00000002 r7=00000003
+call	0x8c047a0c	syThrdInitPool	7	7	0	1		0x8c0420ac	-	pr=8c05c6ac r4=8c2245e4 r5=00001000 r6=00000002 r7=00004008
+call	0x8c047bfc	syTmrInit	7	7	0	1		0x8c048e5c	timer:56	pr=8c067110 r4=ff00001c r5=f4000000 r6=00004000 r7=00004000
+call	0x8c047da0	syTmrGenStart	7	7	0	1			timer:21	pr=8c05db08 r4=8c05da60 r5=ffd00004 r6=ffd80028 r7=ffd80004
+call	0x8c047dba	syTmrGenSetInt	7	7	0	1			sh4:14,timer:56	pr=8c05db02 r4=8c05da60 r5=00000000 r6=00000002 r7=00004008
+call	0x8c047ec4	syTmrGenGetCount	7	2267582	0	1			timer:2267582	pr=8c05dc54 r4=8c254e20 r5=8c8aac00 r6=8c231900 r7=00000000
+call	0x8c0489e8	syChainAddHandler	7	41	0	4			holly:32	pr=8c05d080 r4=00000900 r5=8c05d020 r6=00000058 r7=00000000
+call	0x8c048cf0	syChainDeleteHandler	7	29	0	4			holly:18	pr=8c0d32cc r4=0000000d r5=8cffff24 r6=00000000 r7=00000008
+call	0x8c048e5c	syHwInit	7	7	0	1	0x8c047bfc		cache-control:56,gdrom-reg:7,holly:532,maple:49,sh4:28	pr=8c067110 r4=00000031 r5=00000000 r6=00000001 r7=00000003
+call	0x8c048e86	syHwInit2	7	7	0	1	0x8c0e3e00		-	pr=8c067154 r4=00000000 r5=8c1d49fc r6=00000000 r7=00000000
+call	0x8c049540	syMallocInit	7	7	0	1			-	pr=8c067130 r4=8c254e20 r5=00dab1e0 r6=00004000 r7=00004000
+call	0x8c0495ee	syMalloc	7	347	0	8+			-	pr=8c0af052 r4=00200000 r5=00000000 r6=00000000 r7=8c05bbbc
+call	0x8c0496a0	syFree	7	216	0	8+			-	"pr=8c0d5836 r4=8c8bf2c0""<=>?@ABCDEFGHIJKLMNOPQRSTUV"" r5=8cffff18 r6=00000000 r7=00000008"
+call	0x8c049990	buInit	7	7	0	1			-	pr=8c05e3ac r4=0000007a r5=000000ff r6=00000000 r7=8c05edc0
+call	0x8c049c02	buSetCompleteCallback	7	7	0	1	0x8c04aa4c		-	pr=8c05edce r4=8c05ee00 r5=8c049ae0 r6=00000240 r7=00000240
+call	0x8c049c08	buSetProgressCallback	7	7	0	1	0x8c04aa68		-	"pr=8c05edd6 r4=8c05ef80 r5=8c231d64""000000000000000000000000000"" r6=00000080 r7=8c231d64""000000000000000000000000000"""
+call	0x8c049c1a	buGetDiskInfo	2	70	0	1	0x8c04b0d6		-	pr=8c05e600 r4=00000000 r5=00000000 r6=00000000 r7=8cfffec8
+call	0x8c049c9c	buGetFileSize	2	9	0	1	0x8c04b372		-	"pr=8c05e564 r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8cfffe8c r7=00000010"
+call	0x8c049cc4	buStat	2	70	0	1	0x8c04d31a		-	pr=8c05e614 r4=00000000 r5=00000000 r6=00000000 r7=8cfffec8
+call	0x8c049db2	buGetFileInfo	1	5	0	1	0x8c04b9a8		-	pr=8c05ec9c r4=00000000 r5=00000000 r6=8cffff58 r7=8c05ec80
+call	0x8c04a1ac	buLoadFile	1	1	0	1	0x8c04c5b2		-	"pr=8c05e7ee r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8c8c32e0 r7=00000000"
+call	0x8c04a20c	buIsReady	2	5805152	0	2			-	pr=8c05f028 r4=00000000 r5=8c2416ec r6=8c2403bc r7=8c04a20c
+call	0x8c04a29c	buIsExistFile	2	12	0	2	0x8c04d1c8		-	"pr=8c05ebac r4=00000000 r5=8c0f750c""WDWORLDQ_MRT"" r6=8c2403bc r7=8c05eba0"
+call	0x8c04a330	buSaveFile	2	2	0	1			-	"pr=8c05e70c r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8c8bbb80""WDworldquest:MRTWalt Disney"" r7=00000005"
+call	0x8c04a388	buSaveFile_or_overwrite	1	1	0	1			-	"pr=8c05e99e r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8c8bbb80""WDworldquest:MRTWalt Disney"" r7=00000005"
+call	0x8c04a584	buMount	2	10	0	1			-	"pr=8c05e502 r4=00000000 r5=8c8c1200""GGGGGGGGGGGGGGGGGGGGGGGGGGG"" r6=00001e20 r7=00000001"
+call	0x8c04aa4c	buSetCompleteCallback_impl	7	7	0	1		0x8c049c02	-	pr=8c05edce r4=8c05ee00 r5=8c049ae0 r6=00000240 r7=00000240
+call	0x8c04aa68	buSetProgressCallback_impl	7	7	0	1		0x8c049c08	-	"pr=8c05edd6 r4=8c05ef80 r5=8c231d64""000000000000000000000000000"" r6=00000080 r7=8c231d64""000000000000000000000000000"""
+call	0x8c04b0d6	buGetDiskInfo_impl	2	70	0	1		0x8c049c1a	-	pr=8c05e600 r4=00000000 r5=00000000 r6=00000000 r7=8cfffec8
+call	0x8c04b372	buGetFileSize_impl	2	9	0	1		0x8c049c9c	-	"pr=8c05e564 r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8cfffe8c r7=00000010"
+call	0x8c04b9a8	buGetFileInfo_impl	1	5	0	1		0x8c049db2	-	pr=8c05ec9c r4=00000000 r5=00000000 r6=8cffff58 r7=8c05ec80
+call	0x8c04c5b2	buLoadFile_impl	1	1	0	1		0x8c04a1ac	-	"pr=8c05e7ee r4=00000000 r5=8c11c2f0""WDWORLDQ_MRT"" r6=8c8c32e0 r7=00000000"
+call	0x8c04d1c8	buIsExistFile_impl	2	12	0	2		0x8c04a29c	-	"pr=8c05ebac r4=00000000 r5=8c0f750c""WDWORLDQ_MRT"" r6=8c2403bc r7=8c05eba0"
+call	0x8c04d31a	buStat_impl	2	70	0	1		0x8c049cc4	-	pr=8c05e614 r4=00000000 r5=00000000 r6=00000000 r7=8cfffec8
+call	0x8c04ec08	buMakeVmsHeader	1	1	0	1			-	"pr=8c05e968 r4=8c8bbb80 r5=8cfffd90""WDworldquest:MRT"" r6=00000000 r7=8c0f74e8""Walt Disney World Quest:MRT"""
+call	0x8c04ee00	buCalcBackupFileSize	1	1	0	1			-	pr=8c05ed92 r4=00000001 r5=00000000 r6=00000600 r7=00000600
+call	0x8c0dad20	acDmaInstallAlternateTransferManager	7	16	0	1			-	pr=8c0d363c r4=8c0d34a0 r5=8c191458 r6=5e0be100 r7=0000003c
+call	0x8c0daeba	acErrorGetLast	7	16	0	1			-	pr=8c0d35e6 r4=00000000 r5=0026ee7f r6=5e0be100 r7=0000003c
+call	0x8c0db44e	acG2WaitForFifo	7	6221	0	8+			holly:6221	pr=8c0d6ad6 r4=0000003c r5=8c8bf2a0 r6=8c231900 r7=0000003c
+call	0x8c0dba26	acIntSetMessagingMode	7	16	0	1			-	pr=8c0d3602 r4=00000000 r5=0026ee7f r6=5e0be100 r7=0000003c
+call	0x8c0dba4c	acIntInstallReleaseCallback	7	16	0	1			-	pr=8c0d3634 r4=8c0d32c0 r5=8c191454 r6=5e0be100 r7=0000003c
+call	0x8c0dba60	acIntInstallAttachCallback	7	16	0	1			-	pr=8c0d362c r4=8c0d32a0 r5=8c1914b0 r6=5e0be100 r7=0000003c
+call	0x8c0dbaa4	acIntSetChainId	7	16	0	1			-	pr=8c0d3624 r4=00000b20 r5=8c1914b0 r6=5e0be100 r7=0000003c
+call	0x8c0dc6e0	acDigiClose	7	5166	0	1			holly:24696,sound-ram:33327	pr=8c0d669c r4=00000000 r5=8c2416ec r6=8c2403bc r7=00000000
+call	0x8c0dc726	acDigiSetPitch	7	9869	0	1			holly:49345,sound-ram:69083	pr=8c0d250c r4=00000000 r5=0000000e r6=00000000 r7=00000008
+call	0x8c0dd04c	acCdSetVolume	7	9490	0	5			holly:47450,sound-ram:66430	pr=8c0d6cb4 r4=00000000 r5=00000000 r6=7f800000 r7=00000000
+call	0x8c0dd09e	acCdSetPan	7	7	0	1			holly:35,sound-ram:49	pr=8c0d4cd2 r4=00000000 r5=0000007f r6=00000040 r7=00000001
+call	0x8c0dd3ec	acSystemDelay	7	37	0	3			-	pr=8c05e1e0 r4=0007a120 r5=8ca7f030 r6=8ca048e0 r7=ffffafc8
+call	0x8c0dd734	amBankTransfer	7	38	0	1			holly:253648,sound-ram:2028102	pr=8c0d4d8e r4=a09bdbe0 r5=8c37c420 r6=00036418 r7=00000008
+call	0x8c0dd7cc	amBankGetSize	7	38	0	1			-	"pr=8c0d4d44 r4=8c11ce70""amdsp.kat"" r5=8cfffd74 r6=00000000 r7=00000008"
+call	0x8c0dd816	amBankLoad	7	38	0	1			-	"pr=8c0d4d60 r4=8c11ce70""amdsp.kat"" r5=8c37c420 r6=8c231900 r7=00000000"
+call	0x8c0de0c8	amDspFetchProgramBank	7	9	0	1			holly:225,sound-ram:216	pr=8c0d4eb4 r4=a09bdbe0 r5=00000005 r6=00000004 r7=00000000
+call	0x8c0de124	amDspFetchOutputBank	7	9	0	1			holly:225,sound-ram:216	pr=8c0d4ec2 r4=a09bdbe0 r5=00000004 r6=00000000 r7=00000008
+call	0x8c0de232	amErrorGetLast	7	16	0	1			-	pr=8c0d35da r4=00000000 r5=0026ee7f r6=5e0be100 r7=0000003c
+call	0x8c0de358	amHeapAlloc	7	156	0	3			holly:624,sound-ram:156	pr=8c0d4598 r4=8c19959c r5=00010000 r6=00000020 r7=00000002
+call	0x8c0de5d4	amHeapFree	7	78	0	3			-	pr=8c0d4a9e r4=a0830040 r5=8c742ba0 r6=00000000 r7=00000000
+call	0x8c0df080	amGetDriverFileName	7	16	0	1			-	pr=8c0d3652 r4=00000001 r5=8c1a78d4 r6=5e0be100 r7=0000003c
+call	0x8c0df0fc	amSelectDriver	7	16	0	1			-	pr=8c0d3648 r4=00000001 r5=8c191440 r6=5e0be100 r7=0000003c
+call	0x8c0df206	amShutdown	7	9	0	1			holly:657,sound-ram:63,sound-reg:4608	pr=8c0d372c r4=00000000 r5=8c8aabc0 r6=00000063 r7=00000000
+call	0x8c0df244	amInit	7	16	0	1			holly:12320,sound-ram:83584,sound-reg:8304	pr=8c0d3686 r4=8c8be160 r5=00005158 r6=8c231900 r7=00000000
+call	0x8c0df45c	amFileLoad	7	116	0	1			-	"pr=8c0d4580 r4=8c11cdd0""smallloop.pcm"" r5=8c742bc0 r6=00168000 r7=00168000"
+call	0x8c0df568	amFileGetSize	7	132	0	2			-	"pr=8c0d365c r4=8c1a78dc""audio64.drv"" r5=8cffff88 r6=5e0be100 r7=0000003c"
+call	0x8c0df5a0	amFileInstallCallback	7	16	0	1			-	pr=8c0d3614 r4=8c0d3100 r5=8c0d35a0 r6=5e0be100 r7=0000003c
+call	0x8c0dfae8	amMemAlloc	7	16	0	1			-	pr=8c0d3672 r4=8cffff8c r5=8cffff90 r6=00005158 r7=00000020
+call	0x8c0dfb12	amMemFree	7	16	0	1			-	pr=8c0d3692 r4=8c8be140 r5=8cffff08 r6=00000000 r7=00000008
+call	0x8c0dfb44	amMemInstallCallbacks	7	16	0	1			-	pr=8c0d360c r4=8c0d3540 r5=8c0d35a0 r6=5e0be100 r7=0000003c
+call	0x8c0dfde2	amSoundFetchSample	7	824	0	1			holly:74160,sound-ram:30488	pr=8c0d25e2 r4=a090be00 r5=00000007 r6=8c1d17f0 r7=00000040
+call	0x8c0dff58	amSoundAllocateVoiceChannel	7	824	0	1			-	pr=8c0d25fa r4=8c1d17f0 r5=8cffff10 r6=00000000 r7=00000008
+call	0x8c0e012a	amSoundSetVolume	7	9869	0	1			holly:49345,sound-ram:69083	pr=8c0d24ec r4=8c1d17f0 r5=0000003a r6=00000000 r7=8c1d3804
+call	0x8c0e017c	amSoundSetPan	7	9869	0	1			holly:49345,sound-ram:69083	pr=8c0d24fa r4=8c1d17f0 r5=00000043 r6=00000000 r7=00000008
+call	0x8c0e0278	amSoundStop	7	397	0	1			holly:3970,sound-ram:5558	pr=8c0d2482 r4=8c1d1a70 r5=8cffff10 r6=00000000 r7=8c191284
+call	0x8c0e04b2	amSoundPlayRaw	7	824	0	1			holly:8240,sound-ram:11536	pr=8c0d2658 r4=00000000 r5=00000c08 r6=a09213a8 r7=0000202f
+call	0x8c0e0990	amStreamInit	2	2	0	1			-	"pr=8c0d3a72 r4=8c1d070c r5=8c11ca0c""jmc070.str"" r6=8c1912c8 r7=00000003"
+call	0x8c0e0a44	amStreamInitBuffer	6	13	0	1			-	pr=8c0d3c00 r4=8c1d070c r5=8c3da880 r6=00038000 r7=00005622
+call	0x8c0e0c1c	amStreamInstallUserCallback	6	15	0	3			-	pr=8c0d4334 r4=8c1d070c r5=8c0d4160 r6=00000000 r7=8c1912bc
+call	0x8c0e0e0e	amStreamSetBufferSizes	6	15	0	2			-	pr=8c0d3c14 r4=8c1d070c r5=00038000 r6=00010000 r7=00000040
+call	0x8c0e0e6a	amStreamSetBuffers_8c0e0e6a	6	15	0	2			-	pr=8c0d3c30 r4=8c1d070c r5=8c3da880 r6=a08800e0 r7=00000007
+call	0x8c0e102a	amStreamSetBuffers_8c0e102a	6	15	0	2			-	pr=8c0d3c68 r4=8c1d070c r5=8c0df5bc r6=00000000 r7=00000008
+call	0x8c0e1072	amStreamAllocateVoiceChannels_8c0e1072	6	15	0	2			-	pr=8c0d3c3c r4=8c1d070c r5=00010000 r6=8c1d0a68 r7=00000007
+call	0x8c0e118a	amStreamPrimeBuffers	6	15	0	2			holly:28792,sound-ram:229376	pr=8c0d3c5a r4=8c1d070c r5=00000000 r6=8c1d070c r7=00000000
+call	0x8c0e1628	amStreamSetVolume	6	6111	0	6			holly:30405,sound-ram:42567	pr=8c0d3c78 r4=8c1d070c r5=0000007f r6=00000000 r7=00000008
+call	0x8c0e173c	amStreamSetPan	6	43	0	4			holly:65,sound-ram:91	pr=8c0d3c86 r4=8c1d070c r5=00000040 r6=00000000 r7=00000008
+call	0x8c0e17e0	amStreamStop	4	9	0	2			holly:16510,sound-ram:131198	pr=8c0d39a6 r4=8c1d070c r5=00000011 r6=8c123908 r7=00000002
+call	0x8c0e1aa0	amStreamPlaying	6	24	0	3			-	pr=8c0d4272 r4=00000000 r5=00000011 r6=00000005 r7=00000001
+call	0x8c0e1b68	amStreamClose	2	2	0	1			-	pr=8c0d392e r4=8c1d070c r5=8cfffd80 r6=00000000 r7=00000008
+call	0x8c0e1bc2	amStreamStart	6	15	0	1			holly:450,sound-ram:630	pr=8c0d3d4e r4=8c1d070c r5=00000040 r6=00000000 r7=00000001
+call	0x8c0e1f72	_amStreamSetStereoVoiceChannels_8c0e1f72	6	6830	0	1			-	pr=8c0d38e0 r4=8c1d070c r5=8cffff10 r6=00000000 r7=00000008
+call	0x8c0e23a6	amStreamOpenDispatch	6	15	0	2			-	pr=8c0d3c20 r4=8c1d070c r5=00038000 r6=00008000 r7=000007ff
+call	0x8c0e27ec	amStreamInstallIoCallback	7	16	0	1			-	pr=8c0d361c r4=8c0d3200 r5=8c191494 r6=5e0be100 r7=0000003c
+call	0x8c0e32fa	syBtCheckBoot	7	7	0	1			flash-call:7,sh4:7,sysinfo:14	pr=8c05db0e r4=8c05da60 r5=ffd00004 r6=ffd80028 r7=ffd80004
+call	0x8c0e3370	syRtcInit	7	7	0	1			clock:84,holly:378	pr=8c067166 r4=8c23024c r5=00000000 r6=ffffffff r7=00000018
+call	0x8c0e33d2	syRtcGetDate	7	5725952	0	3			-	pr=8c05dc08 r4=8cffffc0 r5=8c117f7b r6=00000004 r7=8c0f7497
+call	0x8c0e34c8	syRtcDateToCount	7	5725944	0	1			-	pr=8c09fb9c r4=8cfffe28 r5=8cfffe34 r6=5e0be13d r7=0000003c
+call	0x8c0e3b1c	syG2DmaSuspend	7	67712	0	1			holly:270848	pr=8c0d3506 r4=00000000 r5=00000000 r6=00000000 r7=00000008
+call	0x8c0e3bcc	syG2DmaResume	7	67712	0	1			holly:270848	pr=8c0d3506 r4=00000000 r5=00000000 r6=00000000 r7=00000007
+call	0x8c0e3e00	syG2DmaInit	7	7	0	1		0x8c048e86	holly:91	pr=8c067154 r4=00000000 r5=00000000 r6=8c231900 r7=8c231600
+call	0x8c0e4528		7	97066	0	1			-	pr=8c08eb8e r4=00000595 r5=00000ee3 r6=00000000 r7=00000000
+call	0x8c0e4618		7	345105	0	8+			-	pr=8c06292c r4=8c123ac8 r5=8c1a8154 r6=fffffff4 r7=8c1a95f4
+call	0x8c0e4668		7	83554	0	2			-	pr=8c0d4e32 r4=0000002b r5=00000000 r6=8c231900 r7=0000003c
+call	0x8c0e47b0	memcpy	7	115	0	5			-	pr=8c0d2e52 r4=8c8c3160 r5=8cfff700 r6=00000158 r7=00000001
+call	0x8c0e4870	memset	7	54322	0	8+		0x8c02736a	-	pr=8c0aed42 r4=8c14b720 r5=00000000 r6=000001f8 r7=8c059b2f
+call	0x8c0e48d8	printf	7	36	0	3			-	pr=8c090a6c r4=8c8c32c0 r5=0002199b r6=8c231900 r7=00000000
+call	0x8c0e4980		7	7175	0	1			-	pr=8c061674 r4=ffffffff r5=00000004 r6=00000000 r7=8c241510
+call	0x8c0e49d0	sprintf	7	36663	0	6			-	"pr=8c084af6 r4=8c13b7ac r5=8c0f7494""main01"" r6=8c123908 r7=00017dbc"
+call	0x8c0e4a4c	strcat	7	40	0	2			-	"pr=8c0d5a48 r4=8cfffda0""main01"" r5=8c11ce94"".kat"" r6=8c14b990 r7=00000000"
+call	0x8c0e4a6c	strchr	7	29	0	1			-	"pr=8c05d0fe r4=8c123824""loadingX.pvr"" r5=0000002e r6=8c231900 r7=00000000"
+call	0x8c0e4a88	strcmp	7	144934	0	3			-	"pr=8c0984a2 r4=8c0f7494""main01"" r5=8c11806c""auto01"" r6=00000004 r7=8c0f7497"
+call	0x8c0e4a9c	strcpy	7	596	0	8+			-	"pr=8c084ae2 r4=8c13b89c r5=8c0f7494""main01"" r6=8c123908 r7=00017dbc"
+call	0x8c0e4ab0	strlen	7	1815	0	3			-	"pr=8c084b3e r4=8c117f30""auto"" r5=8c0f7494""main01"" r6=00000000 r7=8c13b84c""main01"""
+call	0x8c0e4ac0	strncmp	7	275	0	5			-	"pr=8c084b48 r4=8c117f30""auto"" r5=8c0f7494""main01"" r6=00000004 r7=8c13b84c""main01"""
+call	0x8c0e8340	__main	7	7	0	1			-	pr=8c05da9e r4=8c0100a0 r5=00000010 r6=00000010 r7=8c059b2f
+call	0x8c0e8380	__fixunssfsi	7	41777	0	1			-	pr=8c0d4e72 r4=7f800000 r5=00000008 r6=7f800000 r7=00000001
+call	0x8c0e83c8	__movstrSI	7	28037	0	4			-	pr=8c085632 r4=8cafdf64 r5=8c1cef1c r6=00000007 r7=8c1ceea0
+call	0x8c0e83f2	__movstrSI12_i4	4	4	0	1			-	pr=8c0cec76 r4=8c190e58 r5=8cad0490 r6=0000002b r7=8c0e83f2
+call	0x8c0e840e	__sdivsi3	7	21437361	0	8+			-	pr=8c06d2c6 r4=000a0000 r5=00001000 r6=00000114 r7=000000d8
+call	0x8c0e8448	__udivsi3	7	975630	0	8+			-	pr=8c0d3570 r4=8c8be140 r5=00000020 r6=8c231900 r7=00000000
+callback	0x8c05cd80	MOVIE_VblankCallback	7	4693	4693	1			-	pr=8c048bd4 r4=00000000 r5=8c1ed45c r6=00000000 r7=00000001
+callback	0x8c05d020	MAIN_VblankCallback	7	28694	28694	1			-	pr=8c048bd4 r4=00000000 r5=8c2403d4 r6=00000000 r7=00000002
+callback	0x8c05da80	main	7	7	0	1			-	pr=8c05be08 r4=8c0100a0 r5=00000010 r6=00000010 r7=8c059b2f
+callback	0x8c05edc0	VMU_InitCompleteCallback	7	7	0	1			-	pr=8c0499f6 r4=00000050 r5=8c049ae0 r6=00000240 r7=00000240
+callback	0x8c05ee00	VMU_CompleteCallback	2	15	15	1			-	pr=8c04a9b0 r4=00000000 r5=00000012 r6=0000000f r7=00000000
+callback	0x8c05ef80	VMU_ProgressCallback	2	186	186	5			-	pr=8c04b25e r4=00000000 r5=00000012 r6=00000001 r7=00000000
+callback	0x8c0633e0		7	172078	0	2			-	pr=8c0103e2 r4=8c1a8948 r5=8cdfff60 r6=8c0633e0 r7=8c123908
+callback	0x8c0afa00	CKamui_global_ctor	7	7	0	1			-	pr=8c0e8304 r4=8c0100a0 r5=00000010 r6=00000010 r7=8c059b2f
+callback	0x8c0d2560	SOUND_VoiceEndCallback	7	801	404	3			-	pr=8c0e035e r4=00000005 r5=00000000 r6=8c1a7a10 r7=00000008
+callback	0x8c0d3100	SOUND_AmFileIoCallback	7	340	0	2			-	"pr=8c0df57e r4=8c1a78dc""audio64.drv"" r5=00000000 r6=00000000 r7=8cffff88"
+callback	0x8c0d3200	SOUND_AmStreamIoCallback	2	10	0	4			-	"pr=8c0e27ca r4=8c1d0a98""jmc070.str"" r5=00000000 r6=00000000 r7=8c1d0aec"
+callback	0x8c0d32a0	SOUND_AcIntAttachCallback	7	16	0	1			-	pr=8c0dbb7c r4=00000b20 r5=8c0daf40 r6=00000000 r7=67676767
+callback	0x8c0d32c0	SOUND_AcIntReleaseCallback	7	9	0	1			-	pr=8c0dbac8 r4=0000000d r5=8cffff24 r6=00000000 r7=00000008
+callback	0x8c0d34a0	SOUND_AcDmaTransferCallback	7	137040	1616	2			-	pr=8c0dadbc r4=00000000 r5=00000000 r6=00000000 r7=00000007
+callback	0x8c0d3540	SOUND_AmMemAllocCallback	7	16	0	1			-	pr=8c0dfafa r4=8cffff8c r5=8cffff90 r6=00005158 r7=00000020
+callback	0x8c0d35a0	SOUND_AmMemFreeCallback	7	16	0	1			-	pr=8c0dfb22 r4=8c8be140 r5=8cffff08 r6=00000000 r7=00000008
+direct	0x8c066d00		7	61764	0	0			sq-control:61764	
+direct	0x8c0873e0		1	8735	0	0			other:8735	
+direct	0x8c09f8a0	TIMER_InitTmu1	7	49	0	0			timer:49	
+direct	0x8c09f920	TIMER_ReadTmu1	7	2267589	0	0			timer:2267589	
+direct	0x8c0c7680	SCRIPT_Zippa	1	5	0	0			other:5	

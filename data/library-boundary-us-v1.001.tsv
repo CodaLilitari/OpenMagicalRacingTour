@@ -1,0 +1,227 @@
+address	name	callers	functions	code	indirect	hardware
+0x8c010104		5	1	11	0	
+0x8c01015a		1	1	64	0	
+0x8c0101fc		1	1	85	0	
+0x8c0102c0		2	1	26	0	
+0x8c010300		2	1	12	0	
+0x8c010320		1	1	69	0	
+0x8c0103d4		1	1	14	0	
+0x8c010404		1	2	16	0	
+0x8c010418		1	1	117	0	
+0x8c01050c		1	1	114	0	
+0x8c010620	kmSetSystemConfiguration	2	73	5025	18	aica-ram,priv,pvr,ta-poly,vram32
+0x8c010840	kmSetWaitVsyncCount	1	1	13	0	
+0x8c010880	kmSetEORCallback	1	1	13	0	
+0x8c0108c0	kmBeginPass	4	15	617	2	aica-ram,cache-op,ccn,priv,pvr,sq
+0x8c010a60	kmBeginScene	4	29	1856	7	priv,pvr,ta-poly,vram32
+0x8c010c80		2	6	130	4	pvr
+0x8c010cc0		2	1	91	0	g2-area5,ta-poly
+0x8c010da0		1	1	11	0	
+0x8c010de0		1	1	46	0	sci
+0x8c010e60		1	1	13	0	
+0x8c010ea0	kmCreateTextureSurface	4	27	2018	8	ta-poly
+0x8c010f60	kmEndPass	6	17	1261	1	cache-op,ccn,dmac,holly-sb,priv,pvr,pvr-dma,sq,ta-poly,tmu
+0x8c011100	kmEndScene	6	6	176	2	
+0x8c011160		1	1	2	0	
+0x8c012d80	kmFreeTexture	3	14	680	1	
+0x8c012de0	kmGenerateStripHead03	2	1	154	0	aica-ram,g2-area5,ta-poly
+0x8c012f60		2	1	154	0	aica-ram,g2-area5,ta-poly
+0x8c0130e0	kmGenerateStripHead05	2	1	259	0	aica-ram,g2-area5,ta-poly
+0x8c013360		1	1	259	0	aica-ram,g2-area5,ta-poly
+0x8c0135e0	kmGenerateStripHead	1	1	260	0	aica-ram,g2-area5,ta-poly
+0x8c014600		2	1	42	0	
+0x8c0146e0	kmInitDevice	1	21	797	24	holly-sb,priv,pvr,tmu,vram32
+0x8c014840	kmLoadTexture	4	20	1224	3	dmac,holly-sb,priv,pvr,pvr-dma,ta-tex,tmu,vram64
+0x8c0149a0		3	57	3754	8	dmac,holly-sb,priv,pvr,pvr-dma,ta-poly,tmu,vram32
+0x8c014a40		1	57	3750	8	dmac,holly-sb,priv,pvr,pvr-dma,ta-poly,tmu,vram32
+0x8c014ac0	kmRender	3	57	3754	8	dmac,holly-sb,priv,pvr,pvr-dma,ta-poly,tmu,vram32
+0x8c014bc0	kmSetBackGroundPlane	2	1	237	1	
+0x8c016080	kmSetBorderColor	1	3	25	0	pvr
+0x8c0160c0	kmSetCullingRegister	1	1	17	0	
+0x8c016120	kmSetDisplayMode	2	14	1344	8	pvr,tmu
+0x8c016280	kmSetRegionClipping	4	1	11	0	
+0x8c0162c0	kmSetPunchthroughPolygonAlphaThreshold	1	1	16	0	
+0x8c016320		2	1	11	0	
+0x8c016360	kmStartVertexStrip	4	2	248	0	cache-op,ccn,g2-ext,sq
+0x8c016540	kmSetVertex	5	2	89	0	cache-op,ccn,sq
+0x8c0165c0	kmSetVertexQuad	1	2	105	0	cache-op,ccn,sq
+0x8c016d20		1	11	185	3	pvr
+0x8c022400	sdDrvInit	1	58	2839	8	aica,aica-ram,cache-array,cache-op,ccn,holly-sb,priv
+0x8c022510	sdLibInit	1	67	3558	6	aica-ram,cache-array,cache-op,ccn,holly-sb,priv,tmu
+0x8c022594	sdMemBlkCreate	1	14	420	0	priv
+0x8c02262c	sdMemBlkDestroy	1	4	113	0	
+0x8c022750	sdMemBlkSetPrm	1	13	360	0	priv
+0x8c0228ec	sdSndSetMasterVolume	1	51	2463	6	aica-ram,cache-array,cache-op,ccn,holly-sb,priv
+0x8c022bac	sdSysSetSlotMax	1	5	164	0	priv,tmu
+0x8c022c1c	sdSysFinish	1	68	3273	15	aica,aica-ram,cache-array,cache-op,ccn,holly-sb,priv,tmu
+0x8c022d4c	sdSysServer	1	50	2415	6	aica-ram,cache-array,cache-op,ccn,holly-sb,priv
+0x8c026a40	mwPlyInitSofdec	1	125	6889	16	aica-ram,cache-array,cache-op,ccn,holly-sb,priv
+0x8c026ba8	mwPlyFinishSofdec	1	105	6618	20	aica-ram,cache-array,ccn,holly-sb,priv
+0x8c026c84	mwPlyPreInitSofdec	1	4	52	0	
+0x8c026cbe	mwPlySetDefVer	1	2	10	0	
+0x8c026fec	mwPlyCreate	1	198	12923	44	cache-array,cache-op,ccn,g2-area5,priv,sci,sq,ta-poly
+0x8c028354	mwPlyExecSvrHndl	1	83	6973	27	dmac,holly-sb,priv,pvr,pvr-dma,ta-tex,ta-yuv,tmu,vram64
+0x8c0283b0	mwPlyExecDrawSvr	1	15	1409	11	cache-op,ccn,g2-area5,priv,sci,sq,ta-poly
+0x8c028a16	mwPlyCalcWorkCprmSfd	1	5	262	0	
+0x8c0420e0	mwPlyVsyncHndl	1	2	27	1	
+0x8c0420e6	mwPlyEntryErrFunc	1	4	43	0	priv
+0x8c044384	gdFsChangeDir	8	2	14	1	
+0x8c04439c	gdFsClose	5	6	271	9	priv,tmu
+0x8c0443d4	gdFsGetFileSize	3	1	13	0	
+0x8c044422	gdFsSeek	1	1	38	0	
+0x8c0444c6	gdFsRead	4	6	382	8	priv,tmu
+0x8c044bf2	gdFsFinish	3	1	15	1	
+0x8c044c7e	gdFsOpen	5	1	11	1	
+0x8c044d06	gdFsEntryErrFuncAll	1	1	11	1	
+0x8c044d34	gdFsGetDrvStat	3	1	12	1	
+0x8c044d4c	gdFsExecServer	2	1	12	1	
+0x8c044d64	gdFsDaPlay	1	1	12	1	
+0x8c044d94	gdFsDaStop	1	1	12	1	
+0x8c044dac	gdFsDaPause	1	1	12	1	
+0x8c044dce	gdFsDaContinue	1	1	12	1	
+0x8c04548e	gdFsInit	1	2	17	1	
+0x8c04614c	pdLcdWrite	1	82	6690	12	pvr
+0x8c0461b2	pdLcdCheckReady	1	77	6572	12	pvr
+0x8c0461fc	pdLcdGetDirection	1	5	141	0	
+0x8c0462b0	pdLcdIsExist	1	3	61	0	
+0x8c0467e0	pdInitPeripheral	1	25	1349	0	holly-sb,maple,priv
+0x8c046bd6	pdExecPeripheralServer	3	24	708	0	
+0x8c046d06	pdGetPeripheral	2	1	6	0	
+0x8c046d30	pdExitPeripheral	1	11	423	4	holly-sb,priv,tmu
+0x8c046d78	pdGetPeripheralInfo	1	1	5	0	
+0x8c046ed4	pdVibMxIsReady	4	4	38	0	
+0x8c046f3e	pdVibMxStart	2	77	6542	12	pvr
+0x8c046f6c	pdVibMxStop	3	77	6540	12	pvr
+0x8c046fa8	pdVibMxIsReady_impl	1	3	35	0	
+0x8c047454	syBtExit	3	1	4	1	bios-vector
+0x8c047478	syCfgInit	3	1	9	0	
+0x8c04748a	syCfgExit	3	1	5	0	
+0x8c047494	syCfgSetSoundMode	1	25	1048	8	bios-vector
+0x8c0474ca	syCfgGetSoundMode	1	25	1060	8	bios-vector
+0x8c047548	syCfgGetLanguage	1	36	1398	9	bios-vector,cache-array,cache-op,ccn,priv
+0x8c0475a6	syCfgGetBroadcast	1	12	337	3	bios-vector,cache-array,cache-op,ccn,priv
+0x8c0475d0	syCfgGetRegion	1	12	337	3	bios-vector,cache-array,cache-op,ccn,priv
+0x8c047da0	syTmrGenStart	1	1	8	0	tmu
+0x8c047dba	syTmrGenSetInt	1	1	54	0	intc,priv,tmu
+0x8c047ec4	syTmrGenGetCount	1	1	5	0	tmu
+0x8c0489e8	syChainAddHandler	4	5	244	0	holly-sb,priv
+0x8c048cf0	syChainDeleteHandler	3	5	206	0	holly-sb,priv
+0x8c048e5c	syHwInit	1	8	339	0	cache-array,cache-op,ccn,intc,priv,tmu
+0x8c048e86	syHwInit2	1	11	616	0	g2,holly-sb,priv
+0x8c048e96	syHwFinish	1	4	53	0	cache-array,ccn,priv
+0x8c049540	syMallocInit	1	1	104	0	priv
+0x8c049576	syMallocFinish	3	1	2	0	
+0x8c04957a	syMallocStat	1	1	56	0	priv
+0x8c0495ee	syMalloc	19	1	74	0	priv
+0x8c0496a0	syFree	21	1	77	0	priv
+0x8c049990	buInit	1	17	868	9	priv
+0x8c049a72	buExit	1	7	92	0	
+0x8c049c02	buSetCompleteCallback	1	2	17	0	
+0x8c049c08	buSetProgressCallback	1	2	17	0	
+0x8c049c1a	buGetDiskInfo	1	9	110	0	
+0x8c049c9c	buGetFileSize	1	3	45	0	
+0x8c049cc4	buStat	1	11	206	0	
+0x8c049d84	buUnmount	1	20	621	2	
+0x8c049db2	buGetFileInfo	1	17	433	2	
+0x8c04a1ac	buLoadFile	1	18	462	3	
+0x8c04a20c	buIsReady	2	2	21	0	
+0x8c04a29c	buIsExistFile	3	19	474	3	
+0x8c04a330	buSaveFile	1	5	137	0	
+0x8c04a388	buSaveFile_or_overwrite	2	7	248	0	
+0x8c04a584	buMount	1	6	224	0	
+0x8c04ec08	buMakeVmsHeader	1	4	385	1	
+0x8c04ee00	buCalcBackupFileSize	2	1	32	0	
+0x8c0dad20	acDmaInstallAlternateTransferManager	1	6	212	0	
+0x8c0dad8c	acDmaSuspend	1	7	241	1	holly-sb
+0x8c0dadce	acDmaResume	1	7	237	1	holly-sb
+0x8c0dae2c	acErrorSet	5	5	194	0	
+0x8c0daeba	acErrorGetLast	1	1	3	0	
+0x8c0db44e	acG2WaitForFifo	19	1	14	0	holly-sb
+0x8c0dba26	acIntSetMessagingMode	1	6	213	0	
+0x8c0dba4c	acIntInstallReleaseCallback	1	1	10	0	
+0x8c0dba60	acIntInstallAttachCallback	1	1	10	0	
+0x8c0dbaa4	acIntSetChainId	1	1	3	0	
+0x8c0dc6e0	acDigiClose	1	13	507	2	holly-sb,priv
+0x8c0dc726	acDigiSetPitch	1	20	1218	2	holly-sb,priv
+0x8c0dd04c	acCdSetVolume	4	13	513	2	holly-sb,priv
+0x8c0dd09e	acCdSetPan	2	13	513	2	holly-sb,priv
+0x8c0dd3ec	acSystemDelay	3	1	5	0	
+0x8c0dd734	amBankTransfer	1	11	466	4	aica-ram,holly-sb,priv
+0x8c0dd7cc	amBankGetSize	1	7	259	1	
+0x8c0dd816	amBankLoad	1	8	282	2	aica-ram
+0x8c0de0c8	amDspFetchProgramBank	1	19	1032	5	holly-sb,priv
+0x8c0de124	amDspFetchOutputBank	1	19	1032	5	holly-sb,priv
+0x8c0de232	amErrorGetLast	1	1	3	0	
+0x8c0de358	amHeapAlloc	4	15	1010	4	holly-sb,priv
+0x8c0de5d4	amHeapFree	7	6	400	2	
+0x8c0df080	amGetDriverFileName	1	1	3	0	
+0x8c0df0fc	amSelectDriver	1	6	301	0	
+0x8c0df206	amShutdown	1	24	942	4	aica,holly-sb,priv
+0x8c0df244	amInit	1	37	1890	16	aica,aica-ram,holly-sb,priv
+0x8c0df45c	amFileLoad	1	6	222	1	
+0x8c0df568	amFileGetSize	2	6	222	1	
+0x8c0df5a0	amFileInstallCallback	1	1	7	0	
+0x8c0dfae8	amMemAlloc	1	1	21	1	
+0x8c0dfb12	amMemFree	1	1	11	1	
+0x8c0dfb44	amMemInstallCallbacks	1	1	10	0	
+0x8c0dfc2a	amSoundSetEffectsBuss	1	6	305	0	
+0x8c0dfd32	amSoundReleaseVoiceChannel	1	20	869	4	holly-sb,priv
+0x8c0dfde2	amSoundFetchSample	1	20	1048	8	holly-sb,priv
+0x8c0dff58	amSoundAllocateVoiceChannel	1	7	314	0	
+0x8c0e012a	amSoundSetVolume	1	15	633	2	holly-sb,priv
+0x8c0e017c	amSoundSetPan	1	15	632	2	holly-sb,priv
+0x8c0e0278	amSoundStop	1	19	836	4	holly-sb,priv
+0x8c0e04b2	amSoundPlayRaw	1	29	1970	8	holly-sb,priv
+0x8c0e0724	amStreamAllocateVoiceChannels_8c0e0724	1	7	357	2	
+0x8c0e0990	amStreamInit	2	7	296	0	
+0x8c0e0a44	amStreamInitBuffer	1	9	489	1	
+0x8c0e0c1c	amStreamInstallUserCallback	6	7	272	0	
+0x8c0e0cc8	amStreamRewind	3	8	333	2	
+0x8c0e0d60	amStreamGetMemoryRequirement	1	6	252	0	
+0x8c0e0e0e	amStreamSetBufferSizes	3	6	240	0	
+0x8c0e0e6a	amStreamSetBuffers_8c0e0e6a	2	8	489	2	
+0x8c0e102a	amStreamSetBuffers_8c0e102a	2	7	242	0	
+0x8c0e1072	amStreamAllocateVoiceChannels_8c0e1072	2	10	493	2	
+0x8c0e118a	amStreamPrimeBuffers	5	8	653	14	
+0x8c0e1628	amStreamSetVolume	9	16	727	3	holly-sb,priv
+0x8c0e173c	amStreamSetPan	5	16	691	2	holly-sb,priv
+0x8c0e17e0	amStreamStop	3	19	1120	10	holly-sb,priv
+0x8c0e1aa0	amStreamPlaying	3	6	211	0	
+0x8c0e1b68	amStreamClose	3	7	250	1	
+0x8c0e1bc2	amStreamStart	4	30	2053	4	holly-sb,priv
+0x8c0e1f72	_amStreamSetStereoVoiceChannels_8c0e1f72	1	24	1648	22	holly-sb,priv
+0x8c0e23a6	amStreamOpenDispatch	3	15	715	3	
+0x8c0e27ec	amStreamInstallIoCallback	1	1	7	0	
+0x8c0e32c0	syBtGetBootSystemID	1	11	332	3	bios-vector,cache-array,cache-op,ccn,priv
+0x8c0e32fa	syBtCheckBoot	1	14	382	3	bios-vector,bsc,cache-array,cache-op,ccn,priv
+0x8c0e3370	syRtcInit	1	19	762	1	aica-rtc,holly-sb,priv
+0x8c0e339a	syRtcFinish	1	6	213	0	holly-sb,priv
+0x8c0e33d2	syRtcGetDate	4	21	1135	1	aica-rtc,holly-sb,priv
+0x8c0e34c8	syRtcDateToCount	1	2	103	0	
+0x8c0e3b1c	syG2DmaSuspend	1	3	68	0	
+0x8c0e3bcc	syG2DmaResume	1	3	71	0	
+0x8c0e4528		1	5	457	2	
+0x8c0e4578		1	5	277	0	
+0x8c0e4618		1	2	68	0	
+0x8c0e4668		1	3	160	0	
+0x8c0e47b0	memcpy	7	1	95	0	
+0x8c0e4870	memset	34	1	12	0	
+0x8c0e48d8	printf	15	43	4805	8	
+0x8c0e4980		2	5	285	0	
+0x8c0e49d0	sprintf	8	43	4807	8	
+0x8c0e4a0c	sqrtf	1	1	24	0	
+0x8c0e4a4c	strcat	1	1	15	0	
+0x8c0e4a6c	strchr	1	1	14	0	
+0x8c0e4a88	strcmp	4	2	88	0	
+0x8c0e4a9c	strcpy	10	3	95	0	
+0x8c0e4ab0	strlen	8	1	8	0	
+0x8c0e4ac0	strncmp	2	1	31	0	
+0x8c0e4b4c	vsprintf	1	43	4797	8	
+0x8c0e8340	__main	1	4	174	1	priv
+0x8c0e8380	__fixunssfsi	5	1	19	0	
+0x8c0e83c8	__movstrSI	3	1	24	0	
+0x8c0e83f2	__movstrSI12_i4	1	1	21	0	
+0x8c0e840e	__sdivsi3	101	1	12	0	
+0x8c0e8448	__udivsi3	10	1	23	0	
+0x8c0e84a0		1	3	153	1	priv
+0x8c0e8c40		1	2	71	1	
