@@ -93,7 +93,7 @@ GAME = port.Game(
         0x8C0CCEE0: (), 0x8C0CCF00: (), 0x8C0CD100: (), 0x8C0CD140: (),
         0x8C0CD820: (), 0x8C0CDD20: (), 0x8C0CDF20: (), 0x8C0CE260: (),
         0x8C0CE320: (), 0x8C0CE360: (), 0x8C0CE400: (), 0x8C0CE440: (),
-        0x8C0CE840: (), 0x8C0CE8C0: (),
+        0x8C0CE840: (), 0x8C0CE8C0: (), 0x8C0CEAA0: (),
     },
 )
 
