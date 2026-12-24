@@ -46,6 +46,18 @@ static struct {
 
 static int state_registered;
 
+static void register_state(void) {
+    if (!state_registered) {
+        kr_state_block("mrt-maple", &maple, sizeof maple, KR_STATE_GAME);
+        state_registered = 1;
+    }
+}
+
+__attribute__((constructor))
+static void init_maple_state(void) {
+    register_state();
+}
+
 static void write_bytes(kr_ctx *c, uint32_t addr, const char *text, size_t len) {
     size_t n = strlen(text);
     for (size_t i = 0; i < len; i++) {
@@ -161,10 +173,7 @@ void mrt_maple_init(kr_ctx *c) {
     maple.last_poll_frame = UINT64_MAX;
     maple.last_serve_frame = UINT64_MAX;
     maple.initialized = 1;
-    if (!state_registered) {
-        kr_state_block("mrt-maple", &maple, sizeof maple, KR_STATE_GAME);
-        state_registered = 1;
-    }
+    register_state();
 
     kr_write32(c, LOGIC_ADDR, logic);
     for (uint32_t i = 0; i < PERIPH_COUNT * PERIPH_SIZE; i += 4u)

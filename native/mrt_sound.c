@@ -56,6 +56,11 @@ static void register_state(void) {
     }
 }
 
+__attribute__((constructor))
+static void init_sound_state(void) {
+    register_state();
+}
+
 static uint16_t offset_pitch(uint16_t base, uint32_t fns_off, uint32_t oct_off) {
     uint32_t fns = (base & 0x3FFu) + (fns_off & 0x3FFu);
     uint32_t oct = (base >> 11) + oct_off;
