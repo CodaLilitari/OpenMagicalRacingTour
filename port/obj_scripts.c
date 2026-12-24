@@ -4637,3 +4637,1100 @@ static uint32_t script_skip_unknown_tag(kr_ctx *c, uint32_t cur_slot) {
     return (*VIEW(uint32_t, B7_TAG_SKIP_TABLE_ADDR + (uint32_t)((int32_t)idx * 12) + 8u) != 0u) ? 1u : 0u;
 }
 PORT(8c0d1ec0) { c->r[0] = script_skip_unknown_tag(c, c->r[4]); }
+
+/* ---- Dynamic LOD, Flyover, FX/Generic Generators, Night, Winner, Fireworks (0x8C0D8D80..0x8C0DAC60) ---- */
+
+/* 0x8C0D8E00: clamp dynamic LOD fog/clip bounds to the active level's fog range */
+static void lod_apply_level_fog(kr_ctx *c) {
+    ENTER(0x8c0d8e00u);
+    if (*VIEW(int32_t, B7_VIEWPORT_COUNT_ADDR) < *VIEW(int32_t, B7_LOD_MIN_PLAYERS_ADDR)) {
+        return;
+    }
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    uint32_t level = *VIEW(uint32_t, gt + 0x60u);
+    int32_t far_d = (int32_t)(uint16_t)*VIEW(int16_t, level + 0x4Cu);
+    int32_t near_d = (int32_t)(uint16_t)*VIEW(int16_t, level + 0x4Eu);
+    *EDIT(int32_t, B7_LOD_BASE_FAR_ADDR) = far_d;
+    *EDIT(int32_t, B7_LOD_BASE_NEAR_ADDR) = near_d;
+
+    int32_t span = *VIEW(int32_t, B7_LOD_FOG_SPAN_ADDR);
+    if (far_d - near_d < span) {
+        near_d = far_d - span;
+        *EDIT(int32_t, B7_LOD_BASE_NEAR_ADDR) = near_d;
+    }
+    if (far_d < *VIEW(int32_t, B7_LOD_CUR_FAR_ADDR)) {
+        *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = far_d;
+    }
+    if (near_d < *VIEW(int32_t, B7_LOD_CUR_NEAR_ADDR)) {
+        *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = near_d;
+    }
+    int32_t cur_far = *VIEW(int32_t, B7_LOD_CUR_FAR_ADDR);
+    if (cur_far - *VIEW(int32_t, B7_LOD_CUR_NEAR_ADDR) < span) {
+        *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = cur_far - span;
+    }
+
+    *EDIT(int16_t, level + 0x4Cu) = (int16_t)*VIEW(int32_t, B7_LOD_CUR_FAR_ADDR);
+    *EDIT(int16_t, level + 0x4Eu) = (int16_t)*VIEW(int32_t, B7_LOD_CUR_NEAR_ADDR);
+}
+PORT(8c0d8e00) { lod_apply_level_fog(c); }
+
+/* 0x8C0D8D80: initialize dynamic LOD adaptive draw-distance state */
+static void lod_init(kr_ctx *c) {
+    ENTER(0x8c0d8d80u);
+    FRAME(8);
+    lod_apply_level_fog(c);
+    *EDIT(int32_t, B7_LOD_TICK_SUM_ADDR) = 0;
+    *EDIT(int32_t, B7_LOD_FRAME_CNT_ADDR) = 0;
+    *EDIT(int32_t, B7_LOD_NEXT_VBL_ADDR) =
+        *VIEW(int32_t, B7_VBLANK_COUNT_ADDR) + *VIEW(int32_t, B7_LOD_INIT_DELAY_ADDR);
+    *EDIT(int32_t, B7_LOD_LAST_VBL_ADDR) = 0;
+    *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = 100000;
+    *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = 100000;
+}
+PORT(8c0d8d80) { lod_init(c); }
+
+/* 0x8C0D8EA0: adapt draw/fog clip distances to frame time in split-screen modes */
+static void lod_update(kr_ctx *c) {
+    ENTER(0x8c0d8ea0u);
+    FRAME(36);
+    if (*VIEW(int32_t, B7_VIEWPORT_COUNT_ADDR) < *VIEW(int32_t, B7_LOD_MIN_PLAYERS_ADDR)) {
+        return;
+    }
+
+    int32_t tick_sum = *VIEW(int32_t, B7_LOD_TICK_SUM_ADDR) + *VIEW(int32_t, B7_FRAME_TICKS_ADDR);
+    *EDIT(int32_t, B7_LOD_TICK_SUM_ADDR) = tick_sum;
+    int32_t frame_cnt = *VIEW(int32_t, B7_LOD_FRAME_CNT_ADDR) + 1;
+    *EDIT(int32_t, B7_LOD_FRAME_CNT_ADDR) = frame_cnt;
+
+    int32_t vbl = *VIEW(int32_t, B7_VBLANK_COUNT_ADDR);
+    if (vbl < *VIEW(int32_t, B7_LOD_NEXT_VBL_ADDR)) return;
+
+    *EDIT(int32_t, B7_LOD_NEXT_VBL_ADDR) = *VIEW(int32_t, B7_LOD_INTERVAL_ADDR) + vbl;
+    int32_t last_vbl = *VIEW(int32_t, B7_LOD_LAST_VBL_ADDR);
+    if (last_vbl == 0) {
+        *EDIT(int32_t, B7_LOD_LAST_VBL_ADDR) = vbl;
+        *EDIT(int32_t, B7_LOD_TICK_SUM_ADDR) = 0;
+        *EDIT(int32_t, B7_LOD_FRAME_CNT_ADDR) = 0;
+        return;
+    }
+
+    int32_t avg = b7_sdiv(c, tick_sum, frame_cnt);
+    if (avg < *VIEW(int32_t, B7_LOD_TICK_LO_ADDR)) {
+        uint32_t level = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x60u);
+        int32_t step = b7_sdiv(c, *VIEW(int32_t, B7_LOD_STEP_RATE_ADDR) * 60, vbl - last_vbl);
+        int32_t cf = *VIEW(int32_t, B7_LOD_CUR_FAR_ADDR) - step;
+        *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = cf;
+        int32_t min_far = *VIEW(int32_t, B7_LOD_MIN_FAR_ADDR);
+        if (cf < min_far) {
+            cf = min_far;
+            *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = cf;
+        }
+        int32_t cn = cf - (*VIEW(int32_t, B7_LOD_BASE_FAR_ADDR) - *VIEW(int32_t, B7_LOD_BASE_NEAR_ADDR));
+        *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = cn;
+        int32_t min_near = *VIEW(int32_t, B7_LOD_MIN_NEAR_ADDR);
+        if (cn < min_near) {
+            cn = min_near;
+            *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = cn;
+        }
+        *EDIT(int16_t, level + 0x4Cu) = (int16_t)cf;
+        *EDIT(int16_t, level + 0x4Eu) = (int16_t)cn;
+        c->r[4] = level;
+        CALL(0x8C08E700u);
+    } else if (avg > *VIEW(int32_t, B7_LOD_TICK_HI_ADDR)) {
+        uint32_t level = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x60u);
+        int32_t step = b7_sdiv(c, *VIEW(int32_t, B7_LOD_STEP_RATE_ADDR) * 60, vbl - last_vbl);
+        int32_t cf = *VIEW(int32_t, B7_LOD_CUR_FAR_ADDR) + step;
+        *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = cf;
+        int32_t base_far = *VIEW(int32_t, B7_LOD_BASE_FAR_ADDR);
+        if (cf > base_far) {
+            cf = base_far;
+            *EDIT(int32_t, B7_LOD_CUR_FAR_ADDR) = cf;
+        }
+        int32_t cn = cf - (base_far - *VIEW(int32_t, B7_LOD_BASE_NEAR_ADDR));
+        *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = cn;
+        int32_t min_near = *VIEW(int32_t, B7_LOD_MIN_NEAR_ADDR);
+        if (cn < min_near) {
+            cn = min_near;
+            *EDIT(int32_t, B7_LOD_CUR_NEAR_ADDR) = cn;
+        }
+        *EDIT(int16_t, level + 0x4Cu) = (int16_t)cf;
+        *EDIT(int16_t, level + 0x4Eu) = (int16_t)cn;
+        c->r[4] = level;
+        CALL(0x8C08E700u);
+    }
+
+    for (int32_t i = 0; i <= 3; i++) {
+        c->r[4] = (uint32_t)i;
+        CALL(B7_FN_CAMERA_GET);
+        *EDIT(int32_t, c->r[0] + 0x74u) = *VIEW(int32_t, B7_LOD_CUR_FAR_ADDR);
+        if (i < 3) SPEND(10);
+    }
+    *EDIT(int32_t, B7_LOD_LAST_VBL_ADDR) = vbl;
+    *EDIT(int32_t, B7_LOD_TICK_SUM_ADDR) = 0;
+    *EDIT(int32_t, B7_LOD_FRAME_CNT_ADDR) = 0;
+}
+PORT(8c0d8ea0) { lod_update(c); }
+
+/* 0x8C0D9060: SCRIPT_Zrotate — spin an instance continuously around its Z axis */
+static uint32_t script_zrotate(kr_ctx *c, uint32_t inst, uint32_t msg) {
+    ENTER(0x8c0d9060u);
+    if (msg == 1u) return 1u;
+    if (msg == 2u) {
+        *EDIT(int16_t, inst + 0x64u) = (int16_t)(*VIEW(int16_t, inst + 0x64u) + 32);
+        return 1u;
+    }
+    return 0u;
+}
+PORT(8c0d9060) { c->r[0] = script_zrotate(c, c->r[4], c->r[6]); }
+
+/* 0x8C0D9120: initialize the title/front-end flyover camera controller */
+static void flyover_init(kr_ctx *c, uint32_t inst, uint32_t gt) {
+    ENTER(0x8c0d9120u);
+    FRAME(20);
+    c->r[4] = *VIEW(uint32_t, gt + 0x17D90u);
+    CALL(0x8C0B8160u);
+    *EDIT(uint32_t, inst + 0x130u) = 0u;
+    *EDIT(uint32_t, inst + 0x134u) = 0u;
+    *EDIT(int16_t, inst + 0x13Eu) = 120;
+    uint32_t f10 = *VIEW(uint32_t, inst + 0x10u) | 1024u;
+    *EDIT(uint32_t, inst + 0x18u) = *VIEW(uint32_t, inst + 0x18u) | 1024u;
+    *EDIT(uint32_t, inst + 0x10u) = f10;
+    *EDIT(uint32_t, inst + 0xFCu) = 0x8C0D9280u;
+    *EDIT(uint32_t, inst + 0x10u) = f10 | 0x20000000u | 2048u;
+}
+PORT(8c0d9120) { flyover_init(c, c->r[4], c->r[5]); }
+
+/* 0x8C0D91A0: advance the front-end flyover attract-mode timer and menu handling */
+static void flyover_update(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d91a0u);
+    FRAME(24);
+    uint32_t data = inst + 0x130u;
+    if (*VIEW(uint32_t, data) != 1u) return;
+
+    c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D90u);
+    CALL(0x8C0B81A0u);
+    if (c->r[0] == 0u) *EDIT(uint32_t, data + 4u) = 0u;
+
+    uint32_t timer = *VIEW(uint32_t, data + 4u) + 1u;
+    *EDIT(uint32_t, data + 4u) = timer;
+    if (timer == 181u) {
+        *EDIT(uint32_t, data + 4u) = 0u;
+        CALL(0x8C084CC0u);
+        return;
+    }
+
+    CALL(0x8C06BDC0u);
+    if ((int32_t)c->r[0] < 0) {
+        c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D90u);
+        CALL(0x8C0B81A0u);
+        if (c->r[0] == 0u) return;
+    }
+
+    c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D90u);
+    CALL(0x8C0B8720u);
+    if (c->r[0] != 1u) *EDIT(uint32_t, data + 4u) = 0u;
+
+    c->r[4] = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D90u);
+    CALL(0x8C0B5780u);
+}
+PORT(8c0d91a0) { flyover_update(c, c->r[4]); }
+
+/* 0x8C0D90A0: SCRIPT_Flyover dispatcher */
+static uint32_t script_flyover(kr_ctx *c, uint32_t inst, uint32_t gt, uint32_t msg) {
+    ENTER(0x8c0d90a0u);
+    FRAME(12);
+    if (msg == 1u) {
+        flyover_init(c, inst, gt);
+        return 1u;
+    }
+    if (msg == 2u) {
+        flyover_update(c, inst);
+        return 1u;
+    }
+    return 0u;
+}
+PORT(8c0d90a0) { c->r[0] = script_flyover(c, c->r[4], c->r[5], c->r[6]); }
+
+/* 0x8C0D9280: flyover custom draw callback — reveal title banners once camera settles */
+static uint32_t flyover_draw_cb(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d9280u);
+    FRAME(32);
+    uint32_t data = inst + 0x130u;
+    uint32_t cam_pos = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x64u);
+
+    if (*VIEW(uint32_t, data + 8u) == *VIEW(uint32_t, cam_pos) &&
+        *VIEW(int16_t, data + 0xCu) == *VIEW(int16_t, cam_pos + 4u)) {
+        int16_t cd = *VIEW(int16_t, data + 0xEu);
+        if (cd == 0) {
+            CALL(0x8C0B4BA0u);
+            if (c->r[0] != 2u) {
+                uint32_t menu = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x17D90u);
+                int show = 1;
+                if (menu != 0u) {
+                    c->r[4] = menu;
+                    CALL(0x8C0B5160u);
+                    if ((int32_t)c->r[0] <= 24) show = 0;
+                }
+                if (show) {
+                    c->r[4] = 2u; c->r[5] = 36u;  c->r[6] = 16u;  c->r[7] = 4u; CALL(0x8C0B0D60u);
+                    c->r[4] = 3u; c->r[5] = 256u; c->r[6] = 16u;  c->r[7] = 4u; CALL(0x8C0B0D60u);
+                    c->r[4] = 4u; c->r[5] = 39u;  c->r[6] = 210u; c->r[7] = 2u; CALL(0x8C0B0D60u);
+                    c->r[4] = 5u; c->r[5] = 256u; c->r[6] = 210u; c->r[7] = 2u; CALL(0x8C0B0D60u);
+                }
+            }
+            *EDIT(uint32_t, data) = 1u;
+        } else {
+            *EDIT(int16_t, data + 0xEu) = (int16_t)(cd - 1);
+        }
+        if (*VIEW(int16_t, data + 0xEu) == 90) {
+            c->r[4] = 2305u; c->r[5] = 93u; c->r[6] = 64u; c->r[7] = 0u;
+            CALL(0x8C0D5F80u);
+        }
+    }
+
+    cam_pos = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x64u);
+    *EDIT(int16_t, data + 8u) = *VIEW(int16_t, cam_pos + 0u);
+    *EDIT(int16_t, data + 0xAu) = *VIEW(int16_t, cam_pos + 2u);
+    *EDIT(int16_t, data + 0xCu) = *VIEW(int16_t, cam_pos + 4u);
+    return 0u;
+}
+PORT(8c0d9280) { c->r[0] = flyover_draw_cb(c, c->r[5]); }
+
+/* 0x8C0D9480: stop active FX generator 3D sound handle */
+static void fxgen_stop_sound(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d9480u);
+    FRAME(12);
+    uint32_t snd = *VIEW(uint32_t, inst + 0x13Cu);
+    if (snd != 0u) {
+        c->r[4] = snd;
+        CALL(0x8C0D6400u);
+        *EDIT(uint32_t, inst + 0x13Cu) = 0u;
+    }
+}
+PORT(8c0d9480) { fxgen_stop_sound(c, c->r[4]); }
+
+/* 0x8C0D94C0: initialize FX generator emitter configuration and particle object */
+static void fxgen_init(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d94c0u);
+    FRAME(20);
+    if (*VIEW(uint32_t, inst + 0x28u) == 0u) {
+        *EDIT(uint32_t, inst + 0x28u) = B7_FXGEN_DEFAULT_CFG_ADDR;
+    }
+    c->r[4] = *VIEW(uint32_t, inst + 0x28u) + 12u;
+    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+    *EDIT(uint32_t, inst + 0x130u) = c->r[0];
+    *EDIT(uint32_t, inst + 0x13Cu) = 0u;
+}
+PORT(8c0d94c0) { fxgen_init(c, c->r[4]); }
+
+/* 0x8C0D9520: oscillating particle FX update callback */
+static uint32_t fxgen_osc_cb(kr_ctx *c, uint32_t fx, uint32_t gt) {
+    ENTER(0x8c0d9520u);
+    FRAME(24);
+    int16_t phase = (int16_t)((*VIEW(int16_t, fx + 0x46u) + *VIEW(int16_t, fx + 0x44u)) & 0x0FFFu);
+    *EDIT(int16_t, fx + 0x46u) = phase;
+    int32_t amp = *VIEW(int16_t, fx + 0x48u);
+    int32_t base = *VIEW(int16_t, fx + 0x20u);
+    *EDIT(int16_t, fx + 0x20u) = (int16_t)(((b7_rcos(c, phase) * amp) >> 12) + base);
+
+    c->r[4] = fx;
+    c->r[5] = gt;
+    CALL(0x8C07EDE0u);
+    return c->r[0];
+}
+PORT(8c0d9520) { c->r[0] = fxgen_osc_cb(c, c->r[4], c->r[5]); }
+
+/* 0x8C0D96C0: spawn one FX particle uniformly on a random emitter mesh face */
+static void fxgen_spawn_particle(kr_ctx *c, uint32_t inst, uint32_t fx_obj) {
+    ENTER(0x8c0d96c0u);
+    FRAME(144);
+    uint32_t cfg = *VIEW(uint32_t, inst + 0x28u);
+    uint32_t obj = *VIEW(uint32_t, inst + 0x1Cu);
+    int16_t mdl_idx = (int16_t)(*VIEW(int16_t, obj + 0xCu) - 1);
+    uint32_t model = *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x10u) + ((uint32_t)(int32_t)mdl_idx << 2));
+    uint32_t fx_mdl = *VIEW(uint32_t, *VIEW(uint32_t, fx_obj + 0x10u));
+
+    int32_t u = b7_rand(c) & 0x0FFF;
+    int32_t v = b7_rand(c) & 0x0FFF;
+
+    uint32_t faces = *VIEW(uint32_t, *VIEW(uint32_t, model + 0x18u) + 0x14u);
+    if (faces == 0u) return;
+
+    int32_t rf = b7_rand(c);
+    int32_t fcnt = *VIEW(int32_t, faces);
+    int32_t fi = rf - b7_sdiv(c, rf, fcnt) * fcnt;
+
+    uint32_t mat = *VIEW(uint32_t, inst + 0x30u);
+    if (mat == 0u) return;
+
+    uint32_t face = *VIEW(uint32_t, faces + 4u) + (uint32_t)(fi * 12);
+    uint32_t verts = *VIEW(uint32_t, model + 8u);
+    uint32_t v0 = verts + (uint32_t)((int32_t)*VIEW(int16_t, face + 0u) << 3);
+    uint32_t v1 = verts + (uint32_t)((int32_t)*VIEW(int16_t, face + 2u) << 3);
+    uint32_t v2 = verts + (uint32_t)((int32_t)*VIEW(int16_t, face + 4u) << 3);
+
+    if (u + v > 0x1000) {
+        u = 0x1000 - u;
+        v = 0x1000 - v;
+    }
+
+    int16_t e1x = (int16_t)(*VIEW(int16_t, v1 + 0u) - *VIEW(int16_t, v0 + 0u));
+    int16_t e1y = (int16_t)(*VIEW(int16_t, v1 + 2u) - *VIEW(int16_t, v0 + 2u));
+    int16_t e1z = (int16_t)(*VIEW(int16_t, v1 + 4u) - *VIEW(int16_t, v0 + 4u));
+    int16_t e2x = (int16_t)(*VIEW(int16_t, v2 + 0u) - *VIEW(int16_t, v0 + 0u));
+    int16_t e2y = (int16_t)(*VIEW(int16_t, v2 + 2u) - *VIEW(int16_t, v0 + 2u));
+    int16_t e2z = (int16_t)(*VIEW(int16_t, v2 + 4u) - *VIEW(int16_t, v0 + 4u));
+
+    int16_t px = (int16_t)(((e1x * u) >> 12) + *VIEW(int16_t, v0 + 0u) + ((e2x * v) >> 12));
+    int16_t py = (int16_t)(((e1y * u) >> 12) + *VIEW(int16_t, v0 + 2u) + ((e2y * v) >> 12));
+    int16_t pz = (int16_t)(((e1z * u) >> 12) + *VIEW(int16_t, v0 + 4u) + ((e2z * v) >> 12));
+
+    b7_gte_load_mat(c, B7_GTE_RMAT_ADDR, mat);
+    *EDIT(int32_t, B7_GTE_TRX_ADDR + 0u) = *VIEW(int32_t, mat + 0x14u);
+    *EDIT(int32_t, B7_GTE_TRX_ADDR + 4u) = *VIEW(int32_t, mat + 0x18u);
+    *EDIT(int32_t, B7_GTE_TRX_ADDR + 8u) = *VIEW(int32_t, mat + 0x1Cu);
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 0u) = px;
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 2u) = py;
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 4u) = pz;
+    CALL(0x8C0600C0u);
+
+    uint32_t pos_addr = IN_FRAME(24);
+    *EDIT(int16_t, pos_addr + 0u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 0u);
+    *EDIT(int16_t, pos_addr + 2u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 4u);
+    *EDIT(int16_t, pos_addr + 4u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 8u);
+
+    int16_t nx = (int16_t)((((int32_t)e1y * (int32_t)e2z) - ((int32_t)e1z * (int32_t)e2y)) >> 12);
+    int16_t ny = (int16_t)(-(((((int32_t)e1x * (int32_t)e2z) - ((int32_t)e1z * (int32_t)e2x)) >> 12)));
+    int16_t nz = (int16_t)((((int32_t)e1x * (int32_t)e2y) - ((int32_t)e1y * (int32_t)e2x)) >> 12);
+
+    int32_t ax = nx < 0 ? -(int32_t)nx : (int32_t)nx;
+    int32_t ay = ny < 0 ? -(int32_t)ny : (int32_t)ny;
+    int32_t az = nz < 0 ? -(int32_t)nz : (int32_t)nz;
+    int32_t hi = ax, mid = ay, lo = az;
+    if (hi < mid) { int32_t t = hi; hi = mid; mid = t; }
+    if (hi < lo)  { int32_t t = hi; hi = lo;  lo  = t; }
+    if (mid < lo) { int32_t t = mid; mid = lo; lo = t; }
+    int32_t norm = ((hi * 30) + (mid * 12) + (lo * 9)) >> 5;
+
+    int32_t speed = *VIEW(int16_t, cfg + 2u);
+    nx = (int16_t)b7_sdiv(c, (int32_t)nx * speed, norm);
+    ny = (int16_t)b7_sdiv(c, (int32_t)ny * speed, norm);
+    nz = (int16_t)b7_sdiv(c, (int32_t)nz * speed, norm);
+
+    b7_gte_load_mat(c, B7_GTE_RMAT_ADDR, *VIEW(uint32_t, inst + 0x30u));
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 0u) = nx;
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 2u) = ny;
+    *EDIT(int16_t, B7_GTE_V0_ADDR + 4u) = nz;
+    CALL(0x8C05FFC0u);
+
+    uint32_t vel_addr = IN_FRAME(32);
+    *EDIT(int16_t, vel_addr + 0u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 0u);
+    *EDIT(int16_t, vel_addr + 2u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 4u);
+    *EDIT(int16_t, vel_addr + 4u) = (int16_t)*VIEW(int32_t, B7_GTE_OUT_ADDR + 8u);
+
+    uint8_t mode = *VIEW(uint8_t, cfg);
+    uint32_t fx;
+    ON_STACK(20) {
+        uint32_t *sp = EDIT(uint32_t, c->r[15]);
+        sp[0] = 0u;
+        sp[1] = *VIEW(uint32_t, B7_FX_POOL_PTR_ADDR);
+        sp[2] = 0x8C0819A0u;
+        sp[3] = (mode == 0u) ? 0x8C07EDE0u : 0x8C0D9520u;
+        sp[4] = (uint32_t)(int32_t)*VIEW(int16_t, cfg + 8u);
+        c->r[4] = fx_mdl;
+        c->r[5] = *VIEW(uint32_t, fx_mdl + 0x14u);
+        c->r[6] = pos_addr;
+        c->r[7] = vel_addr;
+        CALL(0x8C07F440u);
+        fx = c->r[0];
+    }
+    if (mode != 0u && fx != 0u) {
+        *EDIT(int16_t, fx + 0x44u) = *VIEW(int16_t, cfg + 4u);
+        *EDIT(int16_t, fx + 0x48u) = *VIEW(int16_t, cfg + 0xAu);
+    }
+
+    uint32_t anim = *VIEW(uint32_t, fx_mdl + 0x1Cu);
+    if (anim != 0u && fx != 0u) {
+        uint32_t src = *VIEW(uint32_t, fx + 8u);
+        *EDIT(uint32_t, fx + 0x0Cu) = *VIEW(uint32_t, fx + 0x0Cu) | 4u;
+        *EDIT(uint32_t, fx + 0x60u) = *VIEW(uint32_t, src + 0u);
+        *EDIT(uint32_t, fx + 0x64u) = *VIEW(uint32_t, src + 4u);
+        *EDIT(uint32_t, fx + 0x68u) = *VIEW(uint32_t, src + 8u);
+        *EDIT(uint32_t, fx + 0x6Cu) = *VIEW(uint32_t, src + 0x0Cu);
+        *EDIT(uint32_t, fx + 0x70u) = anim + 4u;
+        *EDIT(int16_t, fx + 0x74u) = 0;
+    }
+}
+PORT(8c0d96c0) { fxgen_spawn_particle(c, c->r[4], c->r[5]); }
+
+/* 0x8C0D9C80: per-frame FX generator update (particle emission rate & 3D emitter sound) */
+static void fxgen_update(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d9c80u);
+    FRAME(40);
+    uint32_t data = inst + 0x130u;
+    uint32_t cfg = *VIEW(uint32_t, inst + 0x28u);
+
+    if ((uint32_t)(int32_t)*VIEW(int8_t, cfg) > 1u && *VIEW(int16_t, data + 0x1Cu) == 0) {
+        return;
+    }
+    *EDIT(int16_t, data + 0x1Cu) = 0;
+
+    int32_t rate = *VIEW(int16_t, cfg + 6u);
+    if (rate <= 29) {
+        int32_t thresh = (rate << 12) / 30;
+        int32_t r = b7_rand(c);
+        if ((r % 4096) < thresh) {
+            uint32_t obj = *VIEW(uint32_t, data);
+            if (obj != 0u) fxgen_spawn_particle(c, inst, obj);
+        }
+    } else {
+        int32_t step = (rate << 12) / 30;
+        int32_t prev = *VIEW(int32_t, data + 4u);
+        int32_t next = prev + step;
+        *EDIT(int32_t, data + 8u) = next;
+        int32_t count = (next >> 12) - (prev >> 12);
+        for (int32_t i = 0; i < count; i++) {
+            uint32_t obj = *VIEW(uint32_t, data);
+            if (obj != 0u) fxgen_spawn_particle(c, inst, obj);
+            if (i + 1 < count) SPEND(9);
+        }
+        *EDIT(int32_t, data + 4u) = *VIEW(int32_t, data + 8u);
+    }
+
+    if (*VIEW(int8_t, cfg + 1u) >= 0) return;
+
+    uint32_t snd = *VIEW(uint32_t, data + 0x0Cu);
+    if (snd != 0u) {
+        c->r[4] = snd;
+        CALL(0x8C0D6440u);
+        if (c->r[0] == 0u) {
+            ON_STACK(4) {
+                *EDIT(uint32_t, c->r[15]) = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x1Au);
+                c->r[4] = inst + 0x58u;
+                c->r[5] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x14u);
+                c->r[6] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x18u);
+                c->r[7] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x16u);
+                CALL(0x8C0D8060u);
+                *EDIT(uint32_t, data + 0x0Cu) = c->r[0];
+            }
+        } else {
+            c->r[4] = *VIEW(uint32_t, data + 0x0Cu);
+            CALL(0x8C0D63C0u);
+            if (c->r[0] != 0u) {
+                uint32_t active;
+                ON_STACK(4) {
+                    *EDIT(uint32_t, c->r[15]) = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x1Au);
+                    c->r[4] = inst + 0x58u;
+                    c->r[5] = *VIEW(uint32_t, data + 0x0Cu);
+                    c->r[6] = 0u;
+                    c->r[7] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x16u);
+                    CALL(0x8C0D82E0u);
+                    active = c->r[0];
+                }
+                if (active == 0u) {
+                    c->r[4] = *VIEW(uint32_t, data + 0x0Cu);
+                    CALL(0x8C0D6400u);
+                    *EDIT(uint32_t, data + 0x0Cu) = 0u;
+                }
+            }
+        }
+    } else {
+        int16_t wait = *VIEW(int16_t, data + 0x12u);
+        if (wait != 0) {
+            *EDIT(int16_t, data + 0x12u) = (int16_t)(wait - 1);
+        } else if ((*VIEW(uint32_t, *VIEW(uint32_t, inst + 0x20u) + 0x18u) & 0x78000u) == 0u) {
+            ON_STACK(4) {
+                *EDIT(uint32_t, c->r[15]) = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x1Au);
+                c->r[4] = inst + 0x58u;
+                c->r[5] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x14u);
+                c->r[6] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x18u);
+                c->r[7] = (uint32_t)(int32_t)*VIEW(int16_t, data + 0x16u);
+                CALL(0x8C0D8060u);
+                *EDIT(uint32_t, data + 0x0Cu) = c->r[0];
+                if (c->r[0] == 0u) {
+                    *EDIT(int16_t, data + 0x12u) = *VIEW(int16_t, data + 0x10u);
+                }
+            }
+        }
+    }
+}
+PORT(8c0d9c80) { fxgen_update(c, c->r[4]); }
+
+/* 0x8C0D9EA0: trigger a one-shot FX generator emission on signal 0 */
+static void fxgen_signal(kr_ctx *c, uint32_t inst, uint32_t arg) {
+    ENTER(0x8c0d9ea0u);
+    if (arg == 0u) {
+        *EDIT(int16_t, inst + 0x130u + 0x1Cu) = 1;
+    }
+}
+PORT(8c0d9ea0) { fxgen_signal(c, c->r[4], c->r[6]); }
+
+/* 0x8C0D93A0: SCRIPT_Fxgen dispatcher */
+static uint32_t script_fxgen(kr_ctx *c, uint32_t inst, uint32_t msg, uint32_t arg) {
+    ENTER(0x8c0d93a0u);
+    FRAME(12);
+    switch (msg) {
+    case 1u: fxgen_init(c, inst);       return 1u;
+    case 2u: fxgen_update(c, inst);     return 1u;
+    case 4u:
+    case 7u: fxgen_stop_sound(c, inst); return 1u;
+    case 9u: fxgen_signal(c, inst, arg); return 1u;
+    default: return 0u;
+    }
+}
+PORT(8c0d93a0) { c->r[0] = script_fxgen(c, c->r[4], c->r[6], c->r[7]); }
+
+/* 0x8C0D9FA0: initialize generic object/particle spawner (Gengen) */
+static void gengen_init(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0d9fa0u);
+    FRAME(12);
+    uint32_t cfg = *VIEW(uint32_t, inst + 0x28u);
+    *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 0x100000u | 2048u;
+    *EDIT(uint32_t, inst + 0x118u) = 0u;
+    *EDIT(uint32_t, inst + 0x110u) = 0u;
+    *EDIT(uint32_t, inst + 0x11Cu) = 0u;
+
+    if (cfg == 0u) return;
+
+    int16_t flags = *VIEW(int16_t, cfg + 0x10u);
+    if (*VIEW(uint32_t, cfg + 4u) == 0u || (flags & 4) != 0) {
+        *EDIT(uint32_t, inst + 0x10Cu) = *VIEW(uint32_t, cfg + 0u);
+    } else {
+        *EDIT(uint32_t, inst + 0x118u) = 1u;
+    }
+    if ((flags & 1) != 0 && (flags & 2) != 0) {
+        c->r[4] = *VIEW(uint32_t, B7_FX_POOL_PTR_ADDR);
+        CALL(0x8C07E640u);
+        *EDIT(uint32_t, inst + 0x110u) = c->r[0];
+    }
+}
+PORT(8c0d9fa0) { gengen_init(c, c->r[4]); }
+
+/* 0x8C0DA040: advance Gengen timer and spawn child instance or spline FX */
+static void gengen_update(kr_ctx *c, uint32_t inst) {
+    ENTER(0x8c0da040u);
+    FRAME(28);
+    uint32_t cfg = *VIEW(uint32_t, inst + 0x28u);
+    c->r[4] = cfg + 8u;
+    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+    uint32_t obj = c->r[0];
+
+    if (cfg == 0u || obj == 0u) {
+        c->r[4] = inst;
+        c->r[5] = 0u;
+        c->r[6] = 0u;
+        CALL(0x8C097F40u);
+        return;
+    }
+
+    uint32_t data = inst + 0x10Cu;
+    if (*VIEW(uint32_t, data + 0xCu) == 1u) {
+        uint32_t t = *VIEW(uint32_t, data) + 1u;
+        *EDIT(uint32_t, data) = t;
+        if (t == *VIEW(uint32_t, cfg + 4u)) {
+            *EDIT(uint32_t, data) = *VIEW(uint32_t, cfg + 0u);
+            *EDIT(uint32_t, data + 0xCu) = 0u;
+        }
+        return;
+    }
+
+    uint32_t t = *VIEW(uint32_t, data) + 1u;
+    *EDIT(uint32_t, data) = t;
+    if ((int32_t)t < *VIEW(int32_t, cfg + 0u)) return;
+
+    *EDIT(uint32_t, data) = 0u;
+    if (*VIEW(int8_t, cfg + 0x12u) != 0) {
+        uint32_t sig = *VIEW(uint32_t, cfg + 0x14u);
+        if (sig != 0u) {
+            c->r[4] = inst;
+            c->r[5] = sig + 4u;
+            CALL(B7_FN_SIGNAL_HANDLE_SIGNAL);
+        }
+    }
+
+    if ((*VIEW(int16_t, cfg + 0x10u) & 1) != 0) {
+        c->r[4] = inst;
+        c->r[5] = 0u;
+        c->r[6] = 0u;
+        CALL(0x8C0D1B80u);
+        c->r[4] = c->r[0];
+        c->r[5] = *VIEW(uint32_t, *VIEW(uint32_t, obj + 0x10u));
+        c->r[6] = *VIEW(uint32_t, data + 4u);
+        c->r[7] = *VIEW(uint32_t, B7_FX_POOL_PTR_ADDR);
+        CALL(0x8C0811E0u);
+        return;
+    }
+
+    c->r[4] = inst;
+    c->r[5] = obj;
+    CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+    uint32_t child = c->r[0];
+    if (child == 0u) return;
+
+    *EDIT(uint32_t, child + 0x14u) = *VIEW(uint32_t, child + 0x14u) | 0x10000000u;
+    c->r[4] = 0x8C11CEDCu; /* "generic_" */
+    CALL(0x8C098820u);
+    *EDIT(uint32_t, child + 0xF8u) = c->r[0];
+    c->r[4] = child;
+    CALL(0x8C090C00u);
+
+    if ((*VIEW(int16_t, cfg + 0x10u) & 4) != 0 && *VIEW(uint32_t, data + 8u) == 0u) {
+        *EDIT(uint32_t, data + 8u) = 1u;
+    }
+    *EDIT(uint32_t, data + 0x10u) = *VIEW(uint32_t, data + 0x10u) + 1u;
+    *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 1024u;
+}
+PORT(8c0da040) { gengen_update(c, c->r[4]); }
+
+/* 0x8C0DA1C0: remove Gengen instance on signal 0 */
+static void gengen_signal(kr_ctx *c, uint32_t inst, uint32_t arg) {
+    ENTER(0x8c0da1c0u);
+    FRAME(8);
+    if (arg == 0u) {
+        c->r[4] = inst;
+        CALL(0x8C088340u);
+    }
+}
+PORT(8c0da1c0) { gengen_signal(c, c->r[4], c->r[6]); }
+
+/* 0x8C0D9EC0: SCRIPT_Gengen dispatcher (returns 3 when handled) */
+static uint32_t script_gengen(kr_ctx *c, uint32_t inst, uint32_t msg, uint32_t arg) {
+    ENTER(0x8c0d9ec0u);
+    FRAME(12);
+    switch (msg) {
+    case 1u: gengen_init(c, inst);       return 3u;
+    case 2u: gengen_update(c, inst);     return 3u;
+    case 9u: gengen_signal(c, inst, arg); return 3u;
+    case 16u: {
+        int32_t active = *VIEW(int32_t, inst + 0x11Cu) - 1;
+        *EDIT(int32_t, inst + 0x11Cu) = active;
+        if (active <= 0) {
+            *EDIT(int32_t, inst + 0x11Cu) = 0;
+            *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) & ~1024u;
+        }
+        return 3u;
+    }
+    default: return 0u;
+    }
+}
+PORT(8c0d9ec0) { c->r[0] = script_gengen(c, c->r[4], c->r[6], c->r[7]); }
+
+/* 0x8C0DA1E0: SCRIPT_Jiminyb — loop Jiminy's animation once its clip ends */
+static uint32_t script_jiminyb(kr_ctx *c, uint32_t inst, uint32_t msg) {
+    ENTER(0x8c0da1e0u);
+    FRAME(16);
+    if (msg == 1u) return 1u;
+    if (msg == 2u) {
+        c->r[4] = inst;
+        c->r[5] = 0xFFFFFFFFu;
+        CALL(0x8C087A80u);
+        if (c->r[0] != 0u) *EDIT(int16_t, inst + 0x6Eu) = 1;
+        return 1u;
+    }
+    return 0u;
+}
+PORT(8c0da1e0) { c->r[0] = script_jiminyb(c, c->r[4], c->r[6]); }
+
+/* 0x8C0DA2C0: advance the Night/intro cutscene screen and start VO / level load */
+static void night_update(kr_ctx *c, uint32_t inst, uint32_t gt) {
+    ENTER(0x8c0da2c0u);
+    FRAME(20);
+    if (*VIEW(int16_t, gt + 0x18104u) != 0) return;
+
+    uint32_t cam_pos = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x64u);
+    if (*VIEW(int32_t, inst + 0x134u) == (int32_t)*VIEW(int16_t, cam_pos + 0u) &&
+        *VIEW(int32_t, inst + 0x138u) == (int32_t)*VIEW(int16_t, cam_pos + 2u) &&
+        *VIEW(int32_t, inst + 0x13Cu) == (int32_t)*VIEW(int16_t, cam_pos + 4u)) {
+        c->r[4] = 89u;
+        CALL(0x8C0B4E40u);
+        c->r[4] = c->r[0];
+        c->r[5] = 210u;
+        CALL(0x8C07E060u);
+
+        int skip = ((*VIEW(uint32_t, gt + 0x17DE4u) & 128u) != 0u);
+        if (!skip) {
+            uint32_t gtp = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+            if (*VIEW(int8_t, gtp + 0x17DDCu) != 0 &&
+                (*VIEW(uint32_t, gtp + 0x17DE4u) & 256u) != 0u) {
+                skip = 1;
+            }
+        }
+        if (skip) {
+            c->r[4] = *VIEW(uint32_t, B7_NEXT_LEVEL_ID_ADDR);
+            c->r[5] = *VIEW(uint32_t, B7_NEXT_LEVEL_NAME_ADDR);
+            c->r[6] = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+            CALL(0x8C084D20u);
+        }
+        if (*VIEW(uint32_t, inst + 0x130u) == 0u) {
+            *EDIT(uint32_t, inst + 0x130u) = 1u;
+            c->r[4] = 0u;
+            CALL(0x8C0D54A0u);
+        }
+    }
+
+    cam_pos = *VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x64u);
+    *EDIT(int32_t, inst + 0x134u) = (int32_t)*VIEW(int16_t, cam_pos + 0u);
+    *EDIT(int32_t, inst + 0x138u) = (int32_t)*VIEW(int16_t, cam_pos + 2u);
+    *EDIT(int32_t, inst + 0x13Cu) = (int32_t)*VIEW(int16_t, cam_pos + 4u);
+}
+PORT(8c0da2c0) { night_update(c, c->r[4], c->r[5]); }
+
+/* 0x8C0DA240: SCRIPT_Night dispatcher */
+static uint32_t script_night(kr_ctx *c, uint32_t inst, uint32_t gt, uint32_t msg) {
+    ENTER(0x8c0da240u);
+    FRAME(12);
+    if (msg == 1u) {
+        *EDIT(uint32_t, inst + 0x10u) = *VIEW(uint32_t, inst + 0x10u) | 1024u | 2048u;
+        *EDIT(uint32_t, inst + 0x130u) = 0u;
+        return 1u;
+    }
+    if (msg == 2u) {
+        night_update(c, inst, gt);
+        return 1u;
+    }
+    return 0u;
+}
+PORT(8c0da240) { c->r[0] = script_night(c, c->r[4], c->r[5], c->r[6]); }
+
+/* 0x8C0DA440: uniformly scale a model's vertex array in 4.12 fixed point */
+static void winner_scale_model_verts(kr_ctx *c, uint32_t model, int32_t scale) {
+    ENTER(0x8c0da440u);
+    int16_t count = *VIEW(int16_t, model);
+    uint32_t v = *VIEW(uint32_t, model + 8u);
+    for (int32_t i = 0; i < count; i++) {
+        *EDIT(int16_t, v + 0u) = (int16_t)(((int32_t)*VIEW(int16_t, v + 0u) * scale) >> 12);
+        *EDIT(int16_t, v + 2u) = (int16_t)(((int32_t)*VIEW(int16_t, v + 2u) * scale) >> 12);
+        *EDIT(int16_t, v + 4u) = (int16_t)(((int32_t)*VIEW(int16_t, v + 4u) * scale) >> 12);
+        v += 8u;
+        if (i + 1 < *VIEW(int16_t, model)) SPEND(22);
+    }
+}
+PORT(8c0da440) { winner_scale_model_verts(c, c->r[4], (int32_t)c->r[5]); }
+
+/* 0x8C0DA4A0: initialize podium ceremony — spawn winners, awards, VO, and victory music */
+static void winner_init(kr_ctx *c, uint32_t inst, uint32_t gt) {
+    ENTER(0x8c0da4a0u);
+    FRAME(56);
+    static const uint32_t vo_second_place[3] = {
+        0x8C11CEF4u, /* "jmc026.pcm" */
+        0x8C11CF00u, /* "jmc0296.pcm" */
+        0x8C11CF0Cu  /* "jmc030.pcm" */
+    };
+
+    *EDIT(int32_t, B7_WINNER_VO_STATE_ADDR) = -1;
+    uint32_t f10 = *VIEW(uint32_t, inst + 0x10u);
+    *EDIT(uint32_t, inst + 0x18u) = *VIEW(uint32_t, inst + 0x18u) | 1024u;
+    *EDIT(uint32_t, inst + 0x10u) = f10 | 1024u | 2048u | 0x20000000u;
+
+    if (*VIEW(uint32_t, B7_GAME_MODE_ADDR) == 1u) {
+        uint16_t track = (uint16_t)*VIEW(int16_t, gt + 0x18102u);
+        if (track != 6u && (uint16_t)(track - 10u) > 2u) {
+            c->r[4] = track;
+            CALL(0x8C08CE80u);
+            uint32_t tier = c->r[0];
+            if (tier == 1u) {
+                c->r[4] = 0u;
+                CALL(0x8C089740u);
+                if (c->r[0] == 1u) {
+                    c->r[4] = 6u;
+                    CALL(0x8C088F00u);
+                    if (c->r[0] == 0u) {
+                        c->r[4] = 0x8C11CEE8u; /* "jmc016.pcm" */
+                        CALL(0x8C0D47C0u);
+                        *EDIT(uint32_t, B7_WINNER_VO_STATE_ADDR) = tier;
+                    } else {
+                        *EDIT(uint32_t, B7_WINNER_VO_STATE_ADDR) = tier;
+                        uint16_t t = (uint16_t)*VIEW(int16_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x18102u);
+                        c->r[4] = *VIEW(uint32_t, B7_LEVEL_INFO_TABLE_ADDR + (uint32_t)t * 20u);
+                        CALL(0x8C0D47C0u);
+                    }
+                }
+            } else if (tier == 2u) {
+                c->r[4] = 0u;
+                CALL(0x8C089740u);
+                if (c->r[0] == 1u) {
+                    *EDIT(uint32_t, B7_WINNER_VO_STATE_ADDR) = 1u;
+                    int32_t r = b7_rand(c);
+                    c->r[4] = vo_second_place[r % 3];
+                    CALL(0x8C0D47C0u);
+                }
+            } else if (tier == 3u) {
+                c->r[4] = 0u;
+                CALL(0x8C089740u);
+                if (c->r[0] == 1u) {
+                    *EDIT(uint32_t, B7_WINNER_VO_STATE_ADDR) = 1u;
+                    c->r[4] = 0x8C11CF18u; /* "jmc041.pcm" */
+                    CALL(0x8C0D47C0u);
+                }
+            }
+        }
+    }
+
+    if ((*VIEW(uint32_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x18130u) & 3u) != 0u) {
+        c->r[4] = 0x8C11CF24u; /* "wipeclok" */
+        CALL(B7_FN_OBTABLE_FIND_OBJECT);
+        *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+    }
+
+    c->r[4] = 1u; CALL(0x8C089960u);
+    c->r[4] = c->r[0]; CALL(0x8C089940u);
+    uint32_t p1 = c->r[0];
+    c->r[4] = 0u; CALL(0x8C089740u);
+    if ((int32_t)c->r[0] > 3) {
+        c->r[4] = 0u; CALL(0x8C089940u);
+        p1 = c->r[0];
+    }
+    c->r[4] = 2u; CALL(0x8C089960u);
+    c->r[4] = c->r[0]; CALL(0x8C089940u);
+    uint32_t p2 = c->r[0];
+    c->r[4] = 3u; CALL(0x8C089960u);
+    c->r[4] = c->r[0]; CALL(0x8C089940u);
+    uint32_t p3 = c->r[0];
+
+    c->r[4] = *VIEW(uint32_t, B7_CHAR_OBJ_NAMES_ADDR + (p1 << 2));
+    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+    c->r[4] = 0u; c->r[5] = c->r[0];
+    CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+    if (c->r[0] != 0u) {
+        uint32_t w = c->r[0];
+        *EDIT(int16_t, w + 0x58u) = 258;
+        *EDIT(int16_t, w + 0x5Au) = 0x2DD2;
+        *EDIT(int16_t, w + 0x5Cu) = 321;
+        *EDIT(int16_t, w + 0x6Eu) = 0;
+    }
+
+    c->r[4] = 0u; CALL(0x8C089740u);
+    if ((int32_t)c->r[0] <= 3) {
+        if (*VIEW(int32_t, gt + 0x18134u) > 1) {
+            c->r[4] = *VIEW(uint32_t, B7_CHAR_OBJ_NAMES_ADDR + (p2 << 2));
+            CALL(B7_FN_OBTABLE_FIND_OBJECT);
+            c->r[4] = 0u; c->r[5] = c->r[0];
+            CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+            if (c->r[0] != 0u) {
+                uint32_t w = c->r[0];
+                *EDIT(int16_t, w + 0x58u) = -136;
+                *EDIT(int16_t, w + 0x5Au) = 0x2DD2;
+                *EDIT(int16_t, w + 0x5Cu) = 255;
+                *EDIT(int16_t, w + 0x6Eu) = 2;
+            }
+        }
+        if (*VIEW(int32_t, gt + 0x18134u) > 2) {
+            c->r[4] = *VIEW(uint32_t, B7_CHAR_OBJ_NAMES_ADDR + (p3 << 2));
+            CALL(B7_FN_OBTABLE_FIND_OBJECT);
+            c->r[4] = 0u; c->r[5] = c->r[0];
+            CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+            if (c->r[0] != 0u) {
+                uint32_t w = c->r[0];
+                *EDIT(int16_t, w + 0x58u) = 634;
+                *EDIT(int16_t, w + 0x5Au) = 0x2DD2;
+                *EDIT(int16_t, w + 0x5Cu) = 192;
+                *EDIT(int16_t, w + 0x6Eu) = 1;
+            }
+        }
+    }
+
+    uint16_t track = (uint16_t)*VIEW(int16_t, gt + 0x18102u);
+    if (track != 6u && (uint16_t)(track - 10u) > 2u && *VIEW(uint32_t, B7_GAME_MODE_ADDR) != 3u) {
+        c->r[4] = track;
+        CALL(0x8C08CE80u);
+        uint32_t tier = c->r[0];
+        if (tier == 1u) {
+            c->r[4] = 0u; CALL(0x8C089740u);
+            if (c->r[0] == 1u) {
+                c->r[4] = 0x8C11CF30u; /* "mparts__" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                c->r[4] = 0u; c->r[5] = c->r[0];
+                CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+                uint32_t prize = c->r[0];
+                c->r[4] = 0x8C11CF3Cu; /* "wipemach" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+                if (prize != 0u) {
+                    *EDIT(int16_t, prize + 0x58u) = 258;
+                    *EDIT(int16_t, prize + 0x5Au) = 0x2DD2;
+                    *EDIT(int16_t, prize + 0x5Cu) = 850;
+                    int16_t part = *VIEW(int16_t, gt + 0x18102u);
+                    if (part > 5) part = (int16_t)(part - 1);
+                    *EDIT(int16_t, prize + 0xA2u) = part;
+                    uint32_t mdl = *VIEW(uint32_t, *VIEW(uint32_t, *VIEW(uint32_t, prize + 0x1Cu) + 0x10u) +
+                                                   ((uint32_t)(int32_t)part << 2));
+                    winner_scale_model_verts(c, mdl, 1024);
+                }
+            }
+        } else if (tier == 2u) {
+            c->r[4] = 0u; CALL(0x8C089740u);
+            if (c->r[0] == 1u) {
+                c->r[4] = 0x8C11CF48u; /* "pennant_" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                c->r[4] = 0u; c->r[5] = c->r[0];
+                CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+                uint32_t prize = c->r[0];
+                c->r[4] = 0x8C11CF54u; /* "wipepen_" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+                if (prize != 0u) {
+                    *EDIT(int16_t, prize + 0x58u) = 258;
+                    *EDIT(int16_t, prize + 0x5Au) = 0x2DD2;
+                    *EDIT(int16_t, prize + 0x5Cu) = 850;
+                }
+            }
+        } else if (tier == 3u) {
+            c->r[4] = 0u; CALL(0x8C089740u);
+            if (c->r[0] == 1u) {
+                c->r[4] = 0x8C11CF60u; /* "trophy__" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                c->r[4] = 0u; c->r[5] = c->r[0];
+                CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+                uint32_t prize = c->r[0];
+                c->r[4] = 0x8C11CF6Cu; /* "wipetro_" */
+                CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+                if (prize != 0u) {
+                    *EDIT(int16_t, prize + 0x58u) = 258;
+                    *EDIT(int16_t, prize + 0x5Au) = 0x2DD2;
+                    *EDIT(int16_t, prize + 0x5Cu) = 850;
+                    uint32_t mdl = *VIEW(uint32_t, *VIEW(uint32_t, *VIEW(uint32_t, prize + 0x1Cu) + 0x10u));
+                    winner_scale_model_verts(c, mdl, 2048);
+                    *EDIT(uint8_t, prize + 0xDAu) = 2u;
+                }
+            }
+        }
+    }
+
+    if ((uint16_t)(*VIEW(int16_t, gt + 0x18102u) - 10) <= 2u) {
+        c->r[4] = 0u; CALL(0x8C089740u);
+        if (c->r[0] == 1u && *VIEW(uint32_t, B7_GAME_MODE_ADDR) == 1u) {
+            uint32_t special_obj = 0u;
+            if (*VIEW(int16_t, gt + 0x18102u) == 12) {
+                c->r[4] = 2u; CALL(0x8C088F00u);
+                if (c->r[0] == 0u) {
+                    c->r[4] = 0x8C11CF78u; /* "clapper_" */
+                    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                    special_obj = c->r[0];
+                    c->r[4] = 0x8C11CF84u; /* "wipemgm_" */
+                    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                    *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+                }
+            }
+            if (*VIEW(int16_t, gt + 0x18102u) == 10) {
+                c->r[4] = 3u; CALL(0x8C088F00u);
+                if (c->r[0] == 0u) {
+                    c->r[4] = 0x8C11CF90u; /* "tire____" */
+                    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                    special_obj = c->r[0];
+                    c->r[4] = 0x8C11CF9Cu; /* "wipeep__" */
+                    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                    *EDIT(uint32_t, B7_OBJ_WIPE_ADDR) = c->r[0];
+                }
+            }
+            if (*VIEW(int16_t, gt + 0x18102u) == 11) {
+                c->r[4] = 4u; CALL(0x8C088F00u);
+                if (c->r[0] == 0u) {
+                    c->r[4] = 0x8C11CFA8u; /* "preserv_" */
+                    CALL(B7_FN_OBTABLE_FIND_OBJECT);
+                    special_obj = c->r[0];
+                }
+            }
+            if (special_obj != 0u) {
+                c->r[4] = 0u; c->r[5] = special_obj;
+                CALL(B7_FN_INSTANCE_BIRTH_OBJECT);
+                if (c->r[0] != 0u) {
+                    *EDIT(int16_t, c->r[0] + 0x58u) = 258;
+                    *EDIT(int16_t, c->r[0] + 0x5Au) = 0x2DD2;
+                    *EDIT(int16_t, c->r[0] + 0x5Cu) = 850;
+                }
+            }
+        }
+    }
+
+    *EDIT(uint32_t, B7_WINNER_END_VBL_ADDR) =
+        *VIEW(uint32_t, B7_VBLANK_COUNT_ADDR) + *VIEW(uint32_t, B7_WINNER_DELAY_ADDR);
+
+    c->r[4] = 1u; CALL(0x8C089960u);
+    uint32_t slot_id = (c->r[0] == 0u) ? 1u : 2u;
+    uint16_t cur_track = (uint16_t)*VIEW(int16_t, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR) + 0x18100u);
+    c->fr[4] = *VIEW(uint32_t, B7_LEVEL_MUSIC_TABLE_ADDR + (uint32_t)cur_track * 20u);
+    CALL(0x8C0D6A00u);
+    c->r[4] = slot_id;
+    CALL(0x8C0D41A0u);
+}
+PORT(8c0da4a0) { winner_init(c, c->r[4], c->r[5]); }
+
+/* 0x8C0DAB40: update podium ceremony — trigger VO after delay and exit on any player press */
+static void winner_update(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0dab40u);
+    FRAME(16);
+    if (*VIEW(int16_t, gt + 0x18104u) != 0) return;
+
+    if (*VIEW(uint32_t, B7_VBLANK_COUNT_ADDR) > *VIEW(uint32_t, B7_WINNER_END_VBL_ADDR)) {
+        c->r[4] = 89u;
+        CALL(0x8C0B4E40u);
+        c->r[4] = c->r[0];
+        c->r[5] = 210u;
+        CALL(0x8C07E060u);
+        if (*VIEW(int32_t, B7_WINNER_VO_STATE_ADDR) >= 0) {
+            c->r[4] = 7u;
+            CALL(0x8C0D41A0u);
+            *EDIT(int32_t, B7_WINNER_VO_STATE_ADDR) = -1;
+        }
+    }
+
+    uint32_t gtp = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    static const uint32_t pad_off[4] = { 0x17E34u, 0x17E48u, 0x17E5Cu, 0x17E70u };
+    for (uint32_t i = 0; i < 4u; i++) {
+        uint32_t btns = *VIEW(uint32_t, gtp + pad_off[i]);
+        if ((btns & 128u) != 0u || (*VIEW(int8_t, gtp + 0x17DDCu + i) != 0 && (btns & 256u) != 0u)) {
+            *EDIT(uint32_t, gtp + 0x18138u) = 0x8C0B8200u;
+            *EDIT(uint32_t, gt + 0x1813Cu) = 1u;
+            return;
+        }
+    }
+}
+PORT(8c0dab40) { winner_update(c, c->r[5]); }
+
+/* 0x8C0DA3C0: SCRIPT_Winner dispatcher */
+static uint32_t script_winner(kr_ctx *c, uint32_t inst, uint32_t gt, uint32_t msg) {
+    ENTER(0x8c0da3c0u);
+    FRAME(12);
+    if (msg == 1u) {
+        winner_init(c, inst, gt);
+        return 1u;
+    }
+    if (msg == 2u) {
+        winner_update(c, gt);
+        return 1u;
+    }
+    return 0u;
+}
+PORT(8c0da3c0) { c->r[0] = script_winner(c, c->r[4], c->r[5], c->r[6]); }
+
+/* 0x8C0DAC60: SCRIPT_Firwrk — deactivate firework instance once its sprite animation completes */
+static uint32_t script_firwrk(kr_ctx *c, uint32_t inst, uint32_t msg) {
+    ENTER(0x8c0dac60u);
+    switch (msg) {
+    case 1u:
+    case 9u:
+        return 1u;
+    case 2u: {
+        uint32_t mdl = *VIEW(uint32_t, *VIEW(uint32_t, *VIEW(uint32_t, inst + 0x1Cu) + 0x10u));
+        uint32_t anim = *VIEW(uint32_t, mdl + 0x1Cu);
+        uint32_t frames = *VIEW(uint32_t, anim + 8u) * *VIEW(uint32_t, anim + 0xCu);
+        if ((uint32_t)(int32_t)*VIEW(int16_t, inst + 0x9Eu) == frames) {
+            uint32_t intro = *VIEW(uint32_t, inst + 0x20u);
+            *EDIT(uint32_t, intro + 0x18u) = *VIEW(uint32_t, intro + 0x18u) | 0x78000u;
+            *EDIT(uint32_t, inst + 0x10u) = (*VIEW(uint32_t, inst + 0x10u) & ~1024u) | 48u;
+        }
+        return 1u;
+    }
+    case 4u:
+    case 7u: {
+        uint32_t intro = *VIEW(uint32_t, inst + 0x20u);
+        *EDIT(uint32_t, intro + 0x18u) = *VIEW(uint32_t, intro + 0x18u) & ~16u;
+        return 1u;
+    }
+    default:
+        return 0u;
+    }
+}
+PORT(8c0dac60) { c->r[0] = script_firwrk(c, c->r[4], c->r[6]); }
