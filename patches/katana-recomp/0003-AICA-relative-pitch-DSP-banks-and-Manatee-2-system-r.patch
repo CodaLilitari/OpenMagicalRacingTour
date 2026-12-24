@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Coda Lilitari <328574047+CodaLilitari@users.noreply.github.com>
-Date: Wed, 23 Dec 2026 23:41:04 -0500
-Subject: [PATCH] AICA: relative pitch offset, DSP bank no-ops, and Manatee 2
- system requests
+Date: Thu, 24 Dec 2026 00:41:36 -0500
+Subject: [PATCH 3/3] AICA: relative pitch offset, DSP bank no-ops, and Manatee
+ 2 system requests
 
 - AUDIO64: model 0x98 relative pitch offset (with FNS carry and negative
   octave offset, preserving base pitch across key-ons while 0xAC updates it),
@@ -19,17 +19,17 @@ from driver disassembly in docs/aica.md.
 ---
  docs/aica.md                  |  12 ++--
  runtime/include/kr/kr_mixer.h |   4 ++
- runtime/src/kr_aica.c         | 104 ++++++++++++++++++++++++++-
+ runtime/src/kr_aica.c         | 102 ++++++++++++++++++++++++--
  runtime/src/kr_mixer.c        |  12 ++++
  tests/test_aica.c             | 132 ++++++++++++++++++++++++++++++++++
  tests/test_mixer.c            |  27 +++++++
- 6 files changed, 284 insertions(+), 7 deletions(-)
+ 6 files changed, 281 insertions(+), 8 deletions(-)
 
 diff --git a/docs/aica.md b/docs/aica.md
-index 9d0e956..5cb6dcc 100644
+index b4ddd0a..55384a6 100644
 --- a/docs/aica.md
 +++ b/docs/aica.md
-@@ -124,15 +124,19 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
+@@ -130,15 +130,19 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
  
  The US disc (T36804N, V1.001) also switches between two drivers. Both were run over a filled sound memory in an ARM emulator, and what each request changes was read back from memory and from the chip's registers.
  
@@ -69,31 +69,35 @@ index e072923..7c76fbb 100644
  void kr_mixer_render(uint64_t tick);
  
 diff --git a/runtime/src/kr_aica.c b/runtime/src/kr_aica.c
-index 336d9b9..3c46ad6 100644
+index 9aa6284..e9fce65 100644
 --- a/runtime/src/kr_aica.c
 +++ b/runtime/src/kr_aica.c
-@@ -57,6 +57,7 @@ typedef struct {
-     uint64_t tick;
-     uint32_t position, phase, step;
-     uint32_t length, start, end, marker, loops;
-+    uint16_t base_pitch;
-     int loop, playing;
- } voice;
+@@ -77,6 +77,7 @@ static struct sound_interface {
+     uint8_t manatee_pan[MANATEE_CHANNELS];
+     uint8_t manatee_base_pan[MANATEE_CHANNELS];
+     uint8_t manatee_atten[MANATEE_CHANNELS];
++    uint16_t base_pitch[CHANNELS];
+ } aica;
  
-@@ -358,6 +359,7 @@ void kr_aica_control_write(uint32_t value) {
-                 kr_mixer_close(i);
-             }
-         }
+ static int log_requests;
+@@ -224,6 +225,7 @@ static void invalidate_interface(void) {
+     aica.is_180c = 0;
+     aica.is_manatee = 0;
+     aica.is_stream2 = 0;
++    memset(aica.base_pitch, 0, sizeof aica.base_pitch);
+     kr_voice_forget();
+ }
+ 
+@@ -285,6 +287,7 @@ void kr_aica_control_write(uint32_t value) {
+     aica.reset = value & 1u;
+     if (aica.reset) {
+         kr_voice_end();
 +        kr_mixer_master_volume(15u);
          invalidate_interface();
          return;
      }
-@@ -437,9 +439,23 @@ static void open_voice(voice *v, const uint8_t *packet) {
-     }
-     v->end = v->length;
-     unsigned pitch = (unsigned)packet[13] << 8 | packet[14];
-+    v->base_pitch = (uint16_t)pitch;
-     v->step = pitch_step(pitch >> 11, pitch);
+@@ -356,6 +359,28 @@ static void arm_marker(unsigned channel, uint32_t marker) {
+     if (aica.responses) kr_voice_mark(channel, marker);
  }
  
 +/* AUDIO64 relative pitch offset (1.90b.1 driver 0x4814-0x48B0): add FNS offset (low 10 bits)
@@ -109,113 +113,85 @@ index 336d9b9..3c46ad6 100644
 +    return (uint16_t)(((oct & 0xFu) << 11) | (fns & 0x3FFu));
 +}
 +
- static void disarm(voice *v) {
-     uint64_t bit = UINT64_C(1) << (v - aica.voices);
-     aica.armed &= ~bit;
-@@ -458,6 +474,7 @@ static void play_voice(voice *v, uint32_t points, int loop) {
-         v->end = end;
-     }
-     v->loop = loop != 0;
-+    v->step = pitch_step(v->base_pitch >> 11, v->base_pitch);
-     v->tick = audio_tick();
-     v->position = v->phase = 0;
-     v->playing = 1;
-@@ -480,6 +497,7 @@ static void key_mask(const uint8_t *packet, int play) {
-         disarm(v);
-         if (play) {
-             if (packet[2] == 0xFFu) v->loop = 1;
-+            v->step = pitch_step(v->base_pitch >> 11, v->base_pitch);
-             v->tick = audio_tick();
-             v->position = v->phase = 0;
-         } else {
-@@ -537,6 +555,7 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
-             mix_cd_defaults();
-         }
++static void restore_base_pitch(unsigned ch) {
++    if (ch >= CHANNELS) return;
++    struct kr_voice_now v;
++    kr_voice_look(ch, &v);
++    if (!v.length) return;
++    uint16_t p = aica.base_pitch[ch];
++    kr_voice_pitch(ch, (int)(p >> 11), p & 0x3FFu);
++}
++
+ /* What the driver would do with a request: the voices know where they are, and the mixer makes them heard (kr_voice.h). */
+ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+     /* The driver dispatches on byte 0 alone (1.80c.2: `ands r0, r0, #0xff`
+@@ -382,14 +407,20 @@ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+         mix_cd_defaults();
+         if (aica.is_180c) kr_mixer_cd_send(15, 15);
          break;
 +    case 0x81: kr_mixer_master_volume((packet[2] >> 4) & 0xFu); break;
-     case 0x90:
-         kr_mixer_open(channel, sound_offset(load32(packet + 4)), load32(packet + 8), packet[12],
-                       (unsigned)packet[13] << 8 | packet[14]);
-@@ -551,9 +570,19 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
-         else kr_mixer_level(channel, packet[3]);
+     case 0x90: {                       /* digital open: the pitch's high byte comes first */
+         unsigned pitch = (unsigned)packet[13] << 8 | packet[14];
++        if (channel < CHANNELS) aica.base_pitch[channel] = (uint16_t)pitch;
+         kr_voice_open(channel, words[1], words[2], packet[12], (int)(pitch >> 11), pitch);
          break;
-     case 0x97: kr_mixer_pan(channel, driver_pan(packet[3])); break;
-+    case 0x98:
+     }
+-    case 0x91: kr_voice_close(channel); break;
++    case 0x91:
++        if (channel < CHANNELS) aica.base_pitch[channel] = 0;
++        kr_voice_close(channel);
++        break;
+     case 0x92: arm_marker(channel, words[1]); break;
+     case 0x93:                         /* play: word 2 bit 0 loops, word 3 may carry loop points */
++        restore_base_pitch(channel);
+         kr_voice_start(channel, words[2] & 1u, words[3] & 0xFFFFu, words[3] >> 16);
+         break;
+     case 0xAD:                         /* start an effect: level, pan and send, then that play, */
+@@ -402,6 +433,7 @@ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+             kr_voice_side(channel, packet[4]);
+             kr_voice_send(channel, packet[10]);
+         }
++        restore_base_pitch(channel);
+         kr_voice_start(channel, words[3] != 0, words[3] & 0xFFFFu, words[3] >> 16);
+         if (words[2] & 0xFFFFu) arm_marker(channel, words[2] & 0xFFFFu);
+         if ((packet[6] | packet[7]) && aica.unknown_diagnostics < UNKNOWN_DIAG_LIMIT) {
+@@ -423,16 +455,32 @@ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+         else kr_voice_level(channel, packet[3]);
+         break;
+     case 0x97: kr_voice_side(channel, packet[3]); break;
++    case 0x98:                         /* relative pitch offset without altering base pitch */
 +        if (channel < CHANNELS) {
-+            uint16_t p = offset_pitch(aica.voices[channel].base_pitch, load32(packet + 4), load32(packet + 8));
-+            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
++            uint16_t p = offset_pitch(aica.base_pitch[channel], words[1], words[2]);
++            kr_voice_pitch(channel, (int)(p >> 11), p & 0x3FFu);
 +        }
 +        break;
-     case 0xAC: kr_mixer_pitch(channel, load32(packet + 8), load32(packet + 4)); break;
-     case 0x93: {                       /* play one channel */
-         uint32_t loop = load32(packet + 12);
-+        if (channel < CHANNELS && aica.voices[channel].length) {
-+            uint16_t p = aica.voices[channel].base_pitch;
-+            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
-+        }
-         if (loop) kr_mixer_loop_points(channel, loop & 0xFFFFu, loop >> 16);
-         kr_mixer_key_on(channel, load32(packet + 8) & 1u);
++    case 0x9A: case 0x9B:              /* DSP program ("SFPB") and output mix ("SFOB") banks (unmodelled DSP) */
++        break;
+     case 0x30:                         /* [start, end), in samples */
+         if (words[2] <= 0xFFFFu) kr_voice_loop(channel, words[1], words[2]);
          break;
-@@ -574,6 +603,10 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
-             kr_mixer_pan(channel, driver_pan(packet[4]));
-             kr_mixer_send(channel, packet[10]);
-         }
-+        if (channel < CHANNELS && aica.voices[channel].length) {
-+            uint16_t p = aica.voices[channel].base_pitch;
-+            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
-+        }
-         if (loop) kr_mixer_loop_points(channel, loop & 0xFFFFu, loop >> 16);
-         kr_mixer_key_on(channel, loop != 0);
-         break;
-@@ -582,8 +615,15 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
-         uint64_t mask = (uint64_t)load32(packet + 4) << 32 | load32(packet + 8);
+-    case 0xAC: kr_voice_pitch(channel, (int)words[2], words[1]); break;    /* without losing sample phase */
++    case 0xAC:                         /* change pitch without losing sample phase */
++        if (channel < CHANNELS)
++            aica.base_pitch[channel] = (uint16_t)(((words[2] & 0xFu) << 11) | (words[1] & 0x3FFu));
++        kr_voice_pitch(channel, (int)words[2], words[1]);
++        break;
+     case 0x9C: case 0x9D: {            /* a mask of voices, started or stopped together */
+         uint64_t mask = (uint64_t)words[1] << 32 | words[2];
          for (unsigned i = 0; i < CHANNELS; i++, mask >>= 1) {
              if (!(mask & 1u)) continue;
--            if (command == 0x9C) kr_mixer_key_on(i, packet[2] & 1u);
--            else kr_mixer_key_off(i);
-+            if (command == 0x9C) {
-+                if (aica.voices[i].length) {
-+                    uint16_t p = aica.voices[i].base_pitch;
-+                    kr_mixer_pitch(i, p >> 11, p & 0x3FFu);
-+                }
-+                kr_mixer_key_on(i, packet[2] & 1u);
+-            if (packet[0] == 0x9C) kr_voice_start_again(i, packet[2] & 1u);
+-            else kr_voice_stop(i);
++            if (packet[0] == 0x9C) {
++                restore_base_pitch(i);
++                kr_voice_start_again(i, packet[2] & 1u);
 +            } else {
-+                kr_mixer_key_off(i);
++                kr_voice_stop(i);
 +            }
          }
          break;
      }
-@@ -651,17 +691,28 @@ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
-         }
-         break;
-     }
-+    case 0x98:                         /* relative pitch offset without altering base pitch */
-+        if (v) {
-+            advance(v);
-+            uint16_t p = offset_pitch(v->base_pitch, load32(packet + 4), load32(packet + 8));
-+            v->step = pitch_step(p >> 11, p);
-+        }
-+        break;
-     case 0xAC:                         /* change pitch without losing sample phase */
-         if (v) {
-             advance(v);
--            v->step = pitch_step(load32(packet + 8), load32(packet + 4));
-+            uint32_t fns = load32(packet + 4) & 0x3FFu, oct = load32(packet + 8) & 0xFu;
-+            v->base_pitch = (uint16_t)((oct << 11) | fns);
-+            v->step = pitch_step(oct, fns);
-         }
-         break;
-     case 0x9C: case 0x9D:              /* simultaneous key on/off */
-         key_mask(packet, command == 0x9C);
-         break;
-     case 0x3E:                         /* setup */
-+    case 0x81:                         /* master volume (handled by mixer above) */
-     case 0x95: case 0x96: case 0x97:   /* sends, level and pan do not affect position */
-+    case 0x9A: case 0x9B:              /* DSP program ("SFPB") and output mix ("SFOB") banks (unmodelled DSP) */
-         break;
-     default:
-         /* Unknown requests still complete at the transport layer. Bound diagnostics
-@@ -883,6 +934,26 @@ static unsigned stream2_pitch(const uint8_t *block) {
+@@ -640,6 +688,25 @@ static unsigned stream2_pitch(const uint8_t *block) {
      return octave << 11 | ((unsigned)(power >> 30) & 1023u);
  }
  
@@ -225,10 +201,9 @@ index 336d9b9..3c46ad6 100644
 +    for (unsigned port = 0; port < STREAM2_PORT_COUNT; port++) {
 +        uint8_t *block = ports + port * STREAM2_PORT_SIZE;
 +        publish_stream2(port);
-+        aica.voices[port].playing = 0;
++        kr_voice_stop(port);
 +        block[0] = 0;
 +        wrote(block, 1);
-+        if (kr_mixer_active()) kr_mixer_key_off(port);
 +    }
 +}
 +
@@ -240,9 +215,9 @@ index 336d9b9..3c46ad6 100644
 +}
 +
  static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
-     if (kr_mixer_active()) kr_mixer_render(audio_tick());
+     if (kr_mixer_active()) kr_mixer_render(kr_audio_tick());
      unsigned port = packet[0] == 0x21u ? packet[2] & 15u : packet[2];
-@@ -891,6 +962,33 @@ static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+@@ -648,6 +715,33 @@ static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
          for (port = 0; port < STREAM2_PORT_COUNT; port++) reset_stream2(ports + port * STREAM2_PORT_SIZE);
          return;
      }

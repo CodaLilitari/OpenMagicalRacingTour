@@ -1,0 +1,15 @@
+address,function
+8c0467e0,mrt_maple_init
+8c046d30,mrt_maple_exit
+8c046bd6,mrt_maple_serve
+8c05065e,mrt_maple_vblank
+8c046d06,mrt_maple_get_peripheral
+8c046d78,mrt_maple_get_error
+8c04614c,mrt_maple_unsupported
+8c0461b2,mrt_maple_unsupported
+8c0461fc,mrt_maple_zero
+8c0462b0,mrt_maple_zero
+8c046ed4,mrt_maple_zero
+8c046fa8,mrt_maple_zero
+8c046f3e,mrt_maple_unsupported
+8c046f6c,mrt_maple_unsupported
