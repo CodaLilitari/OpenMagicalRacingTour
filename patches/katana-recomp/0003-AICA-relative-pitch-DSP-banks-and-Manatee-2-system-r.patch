@@ -1,0 +1,525 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Coda Lilitari <328574047+CodaLilitari@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:41:04 -0500
+Subject: [PATCH] AICA: relative pitch offset, DSP bank no-ops, and Manatee 2
+ system requests
+
+- AUDIO64: model 0x98 relative pitch offset (with FNS carry and negative
+  octave offset, preserving base pitch across key-ons while 0xAC updates it),
+  0x81 master volume, and accept 0x9A/0x9B DSP program/output-mix bank loads
+  as no-ops (DSP unmodelled).
+- MANATEE2 (1999.06.16): model 0x81 master volume (0x12424 and mixer MVOL),
+  0x80 subsystem stop/reset (PCM streams via 0x2F, CD-DA reset, DSP clear),
+  0x85 DSP clear (0x12474/0x12476), and 0x2F stop all streams.
+- Mixer: add kr_mixer_master_volume (AICA MVOL 0..15, 3 dB/step, default 15
+  restored on reset and ARM reset).
+
+Synthetic tests in tests/test_aica.c and tests/test_mixer.c; measurements
+from driver disassembly in docs/aica.md.
+---
+ docs/aica.md                  |  12 ++--
+ runtime/include/kr/kr_mixer.h |   4 ++
+ runtime/src/kr_aica.c         | 104 ++++++++++++++++++++++++++-
+ runtime/src/kr_mixer.c        |  12 ++++
+ tests/test_aica.c             | 132 ++++++++++++++++++++++++++++++++++
+ tests/test_mixer.c            |  27 +++++++
+ 6 files changed, 284 insertions(+), 7 deletions(-)
+
+diff --git a/docs/aica.md b/docs/aica.md
+index 9d0e956..5cb6dcc 100644
+--- a/docs/aica.md
++++ b/docs/aica.md
+@@ -124,15 +124,19 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
+ 
+ The US disc (T36804N, V1.001) also switches between two drivers. Both were run over a filled sound memory in an ARM emulator, and what each request changes was read back from memory and from the chip's registers.
+ 
+-- **`AUDIO64.DRV` v1.90b.1** (20,824 bytes, SHA-256 `af8f9044…a413`): the response ring is at `0x14A8`, as in 1.80c.2, and the channel positions are at `0x1530`. Requests `0x3E`, `0x95`, `0x96` and `0xAD` do what they do in 1.80c.2. The game also sends `0x98`, `0x9A` and `0x9B`, which are logged and not modelled.
++- **`AUDIO64.DRV` v1.90b.1** (20,824 bytes, SHA-256 `af8f9044…a413`): the response ring is at `0x14A8`, as in 1.80c.2, and the channel positions are at `0x1530`. Requests `0x3E`, `0x95`, `0x96` and `0xAD` do what they do in 1.80c.2. Disassembly of the remaining observed requests:
++  - `0x98` (`0x4814`–`0x48B0`): relative pitch offset, sharing the core path with `0xAC` (`0x4824`). Adds word 1 (`& 0x3FF`, FNS) and word 2 (octave offset, with carry from `FNS >= 0x400`) to the channel's stored base pitch from `0x90`/`0xAC`, writing the result only to the live channel register so the base pitch stays intact for later `0x98` requests and key-ons. Modelled in both cursor and mixer.
++  - `0x9A` (`0x499C`) and `0x9B` (`0x49E4`): load a DSP program bank (`"SFPB"`) and a DSP output mix bank (`"SFOB"`), programming only the DSP and its 16 effect-return mix slots (`0x802000`–`0x80203C`) without touching PCM voices or CD-DA (`0x802040`). Accepted as no-ops (DSP unmodelled).
++  - `0x81` (`0x3DD0`): sets the 4-bit master volume (`MVOL`, `0x802800`) from the top four bits of byte 2; startup (`0x120`–`0x128`) initializes `MVOL` to 15.
+ - **`MANATEE2.DRV` (1999.06.16)** (36,160 bytes, SHA-256 `11c89eaa…8de06`) plays the sound of the films. It is another interface than the 1999.03.18 driver:
+   - The header leaves the status area at `0x12600`, the doorbell at `0x12400`, the ring at `0x12200` and `0xEC` zero. When it is ready it writes `"EXEC"` to `0xF8`.
+   - `0x12418` is a clock in steps of 4 ms. The library waits for it to run before it goes on.
+   - Eight streams have a block of 64 bytes each from `0x13800`: status, loop count, position and total in samples, position in bytes, and the trims. The table of sample buffers is at `0x14180`, 16 entries of address and length.
+-  - Requests `0x21` (start), `0x22` (stop), `0x25` (level), `0x26` (pan), `0x27` and `0x28` (pitch) and `0x2E` (trims back to the middle) are modelled. A start names a base note, where 60 is the sample's own rate, in place of the chip's pitch word. The level follows the cube of the request's value, within 2.3 dB of the driver's table except in the quietest sixteenth. Pan, send and pitch agree with the driver's tables at every value.
++  - Requests `0x21` (start), `0x22` (stop), `0x25` (level), `0x26` (pan), `0x27` and `0x28` (pitch), `0x2E` (trims back to the middle) and `0x2F` (`0x6864`, stop all streams) are modelled. A start names a base note, where 60 is the sample's own rate, in place of the chip's pitch word. The level follows the cube of the request's value, within 2.3 dB of the driver's table except in the quietest sixteenth. Pan, send and pitch agree with the driver's tables at every value.
++  - System requests: `0x80` (`0x7AA8`) stops/resets subsystems flagged by bytes 2–7 (byte 4 stops all streams via `0x2F`, byte 5 resets CD-DA sends to 15 and pans to `0x0F`/`0x1F`, byte 6 clears DSP via `0x85`; sequence/SFX/DSP mix flags are no-ops here), `0x81` (`0x7BAC`) sets 4-bit master volume (`MVOL`, `0x12424` and `0x802800`) from the top four bits of byte 2 (restored to 15 on ARM reset), and `0x85` (`0x7ED0`) clears the DSP and sets `ram[0x12474] = 0xFF`, `ram[0x12476] = 0`.
+   - With `0x12016` set, the driver interrupts the main processor after each pass over the ring.
+-  - **Open:** requests `0x80`, `0x81` and `0x85`, sends to the effect unit and the filter. They are logged.
++  - **Open:** sends to the effect unit and the filter (still logged if used).
+ 
+ The sound library moves its data with G2 DMA channel 0 (`0x005F7800`), 32 bytes and up, and waits for interrupt 15. `kr_dev.c` does the whole transfer at once, as it does for channel 2.
+ 
+-`test_audio64_190b_layout` and `test_manatee2_stream` in `tests/test_aica.c` and `test_sound_dma` in `tests/test_dev_dma.c` cover these without game files.
++`test_audio64_190b_layout`, `test_audio64_pitch_offset_and_dsp_banks`, `test_manatee2_stream` and `test_manatee2_system_requests` in `tests/test_aica.c`, `master_volume` in `tests/test_mixer.c` and `test_sound_dma` in `tests/test_dev_dma.c` cover these without game files.
+diff --git a/runtime/include/kr/kr_mixer.h b/runtime/include/kr/kr_mixer.h
+index e072923..7c76fbb 100644
+--- a/runtime/include/kr/kr_mixer.h
++++ b/runtime/include/kr/kr_mixer.h
+@@ -79,6 +79,10 @@ void kr_mixer_cd(kr_mixer_cd_source source, void *user);
+ void kr_mixer_cd_send(unsigned left, unsigned right);
+ void kr_mixer_cd_pan(unsigned left, unsigned right);
+ 
++/* Master output volume (AICA MVOL, 0x00802800 bits 3-0): 15 is full (0 dB, the default),
++ * each step down is 3 dB, and 0 is off. Reset restores 15. */
++void kr_mixer_master_volume(unsigned level);
++
+ /* Mix every output sample before this tick of the 44.1 kHz clock and hand it to the sink. */
+ void kr_mixer_render(uint64_t tick);
+ 
+diff --git a/runtime/src/kr_aica.c b/runtime/src/kr_aica.c
+index 336d9b9..3c46ad6 100644
+--- a/runtime/src/kr_aica.c
++++ b/runtime/src/kr_aica.c
+@@ -57,6 +57,7 @@ typedef struct {
+     uint64_t tick;
+     uint32_t position, phase, step;
+     uint32_t length, start, end, marker, loops;
++    uint16_t base_pitch;
+     int loop, playing;
+ } voice;
+ 
+@@ -358,6 +359,7 @@ void kr_aica_control_write(uint32_t value) {
+                 kr_mixer_close(i);
+             }
+         }
++        kr_mixer_master_volume(15u);
+         invalidate_interface();
+         return;
+     }
+@@ -437,9 +439,23 @@ static void open_voice(voice *v, const uint8_t *packet) {
+     }
+     v->end = v->length;
+     unsigned pitch = (unsigned)packet[13] << 8 | packet[14];
++    v->base_pitch = (uint16_t)pitch;
+     v->step = pitch_step(pitch >> 11, pitch);
+ }
+ 
++/* AUDIO64 relative pitch offset (1.90b.1 driver 0x4814-0x48B0): add FNS offset (low 10 bits)
++ * and octave offset (word 2) to the channel's stored base pitch, carrying FNS >= 0x400 into
++ * the octave, without changing the stored base pitch. */
++static uint16_t offset_pitch(uint16_t base, uint32_t fns_off, uint32_t oct_off) {
++    uint32_t fns = (base & 0x3FFu) + (fns_off & 0x3FFu);
++    uint32_t oct = (base >> 11) + oct_off;
++    if (fns >= 0x400u) {
++        fns -= 0x400u;
++        oct += 1u;
++    }
++    return (uint16_t)(((oct & 0xFu) << 11) | (fns & 0x3FFu));
++}
++
+ static void disarm(voice *v) {
+     uint64_t bit = UINT64_C(1) << (v - aica.voices);
+     aica.armed &= ~bit;
+@@ -458,6 +474,7 @@ static void play_voice(voice *v, uint32_t points, int loop) {
+         v->end = end;
+     }
+     v->loop = loop != 0;
++    v->step = pitch_step(v->base_pitch >> 11, v->base_pitch);
+     v->tick = audio_tick();
+     v->position = v->phase = 0;
+     v->playing = 1;
+@@ -480,6 +497,7 @@ static void key_mask(const uint8_t *packet, int play) {
+         disarm(v);
+         if (play) {
+             if (packet[2] == 0xFFu) v->loop = 1;
++            v->step = pitch_step(v->base_pitch >> 11, v->base_pitch);
+             v->tick = audio_tick();
+             v->position = v->phase = 0;
+         } else {
+@@ -537,6 +555,7 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
+             mix_cd_defaults();
+         }
+         break;
++    case 0x81: kr_mixer_master_volume((packet[2] >> 4) & 0xFu); break;
+     case 0x90:
+         kr_mixer_open(channel, sound_offset(load32(packet + 4)), load32(packet + 8), packet[12],
+                       (unsigned)packet[13] << 8 | packet[14]);
+@@ -551,9 +570,19 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
+         else kr_mixer_level(channel, packet[3]);
+         break;
+     case 0x97: kr_mixer_pan(channel, driver_pan(packet[3])); break;
++    case 0x98:
++        if (channel < CHANNELS) {
++            uint16_t p = offset_pitch(aica.voices[channel].base_pitch, load32(packet + 4), load32(packet + 8));
++            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
++        }
++        break;
+     case 0xAC: kr_mixer_pitch(channel, load32(packet + 8), load32(packet + 4)); break;
+     case 0x93: {                       /* play one channel */
+         uint32_t loop = load32(packet + 12);
++        if (channel < CHANNELS && aica.voices[channel].length) {
++            uint16_t p = aica.voices[channel].base_pitch;
++            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
++        }
+         if (loop) kr_mixer_loop_points(channel, loop & 0xFFFFu, loop >> 16);
+         kr_mixer_key_on(channel, load32(packet + 8) & 1u);
+         break;
+@@ -574,6 +603,10 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
+             kr_mixer_pan(channel, driver_pan(packet[4]));
+             kr_mixer_send(channel, packet[10]);
+         }
++        if (channel < CHANNELS && aica.voices[channel].length) {
++            uint16_t p = aica.voices[channel].base_pitch;
++            kr_mixer_pitch(channel, p >> 11, p & 0x3FFu);
++        }
+         if (loop) kr_mixer_loop_points(channel, loop & 0xFFFFu, loop >> 16);
+         kr_mixer_key_on(channel, loop != 0);
+         break;
+@@ -582,8 +615,15 @@ static void mix_request(uint16_t command, const uint8_t packet[RING_ENTRY_SIZE])
+         uint64_t mask = (uint64_t)load32(packet + 4) << 32 | load32(packet + 8);
+         for (unsigned i = 0; i < CHANNELS; i++, mask >>= 1) {
+             if (!(mask & 1u)) continue;
+-            if (command == 0x9C) kr_mixer_key_on(i, packet[2] & 1u);
+-            else kr_mixer_key_off(i);
++            if (command == 0x9C) {
++                if (aica.voices[i].length) {
++                    uint16_t p = aica.voices[i].base_pitch;
++                    kr_mixer_pitch(i, p >> 11, p & 0x3FFu);
++                }
++                kr_mixer_key_on(i, packet[2] & 1u);
++            } else {
++                kr_mixer_key_off(i);
++            }
+         }
+         break;
+     }
+@@ -651,17 +691,28 @@ static void complete_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+         }
+         break;
+     }
++    case 0x98:                         /* relative pitch offset without altering base pitch */
++        if (v) {
++            advance(v);
++            uint16_t p = offset_pitch(v->base_pitch, load32(packet + 4), load32(packet + 8));
++            v->step = pitch_step(p >> 11, p);
++        }
++        break;
+     case 0xAC:                         /* change pitch without losing sample phase */
+         if (v) {
+             advance(v);
+-            v->step = pitch_step(load32(packet + 8), load32(packet + 4));
++            uint32_t fns = load32(packet + 4) & 0x3FFu, oct = load32(packet + 8) & 0xFu;
++            v->base_pitch = (uint16_t)((oct << 11) | fns);
++            v->step = pitch_step(oct, fns);
+         }
+         break;
+     case 0x9C: case 0x9D:              /* simultaneous key on/off */
+         key_mask(packet, command == 0x9C);
+         break;
+     case 0x3E:                         /* setup */
++    case 0x81:                         /* master volume (handled by mixer above) */
+     case 0x95: case 0x96: case 0x97:   /* sends, level and pan do not affect position */
++    case 0x9A: case 0x9B:              /* DSP program ("SFPB") and output mix ("SFOB") banks (unmodelled DSP) */
+         break;
+     default:
+         /* Unknown requests still complete at the transport layer. Bound diagnostics
+@@ -883,6 +934,26 @@ static unsigned stream2_pitch(const uint8_t *block) {
+     return octave << 11 | ((unsigned)(power >> 30) & 1023u);
+ }
+ 
++/* Stop all eight PCM stream ports (MANATEE2 request 0x2F at 0x6864, also called by 0x80 byte 4). */
++static void stop_all_stream2(void) {
++    uint8_t *ports = aica.ram + STREAM2_PORTS;
++    for (unsigned port = 0; port < STREAM2_PORT_COUNT; port++) {
++        uint8_t *block = ports + port * STREAM2_PORT_SIZE;
++        publish_stream2(port);
++        aica.voices[port].playing = 0;
++        block[0] = 0;
++        wrote(block, 1);
++        if (kr_mixer_active()) kr_mixer_key_off(port);
++    }
++}
++
++/* Clear DSP program and busy flags (MANATEE2 request 0x85 at 0x7ED0, also called by 0x80 byte 6). */
++static void clear_dsp_stream2(void) {
++    aica.ram[0x12474u] = 0xFFu;
++    aica.ram[0x12476u] = 0u;
++    wrote(aica.ram + 0x12474u, 3);
++}
++
+ static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+     if (kr_mixer_active()) kr_mixer_render(audio_tick());
+     unsigned port = packet[0] == 0x21u ? packet[2] & 15u : packet[2];
+@@ -891,6 +962,33 @@ static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+         for (port = 0; port < STREAM2_PORT_COUNT; port++) reset_stream2(ports + port * STREAM2_PORT_SIZE);
+         return;
+     }
++    if (packet[0] == 0x2Fu) {
++        stop_all_stream2();
++        return;
++    }
++    if (packet[0] == 0x80u) {
++        /* Global stop/reset (driver 0x7AA8): bytes 2..7 flag sequence, SFX, PCM streams,
++         * CD-DA input (0x1F0F/0x1F1F), DSP clear (0x85), and DSP output mix clear. */
++        if (packet[4]) stop_all_stream2();
++        if (packet[5] && kr_mixer_active()) {
++            kr_mixer_cd_send(15, 15);
++            kr_mixer_cd_pan(0x0F, 0x1F);
++        }
++        if (packet[6]) clear_dsp_stream2();
++        return;
++    }
++    if (packet[0] == 0x81u) {
++        /* Master volume (driver 0x7BAC): top 4 bits of byte 2 -> 0x12424 and AICA MVOL. */
++        uint8_t mvol = (packet[2] >> 4) & 0xFu;
++        aica.ram[0x12424u] = mvol;
++        wrote(aica.ram + 0x12424u, 1);
++        if (kr_mixer_active()) kr_mixer_master_volume(mvol);
++        return;
++    }
++    if (packet[0] == 0x85u) {
++        clear_dsp_stream2();
++        return;
++    }
+     if (packet[0] == 0x8Du && packet[2] == 0x30u && packet[3] == 8u && packet[4] == 8u) return;
+     /* (0x82D0: 48 voices for sequences, 8 for effects, 8 streams, as they are at the start) */
+     if (packet[0] < 0x21u || packet[0] > 0x2Fu || port >= STREAM2_PORT_COUNT) {
+diff --git a/runtime/src/kr_mixer.c b/runtime/src/kr_mixer.c
+index d2f84e1..5ad3960 100644
+--- a/runtime/src/kr_mixer.c
++++ b/runtime/src/kr_mixer.c
+@@ -57,6 +57,7 @@ static int32_t level_gain[256];      /* Q15 */
+ static kr_mixer_cd_source cd_source;
+ static void *cd_user;
+ static unsigned ramp;                /* 0: a level, pan or send change is heard at once */
++static uint8_t master_vol;           /* 0..15 (AICA MVOL), 15 = 0 dB */
+ static uint8_t cd_send[2], cd_pans[2];
+ static int32_t cd_gain[2][2];        /* Q15: [disc channel][output side] */
+ 
+@@ -135,6 +136,7 @@ void kr_mixer_reset(const uint8_t *memory, uint32_t size) {
+     ram = memory;
+     ram_size = size;
+     rendered = 0;
++    master_vol = 15u;
+     cd_send[0] = cd_send[1] = 0;
+     cd_pans[0] = 0x1F;               /* the disc's left to the left, its right to the right */
+     cd_pans[1] = 0x0F;
+@@ -143,6 +145,7 @@ void kr_mixer_reset(const uint8_t *memory, uint32_t size) {
+      * game cannot observe it. */
+     kr_state_block("mixer-voices", voices, sizeof voices, KR_STATE_HOST);
+     kr_state_block("mixer-rendered", &rendered, sizeof rendered, KR_STATE_HOST);
++    kr_state_block("mixer-master", &master_vol, sizeof master_vol, KR_STATE_HOST);
+ }
+ 
+ 
+@@ -168,6 +171,10 @@ void kr_mixer_cd_pan(unsigned left, unsigned right) {
+     set_cd_gain();
+ }
+ 
++void kr_mixer_master_volume(unsigned level) {
++    master_vol = (uint8_t)(level & 15u);
++}
++
+ void kr_mixer_set_ramp(unsigned frames) {
+     ramp = frames > KR_MIXER_RATE / 10u ? KR_MIXER_RATE / 10u : frames;
+ }
+@@ -389,6 +396,11 @@ void kr_mixer_render(uint64_t tick) {
+                     sum[2u * i + 1u] += (l * cd_gain[0][1] + r * cd_gain[1][1]) >> 15;
+                 }
+         }
++        if (master_vol != 15u) {
++            int32_t mg = step_gain[master_vol & 15u];
++            for (unsigned i = 0; i < 2u * count; i++)
++                sum[i] = (int32_t)(((int64_t)sum[i] * mg) >> 15);
++        }
+         if (preclip) preclip(sum, count, preclip_user);
+         for (unsigned i = 0; i < 2u * count; i++) out[i] = (int16_t)clamp16(sum[i]);
+         sink(out, count, sink_user);
+diff --git a/tests/test_aica.c b/tests/test_aica.c
+index ffdcd59..ee133ef 100644
+--- a/tests/test_aica.c
++++ b/tests/test_aica.c
+@@ -417,6 +417,136 @@ static void test_manatee2_stream(void) {
+     kr_mixer_set_sink(NULL, NULL);
+ }
+ 
++/* AUDIO64 1.90b.1: 0x98 relative pitch offset (including FNS carry into octave and negative
++ * octave offset) changes live cursor and mixer rate without overwriting the stored base pitch,
++ * while 0xAC overwrites base pitch; 0x9A/0x9B DSP banks and 0x81 MVOL complete cleanly. */
++static void test_audio64_pitch_offset_and_dsp_banks(void) {
++    fresh_ram(0);
++    kr_cycles = 0;
++    producer = 0;
++    kr_aica_control_write(1);
++    put32(IF_DOORBELL, 0xB400u);
++    put32(IF_REQUEST, 0xB200u);
++    put32(IF_RESPONSE, 0x14A8u);
++    put32(IF_POSITIONS, 0x1530u);
++    kr_aica_control_write(0);
++    /* Ramp of 16-bit samples: sample i has value 100 * i (up to 327 samples). */
++    for (unsigned i = 0; i < 300; i++) {
++        int16_t v = (int16_t)(100 * i);
++        ram[0x40000u + 2u * i] = (uint8_t)(v & 0xFF);
++        ram[0x40001u + 2u * i] = (uint8_t)((v >> 8) & 0xFF);
++    }
++    kr_mixer_set_sink(hear, NULL);
++    listen(1);
++    /* Open ch 1 with base pitch 0x7300 (oct 0xE = -2, FNS 0x300 -> 0.4375x). */
++    send_packet(0x0001FF90u, 0x40000u, 600u, 0x00007300u);
++    /* Wait: packet[13]=0x73, packet[14]=0x00 -> w3 = (0x00<<16)|(0x73<<8)|0x00 = 0x00007300. */
++    send_packet(0x0F0100ADu, 0x00000010u, 0, 0x012B0000u);
++    /* 0x98 with fns_off = 0x100, oct_off = 0 -> 0x300 + 0x100 = 0x400 -> carry! oct 0xF (-1), fns 0 (0.5x). */
++    send_packet(0x0001FF98u, 0x00000100u, 0u, 0);
++    listen(20);                                      /* 20 ticks at 0.5x = 10 samples */
++    assert(heard[0] == 0 && heard[2] == 50 && heard[4] == 100);
++    kr_aica_before_read(0x1530u + 4u, 4);
++    assert(get32(0x1530u + 4u) == 10);
++    /* Second 0x98 is still relative to base 0x7300 (not cumulative): fns_off=0x100, oct_off=+1 ->
++     * oct (0xE + 1 + 1 carry) & 0xF = 0, fns 0 -> 1.0x! */
++    send_packet(0x0001FF98u, 0x00000100u, 1u, 0);
++    listen(10);                                      /* 10 ticks at 1.0x = +10 samples -> pos 20 */
++    kr_aica_before_read(0x1530u + 4u, 4);
++    assert(get32(0x1530u + 4u) == 20);
++    /* Negative octave offset (-1 = 0xFFFFFFFF) + fns_off=0x100 -> oct 0xE + (-1) + 1 = 0xE (-2), fns 0 -> 0.25x. */
++    send_packet(0x0001FF98u, 0x00000100u, 0xFFFFFFFFu, 0);
++    listen(40);                                      /* 40 ticks at 0.25x = +10 samples -> pos 30 */
++    kr_aica_before_read(0x1530u + 4u, 4);
++    assert(get32(0x1530u + 4u) == 30);
++    /* Re-keying with 0x93 restores base_pitch (0x7300 = 0.4375x, 7 samples in 16 ticks). */
++    send_packet(0x0001FF93u, 0, 1u, 0);
++    listen(16);
++    kr_aica_before_read(0x1530u + 4u, 4);
++    assert(get32(0x1530u + 4u) == 7);
++    /* 0xAC updates base_pitch to oct 0, fns 0 (1.0x), so a later 0x98 with 0,0 stays 1.0x. */
++    send_packet(0x0001FFACu, 0u, 0u, 0);
++    send_packet(0x0001FF98u, 0u, 0u, 0);
++    listen(10);
++    kr_aica_before_read(0x1530u + 4u, 4);
++    assert(get32(0x1530u + 4u) == 17);
++    /* DSP bank loads (0x9A, 0x9B) and master volume (0x81) complete without disturbing voices. */
++    send_packet(0x0000FF9Au, 0x001F3398u, 0x00000C60u, 0);
++    send_packet(0x0000FF9Bu, 0x001F3358u, 0x00000040u, 0);
++    send_packet(0x00C0FF81u, 0, 0, 0);               /* MVOL 12 (-9 dB) */
++    listen(1);
++    assert(heard[0] > 580 && heard[0] < 630);        /* sample ~1700 * 11627 / 32768 = 603 */
++    kr_aica_control_write(1);                        /* ARM reset restores MVOL to 15 */
++    kr_mixer_set_sink(NULL, NULL);
++}
++
++/* MANATEE2.DRV (1999.06.16) system requests: 0x81 master volume, 0x80 stop/reset subsystems,
++ * 0x85 DSP clear, and 0x2F stop all streams. */
++static void test_manatee2_system_requests(void) {
++    fresh_ram(0);
++    kr_cycles = 0;
++    kr_aica_control_write(1);
++    put32(0xC4u, 0x12600u);
++    put32(IF_DOORBELL, 0x12400u);
++    put32(IF_REQUEST, 0x12200u);
++    put32(IF_FIRST_FREE, 0);
++    kr_aica_control_write(0);
++    assert(ram[0x12424u] == 15 && ram[0x12474u] == 0xFFu && ram[0x12476u] == 0);
++
++    put32(0x14180u + 2 * 8u, 0x40000u);
++    put32(0x14180u + 2 * 8u + 4u, 128u);
++    for (unsigned i = 0; i < 64; i++) { ram[0x40000u + 2u * i] = 0x00; ram[0x40001u + 2u * i] = 0x40; }
++    kr_mixer_set_sink(hear, NULL);
++    listen(1);
++    /* Start ports 0 and 1 at full level (+0x4000). */
++    put32(0x12200u, 0x02000021u);
++    put32(0x12204u, 0x003C40FFu);
++    put32(0x12208u, 0x007F0000u);
++    put32(0x1220Cu, 0);
++    put32(0x12210u, 0x02010021u);
++    put32(0x12214u, 0x003C40FFu);
++    put32(0x12218u, 0x007F0000u);
++    put32(0x1221Cu, 0);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    listen(2);
++    assert(heard[0] == 32767);                       /* 0x4000 + 0x4000 clamped to 32767 */
++
++    /* 0x81 with byte 2 = 0xC0 sets MVOL = 12 (-9 dB) and stores 12 at 0x12424. */
++    put32(0x12200u, 0x00C0FF81u);
++    put32(0x12204u, 0);
++    put32(0x12208u, 0);
++    put32(0x1220Cu, 0);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x12424u] == 12);
++    listen(2);
++    assert(heard[0] > 11620 && heard[0] < 11635);    /* 32768 * 11627 / 32768 = 11627 */
++
++    /* 0x80 with byte 4 (streams) and byte 6 (DSP) stops all streams and clears DSP flags. */
++    ram[0x12474u] = 0;
++    ram[0x12476u] = 1;
++    put32(0x12200u, 0x0101FF80u);
++    put32(0x12204u, 0x00010101u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x13800u] == 0 && ram[0x13840u] == 0);
++    assert(ram[0x12474u] == 0xFFu && ram[0x12476u] == 0);
++    listen(200);
++    assert(!kr_mixer_playing(0) && !kr_mixer_playing(1));
++
++    /* Start port 0 again and stop via 0x2F; clear DSP via 0x85. */
++    put32(0x12200u, 0x02000021u);
++    put32(0x12204u, 0x003C40FFu);
++    put32(0x12208u, 0x007F0000u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x13800u] == 1 && kr_mixer_playing(0));
++    ram[0x12474u] = 0x12;
++    ram[0x12476u] = 0x34;
++    put32(0x12200u, 0x0000FF2Fu);
++    put32(0x12210u, 0x0000FF85u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x13800u] == 0 && ram[0x12474u] == 0xFFu && ram[0x12476u] == 0);
++    kr_mixer_set_sink(NULL, NULL);
++}
++
+ /* MANATEE.DRV (1999.03.18): reset release zeroes 0x13000..0x17FFF, sets
+  * 0x13474 = 0xFF, 0x13408 = 0x18000 and 0xF8 = "SEGA". Byte writes to
+  * doorbell 0x13400 drain the 32-slot ring at 0x13200; PCM streams read
+@@ -909,8 +1039,10 @@ int main(void) {
+     test_audio64_180c_layout();
+     test_audio64_180c_mixer_send();
+     test_audio64_190b_layout();
++    test_audio64_pitch_offset_and_dsp_banks();
+     test_manatee_pcm_stream();
+     test_manatee2_stream();
++    test_manatee2_system_requests();
+     test_stereo_cursor();
+     test_pitch_and_loop();
+     test_invalid_channels_and_spans();
+diff --git a/tests/test_mixer.c b/tests/test_mixer.c
+index b66fcc8..18ddff2 100644
+--- a/tests/test_mixer.c
++++ b/tests/test_mixer.c
+@@ -417,9 +417,36 @@ static void preclip(void) {
+     assert(seen==1025 && out[0]==0 && out[1]==0);
+ }
+ 
++static void master_volume(void) {
++    start();
++    kr_mixer_cd(disc, ram);
++    disc_left = 100;
++    kr_mixer_cd_send(15, 15);
++    for (int i = 0; i < 64; i++) put16(2 * i, 10000);
++    kr_mixer_open(0, 0, 128, KR_MIXER_PCM16, 0);
++    kr_mixer_key_on(0, 1);
++    run(1);                                          /* default 15 = 0 dB: L=20000, R=-10000 */
++    assert(out[0] == 20000 && out[1] == -10000);
++    kr_mixer_master_volume(12);                      /* -9 dB (11627 / 32768) */
++    run(1);
++    near(out[0], 7096);
++    near(out[1], -3549);
++    kr_mixer_master_volume(0);                       /* mute */
++    run(1);
++    assert(out[0] == 0 && out[1] == 0);
++    kr_mixer_cd(NULL, NULL);
++    start();                                         /* reset restores master volume to 15 */
++    for (int i = 0; i < 64; i++) put16(2 * i, 12000);
++    kr_mixer_open(0, 0, 128, KR_MIXER_PCM16, 0);
++    kr_mixer_key_on(0, 1);
++    run(1);
++    assert(out[0] == 12000 && out[1] == 12000);
++}
++
+ int main(void) {
+     preclip();
+     disc_input();
++    master_volume();
+     ramps();
+     pcm16_plays_once_at_full_level();
+     level_pan_and_send();
+-- 
+2.53.0
+

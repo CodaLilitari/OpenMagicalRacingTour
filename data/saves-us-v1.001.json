@@ -1,0 +1,9 @@
+{
+  "about": "Digests of the 128 KiB VMU image (A1.bin) and the 5-block WDWORLDQ_MRT file (blocks 199..195 in file order) produced by tools/check_saves.py on the Dreamcast US V1.001 baseline (patches 0001..0003). Both kr_headless and kr_play --memory produce the exact same create_unit_sha256 byte for byte.",
+  "filename": "WDWORLDQ_MRT",
+  "blocks": 5,
+  "create_unit_sha256": "457b5becf728a4aaeb08553fa6cf9e350cfcfda5a390a588bd8304040698c6ad",
+  "create_file_sha256": "e6fa75154ec50827145b5670b404144fdb47d5a1c4598daf3cc4e7b8301af424",
+  "overwrite_unit_sha256": "172296b7ed233fda8b93c2be831f88fcb964f06de0a408aef44b4b8eb06716af",
+  "overwrite_file_sha256": "bd8084836b0168d84e70ed018ef170c72cbe69945d396466217144e4ad067455"
+}
