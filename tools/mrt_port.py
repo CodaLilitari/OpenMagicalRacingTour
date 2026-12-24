@@ -66,11 +66,16 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
-    # Temporary until Band 5 ports 0x8C0A4160 with UNSET_ROOM: recompiled 0x8C0A4160 copies
-    # uninitialized stack SVector.pad (s_86.h / s_7E.h) into 0x8C196B0E and 0x8C196B26
-    # (unused upper halfwords of 0x8C196B0C and 0x8C196B24). `runs` and `rewind` already
-    # pass 13/13 with 0 diffs without this entry.
-    leftovers=((0x8C196B0C, 0x8C196B10), (0x8C196B24, 0x8C196B28)),
+    # Uninitialized stack-padding words leaked by still-recompiled callees in other bands:
+    # - 0x8C196B0E / 0x8C196B26 (in 0x8C196B0C / 0x8C196B24): Band 5 0x8C0A4160 copies
+    #   uninitialized stack SVector.pad (s_86.h / s_7E.h); temporary until 0x8C0A4160 uses UNSET_ROOM.
+    # - 0x8C1A95D4: unused 4th word (VECTOR.pad) of GTE translation vector (0x8C1A95C8..D4),
+    #   never read anywhere; Band 4 0x8C091820 copies uninitialized stack word s_10 into it.
+    leftovers=(
+        (0x8C196B0C, 0x8C196B10),
+        (0x8C196B24, 0x8C196B28),
+        (0x8C1A95D4, 0x8C1A95D8),
+    ),
 )
 
 
