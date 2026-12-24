@@ -1,5 +1,5 @@
 # Walt Disney World Quest: Magical Racing Tour (Dreamcast US, T-36804N) 1ST_READ.BIN
-# SHA-256: 77723b02965c1e0c563a089c0df3230f3761052c3e976a9763599a28d8d67eb7  load: 0x8C010000
+# SHA-256: ed5bc9d0a2a1914a77cb90a989642ce383808f8639362fc29d63a2a24073e6db  load: 0x8C010000
 # Game-code range: 0x8C05C6A0..0x8C0DAD20 (Kamui2 <0x8C020000, CRI Sofdec/ADX 0x8C020000..0x8C043FFF, Shinobi 1.43 0x8C044000..0x8C05C69F, Audio64 0x8C0DAD20..0x8C0E329E, CRT/libgcc >=0x8C0E32C0)
 # All addresses are Dreamcast SH-4 RAM virtual addresses; see docs/symbols.md for cross-platform evidence.
 address,name,kind,confidence,comment

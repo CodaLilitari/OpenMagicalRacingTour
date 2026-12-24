@@ -1,5 +1,5 @@
 # Walt Disney World Quest: Magical Racing Tour (PlayStation US, SLUS-01106) SLUS_011.06
-# SHA-256: b379884aa157805d94bb5f4727481c85fb235d999357335ba44137b23ba118c4  load: PSX 0x80010000
+# SHA-256: 7f54866dc74f76a32b8e2b6c3715ff0c5e7c60c6729433acfb53e71bb3b2d72b  load: PSX 0x80010000
 # ALL addresses in this file are PlayStation MIPS R3000A RAM virtual addresses (PSX 0x80...), NOT Dreamcast SH-4 addresses.
 # PSY-Q runtime libraries occupy roughly PSX 0x8006D0B0..0x8007A0E0; see docs/symbols.md for 3-platform cross-matches.
 address,name,kind,confidence,comment
