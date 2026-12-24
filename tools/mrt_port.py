@@ -66,6 +66,11 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    # Temporary until Band 5 ports 0x8C0A4160 with UNSET_ROOM: recompiled 0x8C0A4160 copies
+    # uninitialized stack SVector.pad (s_86.h / s_7E.h) into 0x8C196B0E and 0x8C196B26
+    # (unused upper halfwords of 0x8C196B0C and 0x8C196B24). `runs` and `rewind` already
+    # pass 13/13 with 0 diffs without this entry.
+    leftovers=((0x8C196B0C, 0x8C196B10), (0x8C196B24, 0x8C196B28)),
 )
 
 
