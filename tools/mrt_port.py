@@ -115,6 +115,8 @@ GAME = port.Game(
         # Band 5: 0x8C0A4160 & 0x8C0A5FC0 copy 4-halfword SVectors from stack after 0x8C09EE60 writes only x/y/z
         0x8C0A4160,
         0x8C0A5FC0,
+        # Band 7: chunky_launch_secondary copies uninitialized 2-byte local s_28 (r14+4) to inst+0x62
+        0x8C0C86E0,
     ),
     unread={
         # Band 1: void syChainAddHandler VBLANK callback
@@ -149,6 +151,13 @@ GAME = port.Game(
         0x8C0B9A80: (), 0x8C0B9AE0: (), 0x8C0B9B20: (), 0x8C0B9B80: (),
         0x8C0B9BE0: (), 0x8C0B9C60: (), 0x8C0B9CE0: (), 0x8C0B9E80: (),
         0x8C0B9EC0: (), 0x8C0BA600: (),
+        # Band 7: void Magic weapon callbacks and FX_ProcessList callbacks (callers ignore r0)
+        0x8C0CC620: (), 0x8C0CC6A0: (), 0x8C0CCAC0: (), 0x8C0CCB40: (),
+        0x8C0CCEE0: (), 0x8C0CCF00: (), 0x8C0CD100: (), 0x8C0CD140: (),
+        0x8C0CD820: (), 0x8C0CDD20: (), 0x8C0CDF20: (), 0x8C0CE260: (),
+        0x8C0CE320: (), 0x8C0CE360: (), 0x8C0CE400: (), 0x8C0CE440: (),
+        0x8C0CE840: (), 0x8C0CE8C0: (), 0x8C0CEAA0: (),
+        0x8C0D0D20: (), 0x8C0D9520: (),
     },
 )
 

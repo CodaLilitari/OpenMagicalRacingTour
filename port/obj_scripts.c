@@ -4074,7 +4074,7 @@ static void powerup_release_magic_count(kr_ctx *c, int32_t kind) {
 PORT(8c0d0ce0) { powerup_release_magic_count(c, (int32_t)c->r[4]); }
 
 /* 0x8C0D0D20: FX spark update callback following an attached instance transform */
-static uint32_t fx_spark_attached_update(kr_ctx *c, uint32_t fx, uint32_t gt) {
+static void fx_spark_attached_update(kr_ctx *c, uint32_t fx, uint32_t gt) {
     ENTER(0x8c0d0d20u);
     FRAME(12);
     uint32_t owner = *VIEW(uint32_t, fx + 0x5Cu);
@@ -4088,9 +4088,8 @@ static uint32_t fx_spark_attached_update(kr_ctx *c, uint32_t fx, uint32_t gt) {
     fx_spark_update(c, fx, gt);
     c->r[4] = fx;
     CALL(0x8C081780u);
-    return c->r[0];
 }
-PORT(8c0d0d20) { c->r[0] = fx_spark_attached_update(c, c->r[4], c->r[5]); }
+PORT(8c0d0d20) { fx_spark_attached_update(c, c->r[4], c->r[5]); }
 
 /* 0x8C0D0D80: spawn a burst of scaled spark particles with randomized velocity */
 static void fx_spawn_spark_burst(kr_ctx *c, uint32_t inst, int32_t count, uint32_t obj,
@@ -4925,7 +4924,7 @@ static void fxgen_init(kr_ctx *c, uint32_t inst) {
 PORT(8c0d94c0) { fxgen_init(c, c->r[4]); }
 
 /* 0x8C0D9520: oscillating particle FX update callback */
-static uint32_t fxgen_osc_cb(kr_ctx *c, uint32_t fx, uint32_t gt) {
+static void fxgen_osc_cb(kr_ctx *c, uint32_t fx, uint32_t gt) {
     ENTER(0x8c0d9520u);
     FRAME(24);
     int16_t phase = (int16_t)((*VIEW(int16_t, fx + 0x46u) + *VIEW(int16_t, fx + 0x44u)) & 0x0FFFu);
@@ -4937,9 +4936,8 @@ static uint32_t fxgen_osc_cb(kr_ctx *c, uint32_t fx, uint32_t gt) {
     c->r[4] = fx;
     c->r[5] = gt;
     CALL(0x8C07EDE0u);
-    return c->r[0];
 }
-PORT(8c0d9520) { c->r[0] = fxgen_osc_cb(c, c->r[4], c->r[5]); }
+PORT(8c0d9520) { fxgen_osc_cb(c, c->r[4], c->r[5]); }
 
 /* 0x8C0D96C0: spawn one FX particle uniformly on a random emitter mesh face */
 static void fxgen_spawn_particle(kr_ctx *c, uint32_t inst, uint32_t fx_obj) {
