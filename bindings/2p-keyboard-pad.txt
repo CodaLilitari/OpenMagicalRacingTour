@@ -1,0 +1,40 @@
+# OpenMagicalRacingTour: 2-player VS split-screen bindings.
+# Enables "VS -> 2 PLAYERS" on the Main Menu by connecting controllers in Ports A and B.
+#
+# Default port assignment:
+#   Player 1 (Port A): Keyboard
+#   Player 2 (Port B): First connected gamepad (and any additional gamepads)
+#
+# To use TWO gamepads instead (gamepad 1 = P1 alongside keyboard, gamepad 2 = P2),
+# change `pads = auto` below to `pads = A B`.
+#
+# Use with:
+#   kr_play game.gdi --bindings bindings/2p-keyboard-pad.txt
+
+a             = key:Space key:J key:Z pad:south
+b             = key:LShift key:K key:X pad:east
+x             = key:LCtrl key:U key:C pad:west
+y             = key:LAlt key:I key:V pad:north
+start         = key:Enter pad:start
+
+up            = key:Up key:W pad:dpad-up
+down          = key:Down key:S pad:dpad-down
+left          = key:Left key:A pad:dpad-left
+right         = key:Right key:D pad:dpad-right
+
+stick-left    = pad:lstick-left
+stick-right   = pad:lstick-right
+stick-up      = pad:lstick-up
+stick-down    = pad:lstick-down
+
+left-trigger  = key:Q pad:left-trigger pad:left-shoulder
+right-trigger = key:E key:RShift pad:right-trigger pad:right-shoulder
+
+fast          = key:Tab
+
+pad-deadzone  = 0.15
+mouse-steer   = off
+
+players       = 2
+keyboard      = A
+pads          = auto
