@@ -66,6 +66,20 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    # Shinobi interrupt stub saved SP (0x8C049306 -> 0x8C049468), 16 KiB interrupt stack
+    # (0x8C041FC6 -> 0x8C2245E4..0x8C2285E4), bu coroutine setjmp buffer
+    # (0x8C05362C -> 0x8C2418DC..0x8C241ADC), and recompiled 0x8C05D720's saved-macl slot
+    # (0x8C05D72E -> 0x8CFFFFA0, holding dead macl left by syRtcDateToCount in 0x8C09FB80
+    # until Band 1's 0x8C05D720 is merged).
+    leftovers=(
+        (0x8C049468, 0x8C04946C),
+        (0x8C2245E4, 0x8C2285E4),
+        (0x8C2418DC, 0x8C241ADC),
+        (0x8CFFFFA0, 0x8CFFFFA4),
+    ),
+    # 0x8C091820 (PIPE3D_InvertTransform) copies the uninitialized 4th word of its stack VECTOR
+    # into the unused GTE pad slot at 0x8C1A95D4.
+    unset=(0x8C091820,),
 )
 
 
