@@ -49,6 +49,7 @@
 
 #define B2_DC_DRAW_FLAG     0x8C1789D0u
 #define B2_DC_SUBMIT_PRIM   0x8C0C2740u
+#define B2_SIN_TABLE_ADDR   0x8C1A8D50u /* int16_t[1025] quarter-wave sine (0..4096) */
 
 /* SH-4 GCC -m4 FPU-backed integer division helpers return quotient in fpul. */
 static inline int32_t b2_sdiv(kr_ctx *c, int32_t num, int32_t den) {
@@ -112,6 +113,74 @@ static inline void b2_ot_link(uint32_t ot_slot, uint32_t prim, uint32_t size) {
     *EDIT(uint32_t, prim + 4u) = *VIEW(uint32_t, ot_slot + 4u);
     *EDIT(uint32_t, prim + 0u) = size;
     *EDIT(uint32_t, ot_slot + 4u) = prim;
+}
+
+/* Quarter-wave fixed-point trig using the 1025-entry PS1 table at 0x8C1A8D50. */
+static inline int32_t b2_sin4096(int32_t angle) {
+    int32_t neg = (angle < 0);
+    int32_t a = neg ? -angle : angle;
+    if (a > 4095) a &= 4095;
+    int32_t v;
+    if (a <= 1023) {
+        v = *VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)(a << 1));
+    } else if (a <= 2047) {
+        v = *VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((2048 - a) << 1));
+    } else if (a <= 3071) {
+        v = -*VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((a - 2048) << 1));
+    } else {
+        v = -*VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((4096 - a) << 1));
+    }
+    return neg ? -v : v;
+}
+
+static inline int32_t b2_cos4096(int32_t angle) {
+    int32_t a = (angle < 0) ? -angle : angle;
+    if (a > 4095) a &= 4095;
+    if (a <= 1023) {
+        return *VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((1024 - a) << 1));
+    } else if (a <= 2047) {
+        return -*VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((a - 1024) << 1));
+    } else if (a <= 3072) {
+        return -*VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((3072 - a) << 1));
+    } else {
+        return *VIEW(int16_t, B2_SIN_TABLE_ADDR + (uint32_t)((a - 3072) << 1));
+    }
+}
+
+/* Software GTE CompMatrix: out = mat_a * mat_b (matches inline PS1 GTE sequence). */
+static inline void b2_gte_comp_matrix(kr_ctx *c, uint32_t mat_a, uint32_t mat_b,
+                                      int16_t out_m[9], int32_t out_t[3]) {
+    b2_gte_load_rt(mat_a);
+    for (int col = 0; col < 3; col++) {
+        *EDIT(int16_t, B2_GTE_IR_ADDR + 0u) = *VIEW(int16_t, mat_b + (uint32_t)(col * 2));
+        *EDIT(int16_t, B2_GTE_IR_ADDR + 2u) = *VIEW(int16_t, mat_b + (uint32_t)(6 + col * 2));
+        *EDIT(int16_t, B2_GTE_IR_ADDR + 4u) = *VIEW(int16_t, mat_b + (uint32_t)(12 + col * 2));
+        CALL(B2_GTE_MVMVA_IR);
+        out_m[0 + col] = *VIEW(int16_t, B2_GTE_IR_ADDR + 0u);
+        out_m[3 + col] = *VIEW(int16_t, B2_GTE_IR_ADDR + 2u);
+        out_m[6 + col] = *VIEW(int16_t, B2_GTE_IR_ADDR + 4u);
+    }
+    b2_gte_load_tr(mat_a + 0x14u);
+    *EDIT(int32_t, B2_GTE_IN_T_ADDR + 0u) = *VIEW(int32_t, mat_b + 0x14u);
+    *EDIT(int32_t, B2_GTE_IN_T_ADDR + 4u) = *VIEW(int32_t, mat_b + 0x18u);
+    *EDIT(int32_t, B2_GTE_IN_T_ADDR + 8u) = *VIEW(int32_t, mat_b + 0x1Cu);
+    *EDIT(int32_t, B2_GTE_IN_T_ADDR + 12u) = *VIEW(int32_t, mat_b + 0x20u);
+    CALL(B2_GTE_TRANS_MUL);
+    out_t[0] = *VIEW(int32_t, B2_GTE_OUT_T_ADDR + 0u);
+    out_t[1] = *VIEW(int32_t, B2_GTE_OUT_T_ADDR + 4u);
+    out_t[2] = *VIEW(int32_t, B2_GTE_OUT_T_ADDR + 8u);
+}
+
+static inline void b2_gte_load_rt_arr(const int16_t m[9]) {
+    int16_t *dst = (int16_t *)kr_port_edit(B2_GTE_RT_ADDR, 18u);
+    for (int i = 0; i < 9; i++) dst[i] = m[i];
+}
+
+static inline void b2_gte_load_tr_arr(const int32_t t[3]) {
+    int32_t *dst = (int32_t *)kr_port_edit(B2_GTE_TR_ADDR, 12u);
+    dst[0] = t[0];
+    dst[1] = t[1];
+    dst[2] = t[2];
 }
 
 #endif /* MRT_B2_COMMON_H */

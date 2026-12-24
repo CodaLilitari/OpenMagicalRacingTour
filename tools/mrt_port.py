@@ -67,12 +67,21 @@ GAME = port.Game(
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
     leftovers=(
+        # Shinobi 16 KiB interrupt stack (sp loaded by IRQ handler in 0x8C049460..);
+        # interrupted C routines leave different saved scratch registers below the
+        # returned IRQ stack pointer.
+        (0x8C2245E4, 0x8C2285E4),
         # Shinobi task scheduler (0x8C053950, invoked via 0x8C04ABD6 on interrupt) calls
         # setjmp(0x8C2418DC) without touching r8, mach, macl, fr0..fr15, or fpul, leaving
         # the interrupted routine's scratch/callee registers in BSS after returning.
         (0x8C2418FC, 0x8C241900),   # jmp_buf + 0x20: r8
         (0x8C241920, 0x8C241928),   # jmp_buf + 0x44: mach, macl
         (0x8C24192C, 0x8C241970),   # jmp_buf + 0x50: fr0..fr15, fpul
+        # Dead saved macl pushed by recompiled 0x8C05D720 (sts.l macl,@-r15 at 0x8C05D72E):
+        # syRtcDateToCount (0x8C0E34C8) clobbers macl with minutes*60 without saving it;
+        # PORT(8c06bdc0) preserves macl across its inner 0x8C09FB80 call whereas original
+        # 0x8C06BDC0 did not save macl, exposing a 60-unit diff when RTC rolls a minute.
+        (0x8CFFFFA0, 0x8CFFFFA4),
     ),
 )
 
