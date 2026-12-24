@@ -73,12 +73,17 @@ GAME = port.Game(
         (0x8C049468, 0x8C04946C),   # interrupt handler saved task SP
         (0x8C049478, 0x8C04947C),   # interrupt handler saved r0
         (0x8C2245E4, 0x8C2285E4),   # 16 KB Shinobi interrupt stack
+        (0x8C2418DC, 0x8C241ADC),   # Shinobi bu coroutine setjmp buffer (saves scratch FP regs)
         (0x8CFFFF80, 0x8CFFFF84),   # dead macl spilled by 0x8C084500 prologue before mid-frame BeginFrame
+        (0x8CFFFF8C, 0x8CFFFF90),   # 4-byte uninitialized padding at r14+40 of 0x8C05D160's 44-byte frame (40-byte surface desc)
     ),
     # SoundFileRead (0x8C0D2D20) reads a trailing partial GD-ROM sector via gdFsRead into a 2080-byte
     # buffer on its own stack; check.c ignores event/HLE writes inside [low, stack), so SoundFileRead
-    # and its direct callers SOUND_AmFileIoCallback / SOUND_InitAudio64 are verified by `runs` & `rewind`.
-    waits=(0x8C0D2D20, 0x8C0D3100, 0x8C0D35C0),
+    # and its callers that load non-sector-aligned files via Audio64 are verified by `runs` & `rewind`.
+    waits=(
+        0x8C0D2D20, 0x8C0D3100, 0x8C0D3200, 0x8C0D35C0, 0x8C0D3A20,
+        0x8C0D4500, 0x8C0D4640, 0x8C0D47C0, 0x8C0D4840, 0x8C0D4D20, 0x8C0D4F60, 0x8C0D54A0,
+    ),
 )
 
 

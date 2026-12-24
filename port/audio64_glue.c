@@ -1,89 +1,21 @@
-/* OpenMagicalRacingTour's port: Dreamcast Audio64 voice queue, file I/O, and platform glue.
+/* OpenMagicalRacingTour's port: Dreamcast Audio64 voice queue, file I/O, and stream glue.
  *
- * Covers the low-level Audio64 voice scheduler, 44-voice slot pool, GD-ROM file I/O callbacks,
- * interrupt/DMA/memory callbacks, and Audio64 driver initialization (0x8C0D20E0..0x8C0D35C0).
+ * Covers the complete low-level Audio64 bridge (0x8C0D20E0..0x8C0D41A0, 59 routines):
+ *   - Intrusive voice lists and 44-voice budgeted scheduler (0x8C0D20E0..0x8C0D2BC0)
+ *   - SoundFile GD-ROM I/O and Audio64 platform callbacks/init (0x8C0D2CC0..0x8C0D35C0)
+ *   - 4-slot Audio64 stream pool and music/jingle stream playback (0x8C0D3720..0x8C0D41A0)
  *
  * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
  */
-#include "mrt_port.h"
-
-/* ---- Guest globals --------------------------------------------------------------------------- */
-
-#define MRT_VBLANK_COUNT_ADDR       0x8C1238C0u
-#define MRT_SND_DSP_ENABLED_ADDR    0x8C191190u
-#define MRT_SND_BANK_TABLE0_ADDR    0x8C191238u
-#define MRT_SND_BANK_TABLE1_ADDR    0x8C19123Cu
-#define MRT_SND_MAIN_BANK_ADDR      0x8C191248u
-#define MRT_SND_BUDGET_MAX_ADDR     0x8C191284u
-#define MRT_SND_COST_STOP_ADDR      0x8C19128Cu
-#define MRT_SND_COST_START_ADDR     0x8C191290u
-#define MRT_SND_COST_UPDATE_ADDR    0x8C191294u
-#define MRT_SND_UPDATE_TTL_ADDR     0x8C191298u
-#define MRT_SND_PLAY_TTL_ADDR       0x8C19129Cu
-#define MRT_SND_QUEUE_TTL_ADDR      0x8C1912A0u
-#define MRT_SND_HOLD_ACTIVE_ADDR    0x8C1912A4u
-
-#define MRT_SND_STOP_LIST_ADDR      0x8C1D0704u
-#define MRT_SND_FD_TABLE_ADDR       0x8C1D1730u /* uint32_t[32] GD-ROM handles */
-#define MRT_SND_VOICES_ADDR         0x8C1D17B0u /* mrt_snd_voice[44] (0x1600 bytes) */
-#define MRT_SND_CONFLICT_VOICE_ADDR 0x8C1D37B0u
-#define MRT_SND_START_LIST_ADDR     0x8C1D37B8u
-#define MRT_SND_UNLINK_ERR_ADDR     0x8C1D37C8u
-#define MRT_SND_BUDGET_USED_ADDR    0x8C1D3804u
-#define MRT_SND_UPDATE_LIST_ADDR    0x8C1D3808u
-#define MRT_SND_AM_ERROR_PTR_ADDR   0x8C1D3810u
-#define MRT_SND_FREE_LIST_ADDR      0x8C1D3818u
-#define MRT_SND_PORT_MAP_ADDR       0x8C1D3824u /* mrt_snd_voice*[64] */
-#define MRT_SND_AC_ERROR_PTR_ADDR   0x8C1D3924u
+#include "b7_sound.h"
 
 #define MRT_SND_VOICE_COUNT         44u
 #define MRT_SND_VOICE_STRIDE        128u
 #define MRT_SND_FD_COUNT            32u
+#define MRT_SND_STREAM_POOL_COUNT   4u
+#define MRT_SND_STREAM_POOL_STRIDE  1032u
 
-/* ---- Library & callback entry addresses ------------------------------------------------------ */
-
-#define LIB_GDFS_CLOSE              0x8C04439Cu
-#define LIB_GDFS_GET_FILE_SIZE      0x8C0443D4u
-#define LIB_GDFS_SEEK               0x8C044422u
-#define LIB_GDFS_READ               0x8C0444C6u
-#define LIB_GDFS_OPEN               0x8C044C7Eu
-#define LIB_SY_CHAIN_ADD            0x8C0489E8u
-#define LIB_SY_CHAIN_DELETE         0x8C048CF0u
-#define LIB_SY_MALLOC               0x8C0495EEu
-#define LIB_SY_FREE                 0x8C0496A0u
-
-#define LIB_AC_DMA_INSTALL_ALT      0x8C0DAD20u
-#define LIB_AC_ERROR_SET            0x8C0DAE2Cu
-#define LIB_AC_ERROR_GET_LAST       0x8C0DAEBAu
-#define LIB_AC_INT_SET_MSG_MODE     0x8C0DBA26u
-#define LIB_AC_INT_INSTALL_RELEASE  0x8C0DBA4Cu
-#define LIB_AC_INT_INSTALL_ATTACH   0x8C0DBA60u
-#define LIB_AC_INT_SET_CHAIN_ID     0x8C0DBAA4u
-#define LIB_AC_DIGI_SET_PITCH       0x8C0DC726u
-#define LIB_AM_ERROR_GET_LAST       0x8C0DE232u
-#define LIB_AM_GET_DRV_FILENAME     0x8C0DF080u
-#define LIB_AM_SELECT_DRIVER        0x8C0DF0FCu
-#define LIB_AM_INIT                 0x8C0DF244u
-#define LIB_AM_FILE_GET_SIZE        0x8C0DF568u
-#define LIB_AM_FILE_INSTALL_CB      0x8C0DF5A0u
-#define LIB_AM_MEM_ALLOC            0x8C0DFAE8u
-#define LIB_AM_MEM_FREE             0x8C0DFB12u
-#define LIB_AM_MEM_INSTALL_CB       0x8C0DFB44u
-#define LIB_AM_SND_SET_FX_BUSS      0x8C0DFC2Au
-#define LIB_AM_SND_RELEASE_VOICE    0x8C0DFD32u
-#define LIB_AM_SND_FETCH_SAMPLE     0x8C0DFDE2u
-#define LIB_AM_SND_ALLOC_VOICE      0x8C0DFF58u
-#define LIB_AM_SND_SET_VOLUME       0x8C0E012Au
-#define LIB_AM_SND_SET_PAN          0x8C0E017Cu
-#define LIB_AM_SND_STOP             0x8C0E0278u
-#define LIB_AM_SND_PLAY_RAW         0x8C0E04B2u
-#define LIB_AM_STREAM_INSTALL_IO    0x8C0E27ECu
-#define LIB_SY_G2_DMA_SUSPEND       0x8C0E3B1Cu
-#define LIB_SY_G2_DMA_RESUME        0x8C0E3BCCu
-#define LIB_MEMCPY                  0x8C0E47B0u
-#define LIB_MEMSET                  0x8C0E4870u
-#define LIB_UDIVSI3                 0x8C0E8448u
-
+/* Callback addresses in 1ST_READ.BIN */
 #define CB_VOICE_END                0x8C0D2560u
 #define CB_AM_FILE_IO               0x8C0D3100u
 #define CB_AM_STREAM_IO             0x8C0D3200u
@@ -92,6 +24,12 @@
 #define CB_AC_DMA_TRANSFER          0x8C0D34A0u
 #define CB_AM_MEM_ALLOC             0x8C0D3540u
 #define CB_AM_MEM_FREE              0x8C0D35A0u
+#define CB_STREAM_LOOP_0            0x8C0D3D80u
+#define CB_STREAM_LOOP_3            0x8C0D3DC0u
+#define CB_STREAM_NEXT_1            0x8C0D3E00u
+#define CB_STREAM_LOOP_4            0x8C0D3FA0u
+#define CB_STREAM_NEXT_2            0x8C0D3FE0u
+#define CB_STREAM_STOP_5            0x8C0D4160u
 
 /* Error message strings in 1ST_READ.BIN rodata */
 #define STR_REWIND_FD_NULL          0x8C11CBCCu
@@ -139,28 +77,15 @@ typedef struct {
 
 _Static_assert(sizeof(mrt_snd_voice) == 128, "mrt_snd_voice must be 128 bytes");
 
-/* ---- Thin library call wrappers -------------------------------------------------------------- */
+typedef struct {
+    uint32_t ram_buf;       /* +0x00 */
+    uint32_t size;          /* +0x04 */
+    uint32_t aica_buf;      /* +0x08 */
+    uint32_t stream;        /* +0x0C */
+    uint32_t pad_10;        /* +0x10 */
+} mrt_pcm_slot;
 
-static void call_memset(kr_ctx *c, uint32_t dst, uint32_t val, uint32_t len) {
-    c->r[4] = dst;
-    c->r[5] = val;
-    c->r[6] = len;
-    CALL(LIB_MEMSET);
-}
-
-static void call_memcpy(kr_ctx *c, uint32_t dst, uint32_t src, uint32_t len) {
-    c->r[4] = dst;
-    c->r[5] = src;
-    c->r[6] = len;
-    CALL(LIB_MEMCPY);
-}
-
-static uint32_t call_udivsi3(kr_ctx *c, uint32_t num, uint32_t den) {
-    c->r[4] = num;
-    c->r[5] = den;
-    CALL(LIB_UDIVSI3);
-    return c->fpul;
-}
+_Static_assert(sizeof(mrt_pcm_slot) == 20, "mrt_pcm_slot must be 20 bytes");
 
 static void call_ac_error_set(kr_ctx *c, uint32_t code, uint32_t msg) {
     c->r[4] = code;
@@ -168,10 +93,7 @@ static void call_ac_error_set(kr_ctx *c, uint32_t code, uint32_t msg) {
     CALL(LIB_AC_ERROR_SET);
 }
 
-/* ---- Forward declarations -------------------------------------------------------------------- */
-
 static void sound_voice_free(kr_ctx *c, uint32_t voice_addr);
-static void sound_voice_queue_stop(kr_ctx *c, uint32_t voice_addr);
 
 /* ---- Voice list & pool management (0x8C0D20E0..0x8C0D2BC0) ----------------------------------- */
 
@@ -316,7 +238,7 @@ static void sound_voice_free(kr_ctx *c, uint32_t voice_addr) {
     FRAME(16);
     if (*VIEW(uint32_t, voice_addr + 0x08u) != 0u) return;
 
-    call_memset(c, voice_addr + 0x40u, 0u, 64u);
+    b7_call_memset(c, voice_addr + 0x40u, 0u, 64u);
     sound_voice_bump_handle(c, voice_addr);
     sound_list_push_tail(c, MRT_SND_FREE_LIST_ADDR, voice_addr);
     mrt_snd_voice *v = EDIT(mrt_snd_voice, voice_addr);
@@ -327,7 +249,7 @@ static void sound_voice_free(kr_ctx *c, uint32_t voice_addr) {
 PORT(8c0d22c0) { sound_voice_free(c, c->r[4]); }
 
 /* 0x8C0D2320: allocate a voice from the free list (or 0 if none) */
-static uint32_t sound_voice_alloc(kr_ctx *c) {
+uint32_t b7_snd_voice_alloc(kr_ctx *c) {
     ENTER(0x8c0d2320u);
     FRAME(8);
     uint32_t voice_addr = sound_list_pop_head(c, MRT_SND_FREE_LIST_ADDR);
@@ -336,17 +258,17 @@ static uint32_t sound_voice_alloc(kr_ctx *c) {
     }
     return voice_addr;
 }
-PORT(8c0d2320) { c->r[0] = sound_voice_alloc(c); }
+PORT(8c0d2320) { c->r[0] = b7_snd_voice_alloc(c); }
 
 /* 0x8C0D2360: initialize all 4 voice queues and the 44-slot voice pool */
-static void sound_voice_pool_init(kr_ctx *c) {
+void b7_snd_voice_pool_init(kr_ctx *c) {
     ENTER(0x8c0d2360u);
     FRAME(32);
     sound_list_init(c, MRT_SND_FREE_LIST_ADDR);
     sound_list_init(c, MRT_SND_START_LIST_ADDR);
     sound_list_init(c, MRT_SND_STOP_LIST_ADDR);
     sound_list_init(c, MRT_SND_UPDATE_LIST_ADDR);
-    call_memset(c, MRT_SND_VOICES_ADDR, 0u, MRT_SND_VOICE_COUNT * MRT_SND_VOICE_STRIDE);
+    b7_call_memset(c, MRT_SND_VOICES_ADDR, 0u, MRT_SND_VOICE_COUNT * MRT_SND_VOICE_STRIDE);
 
     uint32_t voice_addr = MRT_SND_VOICES_ADDR;
     for (uint32_t i = 0u; i < MRT_SND_VOICE_COUNT; i++) {
@@ -358,15 +280,15 @@ static void sound_voice_pool_init(kr_ctx *c) {
         if (i + 1u < MRT_SND_VOICE_COUNT) SPEND(16);
     }
 }
-PORT(8c0d2360) { sound_voice_pool_init(c); }
+PORT(8c0d2360) { b7_snd_voice_pool_init(c); }
 
 /* 0x8C0D2420: look up a voice slot by handle (returns 0 on stale handle) */
-static uint32_t sound_voice_lookup(kr_ctx *c, uint32_t handle) {
+uint32_t b7_snd_voice_lookup(kr_ctx *c, uint32_t handle) {
     ENTER(0x8c0d2420u);
     uint32_t voice_addr = MRT_SND_VOICES_ADDR + ((handle & 63u) << 7);
     return (*VIEW(uint32_t, voice_addr + 0x10u) == handle) ? voice_addr : 0u;
 }
-PORT(8c0d2420) { c->r[0] = sound_voice_lookup(c, c->r[4]); }
+PORT(8c0d2420) { c->r[0] = b7_snd_voice_lookup(c, c->r[4]); }
 
 /* 0x8C0D2460: execute a queued voice stop via amSoundStop */
 static void sound_voice_exec_stop(kr_ctx *c, uint32_t voice_addr) {
@@ -396,7 +318,7 @@ static void sound_voice_exec_update(kr_ctx *c, uint32_t voice_addr) {
     c->r[5] = v->volume;
     CALL(LIB_AM_SND_SET_VOLUME);
     if (c->r[0] == 0u) {
-        sound_voice_queue_stop(c, voice_addr);
+        b7_snd_voice_queue_stop(c, voice_addr);
         return;
     }
 
@@ -404,7 +326,7 @@ static void sound_voice_exec_update(kr_ctx *c, uint32_t voice_addr) {
     c->r[5] = *VIEW(uint32_t, voice_addr + 0x28u);
     CALL(LIB_AM_SND_SET_PAN);
     if (c->r[0] == 0u) {
-        sound_voice_queue_stop(c, voice_addr);
+        b7_snd_voice_queue_stop(c, voice_addr);
         return;
     }
 
@@ -443,7 +365,7 @@ static void sound_voice_exec_start(kr_ctx *c, uint32_t voice_addr) {
     }
 
     uint32_t am_addr = voice_addr + 0x40u;
-    call_memset(c, am_addr, 0u, 64u);
+    b7_call_memset(c, am_addr, 0u, 64u);
 
     c->r[4] = *VIEW(uint32_t, voice_addr + 0x14u);
     c->r[5] = *VIEW(uint32_t, voice_addr + 0x18u);
@@ -521,7 +443,7 @@ static void sound_voice_exec_start(kr_ctx *c, uint32_t voice_addr) {
 PORT(8c0d25a0) { sound_voice_exec_start(c, c->r[4]); }
 
 /* 0x8C0D2700: invalidate voice handle and queue stop (or free immediately if inactive) */
-static void sound_voice_queue_stop(kr_ctx *c, uint32_t voice_addr) {
+void b7_snd_voice_queue_stop(kr_ctx *c, uint32_t voice_addr) {
     ENTER(0x8c0d2700u);
     FRAME(12);
     sound_voice_bump_handle(c, voice_addr);
@@ -535,10 +457,10 @@ static void sound_voice_queue_stop(kr_ctx *c, uint32_t voice_addr) {
         sound_voice_free(c, voice_addr);
     }
 }
-PORT(8c0d2700) { sound_voice_queue_stop(c, c->r[4]); }
+PORT(8c0d2700) { b7_snd_voice_queue_stop(c, c->r[4]); }
 
 /* 0x8C0D27C0: test whether a voice is actively playing (and reap if finished) */
-static uint32_t sound_voice_is_active(kr_ctx *c, uint32_t voice_addr) {
+uint32_t b7_snd_voice_is_active(kr_ctx *c, uint32_t voice_addr) {
     ENTER(0x8c0d27c0u);
     FRAME(8);
     const mrt_snd_voice *v = VIEW(mrt_snd_voice, voice_addr);
@@ -550,12 +472,12 @@ static uint32_t sound_voice_is_active(kr_ctx *c, uint32_t voice_addr) {
     }
     return 0u;
 }
-PORT(8c0d27c0) { c->r[0] = sound_voice_is_active(c, c->r[4]); }
+PORT(8c0d27c0) { c->r[0] = b7_snd_voice_is_active(c, c->r[4]); }
 
 /* 0x8C0D2800: configure voice parameters and enqueue onto the start list */
-static uint32_t sound_voice_queue_start(kr_ctx *c, uint32_t voice_addr, uint32_t bank,
-                                        uint32_t entry_idx, uint32_t vol, uint32_t pan,
-                                        uint32_t pitch, uint32_t prio, uint32_t fx_level) {
+uint32_t b7_snd_voice_queue_start(kr_ctx *c, uint32_t voice_addr, uint32_t bank,
+                                  uint32_t entry_idx, uint32_t vol, uint32_t pan,
+                                  uint32_t pitch, uint32_t prio, uint32_t fx_level) {
     ENTER(0x8c0d2800u);
     FRAME(28);
     sound_voice_bump_handle(c, voice_addr);
@@ -580,12 +502,12 @@ static uint32_t sound_voice_queue_start(kr_ctx *c, uint32_t voice_addr, uint32_t
 }
 PORT(8c0d2800) {
     const uint32_t *args = VIEW(uint32_t, c->r[15]);
-    c->r[0] = sound_voice_queue_start(c, c->r[4], c->r[5], c->r[6], c->r[7],
-                                      args[0], args[1], args[2], args[3]);
+    c->r[0] = b7_snd_voice_queue_start(c, c->r[4], c->r[5], c->r[6], c->r[7],
+                                       args[0], args[1], args[2], args[3]);
 }
 
 /* 0x8C0D28A0: refresh voice TTL and enqueue onto the update list if idle */
-static uint32_t sound_voice_queue_update(kr_ctx *c, uint32_t voice_addr) {
+uint32_t b7_snd_voice_queue_update(kr_ctx *c, uint32_t voice_addr) {
     ENTER(0x8c0d28a0u);
     FRAME(12);
     *EDIT(uint32_t, voice_addr + 0x1Cu) = *VIEW(uint32_t, MRT_VBLANK_COUNT_ADDR) +
@@ -596,17 +518,17 @@ static uint32_t sound_voice_queue_update(kr_ctx *c, uint32_t voice_addr) {
     }
     return *VIEW(uint32_t, voice_addr + 0x10u);
 }
-PORT(8c0d28a0) { c->r[0] = sound_voice_queue_update(c, c->r[4]); }
+PORT(8c0d28a0) { c->r[0] = b7_snd_voice_queue_update(c, c->r[4]); }
 
 /* 0x8C0D2900: stop every allocated voice and return how many were active */
-static uint32_t sound_stop_all_voices(kr_ctx *c) {
+uint32_t b7_snd_stop_all_voices(kr_ctx *c) {
     ENTER(0x8c0d2900u);
     FRAME(32);
     uint32_t count = 0u;
     uint32_t voice_addr = MRT_SND_VOICES_ADDR;
     for (uint32_t i = 0u; i < MRT_SND_VOICE_COUNT; i++) {
         if (*VIEW(uint32_t, voice_addr + 0x08u) == 0u) {
-            sound_voice_queue_stop(c, voice_addr);
+            b7_snd_voice_queue_stop(c, voice_addr);
             count++;
         }
         voice_addr += MRT_SND_VOICE_STRIDE;
@@ -614,10 +536,10 @@ static uint32_t sound_stop_all_voices(kr_ctx *c) {
     }
     return count;
 }
-PORT(8c0d2900) { c->r[0] = sound_stop_all_voices(c); }
+PORT(8c0d2900) { c->r[0] = b7_snd_stop_all_voices(c); }
 
 /* 0x8C0D2960: per-frame voice reaper and budgeted stop/start/update queue pump */
-static void sound_process_voice_queues(kr_ctx *c) {
+void b7_snd_process_voice_queues(kr_ctx *c) {
     ENTER(0x8c0d2960u);
     FRAME(32);
     uint32_t voice_addr = MRT_SND_VOICES_ADDR;
@@ -629,7 +551,7 @@ static void sound_process_voice_queues(kr_ctx *c) {
             } else if ((v->playing == 0u ||
                         *VIEW(uint32_t, MRT_VBLANK_COUNT_ADDR) > v->expire_frame) &&
                        *VIEW(uint32_t, MRT_SND_HOLD_ACTIVE_ADDR) == 0u) {
-                sound_voice_queue_stop(c, voice_addr);
+                b7_snd_voice_queue_stop(c, voice_addr);
             }
         }
         voice_addr += MRT_SND_VOICE_STRIDE;
@@ -679,7 +601,7 @@ static void sound_process_voice_queues(kr_ctx *c) {
         }
     }
 }
-PORT(8c0d2960) { sound_process_voice_queues(c); }
+PORT(8c0d2960) { b7_snd_process_voice_queues(c); }
 
 /* 0x8C0D2AE0: spin until the VBlank counter advances */
 static void sound_wait_vblank(kr_ctx *c) {
@@ -692,18 +614,18 @@ static void sound_wait_vblank(kr_ctx *c) {
 PORT(8c0d2ae0) { sound_wait_vblank(c); }
 
 /* 0x8C0D2B00: drain all active voices across VBlanks */
-static void sound_drain_all_voices(kr_ctx *c) {
+void b7_snd_drain_all_voices(kr_ctx *c) {
     ENTER(0x8c0d2b00u);
     FRAME(20);
     for (;;) {
-        if (sound_stop_all_voices(c) == 0u) break;
+        if (b7_snd_stop_all_voices(c) == 0u) break;
         sound_wait_vblank(c);
-        sound_process_voice_queues(c);
+        b7_snd_process_voice_queues(c);
         SPEND(10);
     }
     sound_wait_vblank(c);
 }
-PORT(8c0d2b00) { sound_drain_all_voices(c); }
+PORT(8c0d2b00) { b7_snd_drain_all_voices(c); }
 
 /* 0x8C0D2B80: find a free GD-ROM file descriptor slot (0..31) */
 static uint32_t sound_fd_alloc(kr_ctx *c, uint32_t out_idx_addr) {
@@ -768,10 +690,10 @@ static uint32_t sound_file_read(kr_ctx *c, uint32_t fd_idx, uint32_t buf, uint32
         return 0u;
     }
 
-    uint32_t full_sectors = call_udivsi3(c, size, 2048u);
+    uint32_t full_sectors = b7_call_udivsi3(c, size, 2048u);
     uint32_t rem = size - full_sectors * 2048u;
     uint32_t rounded = rem != 0u ? (size - rem) + 2048u : size;
-    uint32_t total_sectors = call_udivsi3(c, rounded, 2048u);
+    uint32_t total_sectors = b7_call_udivsi3(c, rounded, 2048u);
 
     if (rem == 0u) {
         c->r[4] = *VIEW(uint32_t, MRT_SND_FD_TABLE_ADDR + (fd_idx << 2));
@@ -784,7 +706,7 @@ static uint32_t sound_file_read(kr_ctx *c, uint32_t fd_idx, uint32_t buf, uint32
     }
 
     uint32_t scratch_base = IN_FRAME(0);
-    call_memset(c, scratch_base, 0u, rem);
+    b7_call_memset(c, scratch_base, 0u, rem);
     uint32_t whole = total_sectors - 1u;
     c->r[4] = *VIEW(uint32_t, MRT_SND_FD_TABLE_ADDR + (fd_idx << 2));
     c->r[5] = whole;
@@ -808,7 +730,7 @@ static uint32_t sound_file_read(kr_ctx *c, uint32_t fd_idx, uint32_t buf, uint32
         return 0u;
     }
 
-    call_memcpy(c, buf + (whole << 11), aligned, rem);
+    b7_call_memcpy(c, buf + (whole << 11), aligned, rem);
     return 1u;
 }
 PORT(8c0d2d20) { c->r[0] = sound_file_read(c, c->r[4], c->r[5], c->r[6]); }
@@ -1026,7 +948,7 @@ static uint32_t sound_am_mem_alloc_callback(kr_ctx *c, uint32_t out_raw, uint32_
     CALL(LIB_SY_MALLOC);
     uint32_t raw = c->r[0];
     if (raw == 0u) return 0u;
-    uint32_t q = call_udivsi3(c, raw, align);
+    uint32_t q = b7_call_udivsi3(c, raw, align);
     *EDIT(uint32_t, out_raw) = raw;
     *EDIT(uint32_t, out_aligned) = q * align + align;
     return 1u;
@@ -1046,7 +968,7 @@ static uint32_t sound_am_mem_free_callback(kr_ctx *c, uint32_t ptr) {
 PORT(8c0d35a0) { c->r[0] = sound_am_mem_free_callback(c, c->r[4]); }
 
 /* 0x8C0D35C0: SOUND_InitAudio64(msg_mode) */
-static uint32_t sound_init_audio64(kr_ctx *c, uint32_t msg_mode) {
+uint32_t b7_snd_init_audio64(kr_ctx *c, uint32_t msg_mode) {
     ENTER(0x8c0d35c0u);
     FRAME(24);
     uint32_t size_var = IN_FRAME(0);
@@ -1113,4 +1035,598 @@ static uint32_t sound_init_audio64(kr_ctx *c, uint32_t msg_mode) {
     CALL(LIB_AM_MEM_FREE);
     return 1u;
 }
-PORT(8c0d35c0) { c->r[0] = sound_init_audio64(c, c->r[4]); }
+PORT(8c0d35c0) { c->r[0] = b7_snd_init_audio64(c, c->r[4]); }
+
+/* ---- Audio64 stream pool & music/jingle playback (0x8C0D3720..0x8C0D41A0) -------------------- */
+
+/* 0x8C0D3720: shut down Audio64 driver */
+void b7_snd_shutdown_audio64(kr_ctx *c) {
+    ENTER(0x8c0d3720u);
+    FRAME(8);
+    CALL(LIB_AM_SHUTDOWN);
+}
+PORT(8c0d3720) { b7_snd_shutdown_audio64(c); }
+
+/* 0x8C0D3740: query whether an Audio64 stream is playing */
+static uint32_t sound_stream_playing(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3740u);
+    FRAME(8);
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_PLAYING);
+    return c->r[0];
+}
+PORT(8c0d3740) { c->r[0] = sound_stream_playing(c, c->r[4]); }
+
+/* 0x8C0D3760: find pool index (0..3) of a stream struct */
+static uint32_t sound_stream_find_index(kr_ctx *c, uint32_t stream, uint32_t out_idx_addr) {
+    ENTER(0x8c0d3760u);
+    uint32_t addr = MRT_SND_STREAM_POOL_ADDR;
+    for (uint32_t i = 0u; i < MRT_SND_STREAM_POOL_COUNT; i++) {
+        if (stream == addr) {
+            *EDIT(uint32_t, out_idx_addr) = i;
+            return 1u;
+        }
+        addr += MRT_SND_STREAM_POOL_STRIDE;
+        if (i + 1u < MRT_SND_STREAM_POOL_COUNT) SPEND(10);
+    }
+    return 0u;
+}
+PORT(8c0d3760) { c->r[0] = sound_stream_find_index(c, c->r[4], c->r[5]); }
+
+/* 0x8C0D37A0: allocate a free stream slot from the 4-entry pool */
+static uint32_t sound_stream_alloc(kr_ctx *c, uint32_t out_stream_addr) {
+    ENTER(0x8c0d37a0u);
+    uint32_t addr = MRT_SND_STREAM_POOL_ADDR;
+    for (uint32_t i = 0u; i < MRT_SND_STREAM_POOL_COUNT; i++) {
+        if (*VIEW(uint32_t, MRT_SND_STREAM_USED_ADDR + (i << 2)) == 0u) {
+            *EDIT(uint32_t, out_stream_addr) = addr;
+            *EDIT(uint32_t, MRT_SND_STREAM_USED_ADDR + (i << 2)) = 1u;
+            return 1u;
+        }
+        addr += MRT_SND_STREAM_POOL_STRIDE;
+        if (i + 1u < MRT_SND_STREAM_POOL_COUNT) SPEND(13);
+    }
+    return 0u;
+}
+PORT(8c0d37a0) { c->r[0] = sound_stream_alloc(c, c->r[4]); }
+
+/* 0x8C0D3800: release a stream slot back to the 4-entry pool */
+static uint32_t sound_stream_free(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3800u);
+    FRAME(16);
+    uint32_t idx_var = IN_FRAME(0);
+    *EDIT(uint32_t, idx_var) = 0u;
+    if (sound_stream_find_index(c, stream, idx_var) == 0u) return 0u;
+    uint32_t idx = *VIEW(uint32_t, idx_var);
+    *EDIT(uint32_t, MRT_SND_STREAM_USED_ADDR + (idx << 2)) = 0u;
+    return 1u;
+}
+PORT(8c0d3800) { c->r[0] = sound_stream_free(c, c->r[4]); }
+
+/* 0x8C0D3840: register an active stream pointer in the 4-entry active table */
+static uint32_t sound_stream_register(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3840u);
+    for (uint32_t i = 0u; i < MRT_SND_STREAM_POOL_COUNT; i++) {
+        if (*VIEW(uint32_t, MRT_SND_ACTIVE_STREAMS_ADDR + (i << 2)) == 0u) {
+            *EDIT(uint32_t, MRT_SND_ACTIVE_STREAMS_ADDR + (i << 2)) = stream;
+            return 1u;
+        }
+        if (i + 1u < MRT_SND_STREAM_POOL_COUNT) SPEND(11);
+    }
+    return 0u;
+}
+PORT(8c0d3840) { c->r[0] = sound_stream_register(c, c->r[4]); }
+
+/* 0x8C0D3880: unregister an active stream pointer from the 4-entry active table */
+static uint32_t sound_stream_unregister(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3880u);
+    for (uint32_t i = 0u; i < MRT_SND_STREAM_POOL_COUNT; i++) {
+        if (*VIEW(uint32_t, MRT_SND_ACTIVE_STREAMS_ADDR + (i << 2)) == stream) {
+            *EDIT(uint32_t, MRT_SND_ACTIVE_STREAMS_ADDR + (i << 2)) = 0u;
+            return 1u;
+        }
+        if (i + 1u < MRT_SND_STREAM_POOL_COUNT) SPEND(11);
+    }
+    return 0u;
+}
+PORT(8c0d3880) { c->r[0] = sound_stream_unregister(c, c->r[4]); }
+
+/* 0x8C0D38C0: pump Audio64 stream stereo service for all active streams */
+void b7_snd_stream_update_all(kr_ctx *c) {
+    ENTER(0x8c0d38c0u);
+    FRAME(24);
+    for (uint32_t i = 0u; i < MRT_SND_STREAM_POOL_COUNT; i++) {
+        uint32_t stream = *VIEW(uint32_t, MRT_SND_ACTIVE_STREAMS_ADDR + (i << 2));
+        if (stream != 0u) {
+            c->r[4] = stream;
+            CALL(LIB_AM_STREAM_STEREO_UPDATE);
+        }
+        if (i + 1u < MRT_SND_STREAM_POOL_COUNT) SPEND(8);
+    }
+    /* Match loop exit `cmp/hi #3, r8` leaving T=1; caller 0x8C0D4FE0 reads SR immediately after. */
+    c->t = 1u;
+}
+PORT(8c0d38c0) { b7_snd_stream_update_all(c); }
+
+/* 0x8C0D3900: stop, close, unregister, and free a file-backed stream */
+void b7_snd_stream_close_and_free(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3900u);
+    FRAME(16);
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    if (sound_stream_playing(c, stream) == 1u) {
+        c->r[4] = stream;
+        CALL(LIB_AM_STREAM_STOP);
+    }
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_CLOSE);
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    if (sound_stream_unregister(c, stream) != 0u) {
+        sound_stream_free(c, stream);
+    }
+}
+PORT(8c0d3900) { b7_snd_stream_close_and_free(c, c->r[4]); }
+
+/* 0x8C0D3980: stop, unregister, and free a memory-backed stream */
+void b7_snd_stream_stop_and_free(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3980u);
+    FRAME(16);
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    if (sound_stream_playing(c, stream) == 1u) {
+        c->r[4] = stream;
+        CALL(LIB_AM_STREAM_STOP);
+    }
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    if (sound_stream_unregister(c, stream) != 0u) {
+        sound_stream_free(c, stream);
+    }
+}
+PORT(8c0d3980) { b7_snd_stream_stop_and_free(c, c->r[4]); }
+
+/* 0x8C0D3A00: set Audio64 stream chunk size */
+void b7_snd_stream_set_chunk(kr_ctx *c, uint32_t chunk) {
+    ENTER(0x8c0d3a00u);
+    *EDIT(uint32_t, MRT_SND_STREAM_CHUNK_ADDR) = chunk;
+}
+PORT(8c0d3a00) { b7_snd_stream_set_chunk(c, c->r[4]); }
+
+/* 0x8C0D3A20: allocate, open, prime, and register a file-backed Audio64 stream */
+uint32_t b7_snd_stream_open_file(kr_ctx *c, uint32_t filename, uint32_t vol, uint32_t pan,
+                                 uint32_t ram_buf, uint32_t aica_buf, uint32_t user_cb) {
+    ENTER(0x8c0d3a20u);
+    FRAME(40);
+    uint32_t idx_var = IN_FRAME(0);
+    uint32_t stream_var = IN_FRAME(4);
+    *EDIT(uint32_t, stream_var) = 0u;
+    *EDIT(uint32_t, idx_var) = 0u;
+
+    if (sound_stream_alloc(c, stream_var) == 0u) return 0u;
+    uint32_t stream = *VIEW(uint32_t, stream_var);
+
+    if (sound_stream_find_index(c, stream, idx_var) == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+    uint32_t play_buf = *VIEW(uint32_t, MRT_SND_STREAM_PLAY_ADDR + (*VIEW(uint32_t, idx_var) << 2));
+
+    c->r[4] = stream;
+    c->r[5] = filename;
+    CALL(LIB_AM_STREAM_INIT);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    uint32_t chunk = *VIEW(uint32_t, MRT_SND_STREAM_CHUNK_ADDR);
+    c->r[4] = stream;
+    c->r[5] = chunk + chunk;
+    c->r[6] = chunk;
+    CALL(LIB_AM_STREAM_SET_BUFSIZES);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    b7_snd_update(c);
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_OPEN_DISPATCH);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    c->r[5] = ram_buf;
+    c->r[6] = aica_buf;
+    CALL(LIB_AM_STREAM_SET_BUFS);
+    if (c->r[0] == 0u) {
+        c->r[4] = stream;
+        CALL(LIB_AM_STREAM_CLOSE);
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_ALLOC_VOICES);
+    if (c->r[0] == 0u) {
+        c->r[4] = stream;
+        CALL(LIB_AM_STREAM_CLOSE);
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    if (user_cb != 0u) {
+        c->r[4] = stream;
+        c->r[5] = user_cb;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+        if (c->r[0] == 0u) goto fail_release;
+    }
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_PRIME);
+    if (c->r[0] == 0u) goto fail_release;
+
+    c->r[4] = stream;
+    c->r[5] = play_buf;
+    CALL(LIB_AM_STREAM_SET_PLAYBUF);
+    if (c->r[0] == 0u) goto fail_release;
+
+    c->r[4] = stream;
+    c->r[5] = vol & 0xFFu;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_VOL);
+
+    c->r[4] = stream;
+    c->r[5] = pan & 0xFFu;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_PAN);
+
+    if (sound_stream_register(c, stream) == 0u) goto fail_release;
+    return stream;
+
+fail_release:
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_CLOSE);
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_REL_VOICES);
+    sound_stream_free(c, stream);
+    return 0u;
+}
+PORT(8c0d3a20) {
+    const uint32_t *args = VIEW(uint32_t, c->r[15]);
+    c->r[0] = b7_snd_stream_open_file(c, c->r[4], c->r[5], c->r[6], c->r[7], args[0], args[1]);
+}
+
+/* 0x8C0D3BA0: allocate, initialize, prime, and register a memory-buffer Audio64 stream */
+uint32_t b7_snd_stream_open_buf(kr_ctx *c, uint32_t ram_buf, uint32_t size, uint32_t aica_buf,
+                                uint32_t vol, uint32_t pan, uint32_t rate, uint32_t bits,
+                                uint32_t channels, uint32_t user_cb) {
+    ENTER(0x8c0d3ba0u);
+    FRAME(40);
+    uint32_t idx_var = IN_FRAME(0);
+    uint32_t stream_var = IN_FRAME(4);
+    *EDIT(uint32_t, stream_var) = 0u;
+    *EDIT(uint32_t, idx_var) = 0u;
+
+    if (sound_stream_alloc(c, stream_var) == 0u) return 0u;
+    uint32_t stream = *VIEW(uint32_t, stream_var);
+
+    if (sound_stream_find_index(c, stream, idx_var) == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+    uint32_t play_buf = *VIEW(uint32_t, MRT_SND_STREAM_PLAY_ADDR + (*VIEW(uint32_t, idx_var) << 2));
+
+    uint32_t init_ok;
+    ON_STACK(8) {
+        uint32_t *sp = EDIT(uint32_t, c->r[15]);
+        sp[0] = bits;
+        sp[1] = channels;
+        c->r[4] = stream;
+        c->r[5] = ram_buf;
+        c->r[6] = size;
+        c->r[7] = rate;
+        CALL(LIB_AM_STREAM_INIT_BUF);
+        init_ok = c->r[0];
+    }
+    if (init_ok == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    c->r[5] = size;
+    c->r[6] = *VIEW(uint32_t, MRT_SND_STREAM_CHUNK_ADDR);
+    CALL(LIB_AM_STREAM_SET_BUFSIZES);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_OPEN_DISPATCH);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    c->r[5] = ram_buf;
+    c->r[6] = aica_buf;
+    CALL(LIB_AM_STREAM_SET_BUFS);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_ALLOC_VOICES);
+    if (c->r[0] == 0u) {
+        sound_stream_free(c, stream);
+        return 0u;
+    }
+
+    if (user_cb != 0u) {
+        c->r[4] = stream;
+        c->r[5] = user_cb;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+        if (c->r[0] == 0u) goto fail_release;
+    }
+
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_PRIME);
+    if (c->r[0] == 0u) goto fail_release;
+
+    c->r[4] = stream;
+    c->r[5] = play_buf;
+    CALL(LIB_AM_STREAM_SET_PLAYBUF);
+    if (c->r[0] == 0u) goto fail_release;
+
+    c->r[4] = stream;
+    c->r[5] = vol & 0xFFu;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_VOL);
+
+    c->r[4] = stream;
+    c->r[5] = pan & 0xFFu;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_PAN);
+
+    if (sound_stream_register(c, stream) == 0u) goto fail_release;
+    return stream;
+
+fail_release:
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_REL_VOICES);
+    sound_stream_free(c, stream);
+    return 0u;
+}
+PORT(8c0d3ba0) {
+    const uint32_t *args = VIEW(uint32_t, c->r[15]);
+    c->r[0] = b7_snd_stream_open_buf(c, c->r[4], c->r[5], c->r[6], c->r[7],
+                                     args[0], args[1], args[2], args[3], args[4]);
+}
+
+/* 0x8C0D3D20: apply stereo/mono pan and start an Audio64 stream */
+void b7_snd_stream_start_with_pan(kr_ctx *c, uint32_t stream) {
+    ENTER(0x8c0d3d20u);
+    FRAME(12);
+    c->r[4] = stream;
+    c->r[5] = (*VIEW(uint32_t, MRT_SND_STEREO_MODE_ADDR) == 0u) ? 127u : 64u;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_PAN);
+    c->r[4] = stream;
+    CALL(LIB_AM_STREAM_START);
+}
+PORT(8c0d3d20) { b7_snd_stream_start_with_pan(c, c->r[4]); }
+
+/* Helper shared by 0x8C0D3D80, 0x8C0D3DC0, 0x8C0D3FA0 */
+static uint32_t stream_rewind_and_restart(kr_ctx *c, uint32_t slot_stream_addr) {
+    c->r[4] = *VIEW(uint32_t, slot_stream_addr);
+    CALL(LIB_AM_STREAM_REWIND);
+    c->r[4] = *VIEW(uint32_t, slot_stream_addr);
+    CALL(LIB_AM_STREAM_PRIME);
+    c->r[4] = *VIEW(uint32_t, slot_stream_addr);
+    CALL(LIB_AM_STREAM_START);
+    return c->r[0];
+}
+
+/* 0x8C0D3D80: loop callback for PCM slot 0 (smallloop.pcm) */
+static uint32_t sound_stream_cb_loop0(kr_ctx *c) {
+    ENTER(0x8c0d3d80u);
+    FRAME(12);
+    return stream_rewind_and_restart(c, MRT_SND_PCM_SLOTS_ADDR + 0u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+}
+PORT(8c0d3d80) { c->r[0] = sound_stream_cb_loop0(c); }
+
+/* 0x8C0D3DC0: loop callback for PCM slot 3 (goldloop.pcm) */
+static uint32_t sound_stream_cb_loop3(kr_ctx *c) {
+    ENTER(0x8c0d3dc0u);
+    FRAME(12);
+    return stream_rewind_and_restart(c, MRT_SND_PCM_SLOTS_ADDR + 3u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+}
+PORT(8c0d3dc0) { c->r[0] = sound_stream_cb_loop3(c); }
+
+/* 0x8C0D3E00: transition callback from gold.pcm (slot 1) -> goldloop.pcm (slot 3) */
+static uint32_t sound_stream_cb_gold_next(kr_ctx *c) {
+    ENTER(0x8c0d3e00u);
+    FRAME(28);
+    const float scale72 = b7_bits_to_float(0x3F3851ECu);
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float music_scale = *VIEW(float, MRT_SND_MUSIC_SCALE_ADDR);
+    float f_mus = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    uint32_t v1 = b7_call_fixunssfsi(c, (f_mus * scale72) * music_scale);
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_master = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MASTER_VOL)) / 127.0f;
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_mus2 = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    int32_t v2 = kr_ftrc_f(((f_master * f_mus2) * scale72) * music_scale);
+    uint32_t vol = b7_snd_log_volume(c, v1, (uint32_t)v2);
+
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    uint32_t slot1_stream = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 1u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+    if (slot1_stream != 0u) {
+        b7_snd_stream_stop_and_free(c, slot1_stream);
+        *EDIT(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 1u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu) = 0u;
+    }
+    uint32_t slot3_addr = MRT_SND_PCM_SLOTS_ADDR + 3u * MRT_SND_PCM_SLOT_STRIDE;
+    b7_snd_stream_stop_and_free(c, *VIEW(uint32_t, slot3_addr + 0x0Cu));
+
+    uint32_t s;
+    ON_STACK(20) {
+        const mrt_pcm_slot *sl = VIEW(mrt_pcm_slot, slot3_addr);
+        s = b7_snd_stream_open_buf(c, sl->ram_buf, sl->size, sl->aica_buf,
+                                   127u, 64u, 0x5622u, 16u, 1u, 0u);
+    }
+    *EDIT(uint32_t, slot3_addr + 0x0Cu) = s;
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    c->r[4] = s;
+    c->r[5] = (*VIEW(int16_t, gt + GT_OFF_GAME_MODE) == 6) ? 0u : (vol & 0xFFu);
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_VOL);
+
+    b7_snd_stream_start_with_pan(c, *VIEW(uint32_t, slot3_addr + 0x0Cu));
+
+    c->r[4] = *VIEW(uint32_t, slot3_addr + 0x0Cu);
+    c->r[5] = CB_STREAM_LOOP_3;
+    CALL(LIB_AM_STREAM_SET_USER_CB);
+    return c->r[0];
+}
+PORT(8c0d3e00) { c->r[0] = sound_stream_cb_gold_next(c); }
+
+/* 0x8C0D3FA0: loop callback for PCM slot 4 (silverloop.pcm) */
+static uint32_t sound_stream_cb_loop4(kr_ctx *c) {
+    ENTER(0x8c0d3fa0u);
+    FRAME(12);
+    return stream_rewind_and_restart(c, MRT_SND_PCM_SLOTS_ADDR + 4u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+}
+PORT(8c0d3fa0) { c->r[0] = sound_stream_cb_loop4(c); }
+
+/* 0x8C0D3FE0: transition callback from silver.pcm (slot 2) -> silverloop.pcm (slot 4) */
+static uint32_t sound_stream_cb_silver_next(kr_ctx *c) {
+    ENTER(0x8c0d3fe0u);
+    FRAME(28);
+    const float scale72 = b7_bits_to_float(0x3F3851ECu);
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float music_scale = *VIEW(float, MRT_SND_MUSIC_SCALE_ADDR);
+    float f_mus = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    uint32_t v1 = b7_call_fixunssfsi(c, (f_mus * scale72) * music_scale);
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_master = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MASTER_VOL)) / 127.0f;
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_mus2 = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    int32_t v2 = kr_ftrc_f(((f_master * f_mus2) * scale72) * music_scale);
+    uint32_t vol = b7_snd_log_volume(c, v1, (uint32_t)v2);
+
+    uint32_t slot2_stream = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 2u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+    if (slot2_stream != 0u) {
+        b7_snd_stream_stop_and_free(c, slot2_stream);
+        *EDIT(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 2u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu) = 0u;
+    }
+    uint32_t slot4_addr = MRT_SND_PCM_SLOTS_ADDR + 4u * MRT_SND_PCM_SLOT_STRIDE;
+    b7_snd_stream_stop_and_free(c, *VIEW(uint32_t, slot4_addr + 0x0Cu));
+
+    uint32_t s;
+    ON_STACK(20) {
+        const mrt_pcm_slot *sl = VIEW(mrt_pcm_slot, slot4_addr);
+        s = b7_snd_stream_open_buf(c, sl->ram_buf, sl->size, sl->aica_buf,
+                                   127u, 64u, 0x5622u, 16u, 1u, 0u);
+    }
+    *EDIT(uint32_t, slot4_addr + 0x0Cu) = s;
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    c->r[4] = s;
+    c->r[5] = (*VIEW(int16_t, gt + GT_OFF_GAME_MODE) == 6) ? 0u : (vol & 0xFFu);
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_VOL);
+
+    b7_snd_stream_start_with_pan(c, *VIEW(uint32_t, slot4_addr + 0x0Cu));
+
+    c->r[4] = *VIEW(uint32_t, slot4_addr + 0x0Cu);
+    c->r[5] = CB_STREAM_LOOP_4;
+    CALL(LIB_AM_STREAM_SET_USER_CB);
+    return c->r[0];
+}
+PORT(8c0d3fe0) { c->r[0] = sound_stream_cb_silver_next(c); }
+
+/* 0x8C0D4160: SOUND_StreamUserCallback — stop PCM slot 5 (intro22.pcm) on completion */
+static uint32_t sound_stream_cb_stop5(kr_ctx *c) {
+    ENTER(0x8c0d4160u);
+    FRAME(8);
+    uint32_t s = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 5u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+    b7_snd_stream_stop_and_free(c, s);
+    return c->r[0];
+}
+PORT(8c0d4160) { c->r[0] = sound_stream_cb_stop5(c); }
+
+/* 0x8C0D41A0: start playback of preloaded PCM stream slot 0..9 */
+static void sound_play_pcm_slot(kr_ctx *c, uint32_t slot_idx) {
+    ENTER(0x8c0d41a0u);
+    FRAME(40);
+    const float scale72 = b7_bits_to_float(0x3F3851ECu);
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float music_scale = *VIEW(float, MRT_SND_MUSIC_SCALE_ADDR);
+    float f_mus = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    int32_t v1 = kr_ftrc_f((f_mus * scale72) * music_scale);
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_master = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MASTER_VOL)) / 127.0f;
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    float f_mus2 = b7_u32_to_float(*VIEW(uint32_t, gt + GT_OFF_MUSIC_VOL));
+    int32_t v2 = kr_ftrc_f(f_master * ((f_mus2 * scale72) * music_scale));
+    uint32_t vol = b7_snd_log_volume(c, (uint32_t)v1, (uint32_t)v2);
+
+    b7_snd_stream_set_chunk(c, 0x10000u);
+    CALL(LIB_AC_G2_WAIT_FIFO);
+
+    uint32_t slot_addr = MRT_SND_PCM_SLOTS_ADDR + slot_idx * MRT_SND_PCM_SLOT_STRIDE;
+    c->r[4] = *VIEW(uint32_t, slot_addr + 0x0Cu);
+    CALL(LIB_AM_STREAM_PLAYING);
+    if (c->r[0] != 0u) {
+        c->r[4] = *VIEW(uint32_t, slot_addr + 0x0Cu);
+        CALL(LIB_AM_STREAM_STOP);
+    }
+
+    CALL(LIB_AC_G2_WAIT_FIFO);
+    uint32_t s;
+    ON_STACK(20) {
+        const mrt_pcm_slot *sl = VIEW(mrt_pcm_slot, slot_addr);
+        s = b7_snd_stream_open_buf(c, sl->ram_buf, sl->size, sl->aica_buf,
+                                   127u, 64u, 0x5622u, 16u, 1u, 0u);
+    }
+    *EDIT(uint32_t, slot_addr + 0x0Cu) = s;
+
+    c->r[4] = s;
+    c->r[5] = vol & 0xFFu;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_VOL);
+
+    if (slot_idx == 0u) {
+        c->r[4] = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 0u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+        c->r[5] = CB_STREAM_LOOP_0;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+    } else if (slot_idx == 1u) {
+        c->r[4] = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 1u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+        c->r[5] = CB_STREAM_NEXT_1;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+    } else if (slot_idx == 2u) {
+        c->r[4] = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 2u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+        c->r[5] = CB_STREAM_NEXT_2;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+    } else if (slot_idx == 5u) {
+        c->r[4] = *VIEW(uint32_t, MRT_SND_PCM_SLOTS_ADDR + 5u * MRT_SND_PCM_SLOT_STRIDE + 0x0Cu);
+        c->r[5] = CB_STREAM_STOP_5;
+        CALL(LIB_AM_STREAM_SET_USER_CB);
+    }
+
+    b7_snd_stream_start_with_pan(c, *VIEW(uint32_t, slot_addr + 0x0Cu));
+
+    c->r[4] = *VIEW(uint32_t, slot_addr + 0x0Cu);
+    c->r[5] = (*VIEW(uint32_t, MRT_SND_STEREO_MODE_ADDR) == 0u) ? 127u : 64u;
+    c->r[6] = 0u;
+    CALL(LIB_AM_STREAM_SET_PAN);
+}
+PORT(8c0d41a0) { sound_play_pcm_slot(c, c->r[4]); }
