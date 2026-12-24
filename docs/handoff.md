@@ -54,10 +54,10 @@ One press of Start during frames 4000–4800 only skips the Main Street flythrou
 | C. Reference cases | Scripted runs with pinned summaries, as in OpenDemolition | In progress | One command repeats them and compares |
 | D. Library boundary | Which SDK and CRI functions the game calls, with evidence | In progress | A table like OpenDemolition's `library-boundary` |
 | E. Native libraries and the game's code in C | Start from katana-recomp's `native` branch and OpenDemolition's `port/` | Pending (after B/C/D) | Each routine compared with the original in every reference case |
-| F. PlayStation and Windows | Names from the PlayStation and Soul Reaver, scan of the Windows program, the open formats | In progress | Names with evidence in `symbols/`, formats in [findings](findings.md) |
+| F. PlayStation and Windows | Names from the PlayStation and Soul Reaver, scan of the Windows program, the open formats | **Done** (`symbols/`, [formats.md](formats.md), [symbols.md](symbols.md), [findings.md](findings.md)) | Names with evidence in `symbols/`, formats in [findings](findings.md) |
 | G. For the player | Widescreen, higher resolution, 2 to 4 players, keyboard, optional Windows textures, packages | Pending (after A to C) | Only after A to C |
 
-Milestone A1 (first race finished) is complete, unblocking Lanes B, C, and D while Lane A completes the remaining 12 tracks and Lane F completes cross-version symbols and formats.
+Milestone A1 (first race finished) and Lane F (Windows scan, 3-platform symbol tables, and open file formats) are merged into `main`. Lanes A (Milestone A2: all 13 tracks), B, C, and D are running in parallel.
 
 ## For Andrei to decide
 
