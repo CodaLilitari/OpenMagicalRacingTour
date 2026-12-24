@@ -1,21 +1,63 @@
 # Walt Disney World Quest: Magical Racing Tour (Dreamcast US, T-36804N) 1ST_READ.BIN
 # SHA-256: ed5bc9d0a2a1914a77cb90a989642ce383808f8639362fc29d63a2a24073e6db  load: 0x8C010000
-# Game-code range: 0x8C05C6A0..0x8C0DAD20 (Kamui2 <0x8C020000, CRI Sofdec/ADX 0x8C020000..0x8C043FFF, Shinobi 1.43 0x8C044000..0x8C05C69F, Audio64 0x8C0DAD20..0x8C0E329E, CRT/libgcc >=0x8C0E32C0)
+# Game-code range: 0x8C05C6A0..0x8C0DAD20 (SH-4 asm 3D module 0x8C010030..0x8C01061F, Kamui2 0x8C010620..0x8C0223FF, Sega sd* Manatee2 0x8C022400..0x8C026A3F, CRI Sofdec/ADX 0x8C026A40..0x8C043FFF, Shinobi 1.43 0x8C044000..0x8C05C68E, Audio64 0x8C0DAD20..0x8C0E329E, Shinobi tail 0x8C0E32C0..0x8C0E4526, libc/libm/libgcc 0x8C0E4528..0x8C0EFFFF, CRI SH-4 asm 0x8C0F11B0..0x8C0F739A)
 # All addresses are Dreamcast SH-4 RAM virtual addresses; see docs/symbols.md for cross-platform evidence.
 address,name,kind,confidence,comment
 0x8c010000,start,func,confirmed,"boot entry: clears CCR (0xFF00001C) bits, invalidates icache, jumps to 0x8C05BDD8"
-0x8c0146e0,kmGetVersionInfo,func,likely,"Kamui2: references banner ""kamui2 Ver 16,3,2,4 Build:Jul 23 1999 11:31:35"""
+0x8c010620,kmSetSystemConfiguration,func,likely,"Kamui2: initializes KMSystemConfigStruct (0x8C14B720), clears/configures VRAM (vram: 2.24M) and PVR registers"
+0x8c010840,kmSetWaitVsyncCount,func,likely,Kamui2: called once from DC_InitSystem (0x8C06714E) with r4=1 right after kmSetDisplayMode
+0x8c010880,kmSetEORCallback,func,likely,Kamui2: called once during CKamui init (0x8C0AF03A) with callback descriptor 0x8C14B960
+0x8c0108c0,kmBeginPass,func,confirmed,"Kamui2: called once per frame (15,496x) at 0x8C0AF216 with KMVertexBuffDesc 0x8C14B970 right after kmBeginScene"
+0x8c010a60,kmBeginScene,func,confirmed,"Kamui2: called once per frame (15,496x) at 0x8C0AF20A with KMSystemConfigStruct 0x8C14B720 right before kmBeginPass"
+0x8c010ea0,kmCreateTextureSurface,func,confirmed,"Kamui2: called 9,710x with (pSurfaceDesc, width, height, format) immediately before kmLoadTexture (0x8C014840)"
+0x8c010f60,kmEndPass,func,confirmed,"Kamui2: called once per frame (15,491x) at 0x8C0AF472 with KMVertexBuffDesc 0x8C14B970 immediately before kmRender"
+0x8c011100,kmEndScene,func,confirmed,"Kamui2: called once per frame (15,491x) at 0x8C0AF486 with KMSystemConfigStruct 0x8C14B720 right after kmRender; waits for VSYNC/render"
+0x8c012d80,kmFreeTexture,func,likely,"Kamui2: called 5,664x with texture surface descriptor pointer during texture unload/level cleanup"
+0x8c012de0,kmGenerateStripHead03,func,likely,Kamui2: populates 32B/64B strip header from KMSTRIPCONTEXT (called 105x from 7 sites)
+0x8c0130e0,kmGenerateStripHead05,func,likely,Kamui2: populates textured/gouraud strip header from KMSTRIPCONTEXT (called 56x from 8+ sites)
+0x8c0135e0,kmGenerateStripHead,func,guess,Kamui2: populates strip header variant from KMSTRIPCONTEXT (called 25x from 0x8C066A58)
+0x8c0146e0,kmInitDevice,func,confirmed,"Kamui2: called once from DC_InitSystem (0x8C067138) with r4=0 (KM_DREAMCAST); clears 8 MB VRAM, references version banner ""kamui2 Ver 16,3,2,4"""
+0x8c014840,kmLoadTexture,func,confirmed,"Kamui2: called 9,685x immediately after kmCreateTextureSurface; uploads texture data to VRAM (vram: 8.52M)"
+0x8c014ac0,kmRender,func,confirmed,"Kamui2: called once per frame (15,491x) at 0x8C0AF47C between kmEndPass and kmEndScene; submits RAM vertex buffers via CH2 DMA (ta-poly: 35.7M) and triggers PVR render"
+0x8c014bc0,kmSetBackGroundPlane,func,likely,Kamui2: stores background strip header and 3 vertices into 0x8C1D6224 (called 63x from 0x8C0AF8CE)
+0x8c016080,kmSetBorderColor,func,confirmed,Kamui2: calls 0x8C01C440 which writes r4 & 0x00FFFFFF to PVR register 0xA05F8040 (VO_BORDER_COL)
+0x8c0160c0,kmSetCullingRegister,func,confirmed,Kamui2: sets dirty bit 0x02 in 0x8C1D49CC flushed via 0x8C01C4C0 to PVR register 0xA05F8078 (FPU_CULL_VAL)
+0x8c016120,kmSetDisplayMode,func,confirmed,"Kamui2: called once from DC_InitSystem (0x8C067146) with (0x31, 0, 1, 0) NTSC 640x480 RGB565; writes PVR display regs"
+0x8c016280,kmSetRegionClipping,func,likely,"Kamui2: stores 4 ints (0, 0, 640, 480) into 0x8C1D49FC+0x0808..0x0814; called 26,317x per frame/split-screen view"
+0x8c0162c0,kmSetPunchthroughPolygonAlphaThreshold,func,confirmed,Kamui2: sets dirty bit 0x40 in 0x8C1D49CC flushed via 0x8C01C800 to PVR register 0xA05F811C (PT_ALPHA_REF)
+0x8c016360,kmStartVertexStrip,func,confirmed,"Kamui2: called 32,463x with (pVertexBuffDesc, pStripHead); writes strip header via Store Queue into RAM vertex buffer"
+0x8c016540,kmSetVertex,func,confirmed,"Kamui2: called 38,017,294x with (pVertexBuffDesc, pVertex, type, size=32); writes vertices via Store Queue into RAM vertex buffer"
+0x8c0165c0,kmSetVertexQuad,func,likely,"Kamui2: called 6,435,685x from 0x8C0C21E0 with (pVertexBuffDesc, pStripHead/vertex); writes quad/sprite blocks via Store Queue"
 0x8c01b33e,kmdkGetVersionInfo,func,likely,"KAMUI-Darkness: references banner ""kmdk Ver 1,3,0,4 Build:Jul 23 1999 11:28:48"""
+0x8c022400,sdDrvInit,func,confirmed,"Sega sd* (Manatee2): uploads MANATEE2.DRV memory block (""MBLK"") to AICA sound RAM (sound-ram: 4.92M) and starts ARM driver"
+0x8c022510,sdLibInit,func,confirmed,Sega sd* (Manatee2): called once before each movie at 0x8C05C84E (r4..r7=0) to initialize sound driver library
+0x8c022594,sdMemBlkCreate,func,confirmed,"Sega sd* (Manatee2): called at 0x8C05C858 before sdMemBlkSetPrm to allocate an ""MBLK"" memory-block handle"
+0x8c02262c,sdMemBlkDestroy,func,confirmed,"Sega sd* (Manatee2): called at 0x8C05C87A immediately after sdDrvInit to free the ""MBLK"" handle"
+0x8c022750,sdMemBlkSetPrm,func,confirmed,"Sega sd* (Manatee2): called at 0x8C05C86A with (handle=""MBLK"", buf=0x8C8BA020 MANATEE2.DRV image, size, ...)"
+0x8c0228ec,sdSndSetMasterVolume,func,guess,Sega sd* (Manatee2): called at 0x8C05C882 with r4=1 right after sdDrvInit/sdMemBlkDestroy
+0x8c022bac,sdSysSetSlotMax,func,guess,Sega sd* (Manatee2): called at 0x8C05CA60 with r4=0x7C right after movie playback starts
+0x8c022c1c,sdSysFinish,func,confirmed,Sega sd* (Manatee2): called at 0x8C05CC46 during movie teardown; stops ARM driver and clears AICA sound RAM (sound-ram: 4.72M)
+0x8c022d4c,sdSysServer,func,confirmed,Sega sd* (Manatee2): called inside movie VBLANK callback 0x8C05CD80 to pump Manatee2 driver commands
 0x8c026a40,mwPlyInitSofdec,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
+0x8c026ba8,mwPlyFinishSofdec,func,confirmed,"CRI Sofdec: called at 0x8C05CC4C during movie teardown, tail-jumps to 0x8C026CA8"
+0x8c026c84,mwPlyPreInitSofdec,func,confirmed,CRI Sofdec: called once at startup from 0x8C05C6A0; tail-jumps via 0x8C0420AC to syThrd pool init 0x8C047A0C
+0x8c026cbe,mwPlySetDefVer,func,guess,CRI Sofdec: called at 0x8C05C838 right after mwPlyInitSofdec with KMVertexBuffDesc 0x8C14B970; tail-jumps to 0x8C042142
 0x8c026fec,mwPlyCreate,func,guess,CRI Sofdec/ADX: error string names it (5 of 6)
+0x8c02736a,mwPlyDestroy,func,confirmed,CRI Sofdec: called via player handle vtable at 0x8C05CBDE after mwPlyStop; tail-jumps to memset 0x8C0E4870
 0x8c027400,mwPlyStartXX,func,guess,"CRI Sofdec: one of three sibling functions sharing the ""mwPlyStartXX"" error string"
+0x8c0274c6,mwPlyStartFname,func,confirmed,"CRI Sofdec: called via player handle vtable at 0x8C05CA58 with (handle, ""VLOGO.SFD""/""VINTRO.SFD"")"
 0x8c0275c8,mwPlyStartXX,func,guess,"CRI Sofdec: one of three sibling functions sharing the ""mwPlyStartXX"" error string"
 0x8c027602,mwPlyStartXX,func,guess,"CRI Sofdec: one of three sibling functions sharing the ""mwPlyStartXX"" error string"
 0x8c027644,mwSfdStop,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
+0x8c0276b4,mwPlyStop,func,confirmed,CRI Sofdec: called via player handle vtable at 0x8C05CBD4 when movie finishes or is skipped
+0x8c0276e2,mwPlyGetStat,func,confirmed,"CRI Sofdec: called via player handle vtable 4,604x at 0x8C05CB8E in movie wait loop to poll playback status"
 0x8c02783c,mwPlyLinkStm,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
 0x8c027e36,mwlSfdExecDecSvrPlaying,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
 0x8c0280a6,mwSfdExecTexSvrHndl,func,likely,CRI Sofdec/ADX: error string names it (2 of 2)
+0x8c028354,mwPlyExecSvrHndl,func,confirmed,"CRI Sofdec: called 4,612x at 0x8C05CA6A; decodes MPEG-1 frames via GD-ROM (22,425 sectors) and YUV converter (ta-yuv: 8.19M)"
+0x8c0283b0,mwPlyExecDrawSvr,func,confirmed,"CRI Sofdec: called 4,612x at 0x8C05CA7E; submits movie frame quad to TA (ta-poly: 22,800)"
 0x8c02855a,mwPlySetMat,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
+0x8c028a16,mwPlyCalcWorkCprmSfd,func,confirmed,"CRI Sofdec: called at 0x8C05C98A before mwPlyCreate with (1, 0x384000, 320, 480) to size Sofdec work buffer"
 0x8c0362c2,ADXSTM_OpenFname,func,likely,CRI Sofdec/ADX: error string names it (2 of 2)
 0x8c036360,ADXSTM_OpenRange,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
 0x8c0363be,ADXSTM_OpenFnameRange,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
@@ -37,19 +79,108 @@ address,name,kind,confidence,comment
 0x8c03ee80,ADXF_GetNumReqSct,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
 0x8c03eecc,ADXF_GetStat,func,likely,CRI Sofdec/ADX: error string names it (1 of 1)
 0x8c03eee8,ADXF_GetFileRange,func,likely,CRI Sofdec/ADX: error string names it (2 of 2)
-0x8c044384,gdFsOpen,func,likely,Shinobi 1.43 gdFs: jumps to 0x8C044C26 with r5=0; called by GAMELOOP_LevelLoadAndInit with level filenames
-0x8c04439c,gdFsClose,func,guess,Shinobi 1.43 gdFs: checks handle status fields +0x4C/+0x50; paired with gdFsOpen callers
-0x8c0444c6,gdFsRead,func,likely,"Shinobi 1.43 gdFs: checks 32-byte alignment (mov #31, r3) on destination buffer"
-0x8c044bf2,gdFsFinish,func,likely,Shinobi 1.43 gdFs: invokes vtable slot +0x14 on 0x8C05BBB8 and clears handle global
-0x8c044c7e,gdFsChangeDir,func,guess,Shinobi 1.43 gdFs: jumps through vtable slot +0x3C on 0x8C05BBB8
+0x8c0420e0,mwPlyVsyncHndl,func,likely,"CRI Sofdec: called 4,612x at 0x8C05CA78 between ExecSvr and ExecDraw; tail-jumps to 0x8C041DEC"
+0x8c0420e6,mwPlyEntryErrFunc,func,confirmed,CRI Sofdec: called at 0x8C05C842 with error callback 0x8C05CDE0; tail-jumps to 0x8C041B66
+0x8c044384,gdFsChangeDir,func,confirmed,"Shinobi 1.43 gdFs: jumps via 0x8C044C26 (r5=0) to vtable +0x20 (0x8C0456FE); runtime args are directory names, reads ISO directory sectors (corrected from gdFsOpen)"
+0x8c04439c,gdFsClose,func,confirmed,Shinobi 1.43 gdFs: closes file handle; called 635x paired 1:1 with gdFsOpen (0x8C044C7E)
+0x8c0443d4,gdFsGetFileSize,func,confirmed,"Shinobi 1.43 gdFs: called 434x with (handle, &size) right after gdFsOpen and before gdFsRead"
+0x8c044422,gdFsSeek,func,likely,Shinobi 1.43 gdFs: seeks file handle position (called by SoundFileRewind 0x8C0D2CC0)
+0x8c0444c6,gdFsRead,func,confirmed,"Shinobi 1.43 gdFs: reads sectors (checks 32-byte alignment, calls GD-ROM BIOS: 385x, 64,637 sectors)"
+0x8c044bc0,gdFsInit_impl,func,confirmed,Shinobi 1.43 gdFs: installs vtable 0x8C0599EC at 0x8C05BBB8 and invokes slot +0x0C (0x8C045494); reached via 0x8C04548E
+0x8c044bf2,gdFsFinish,func,confirmed,Shinobi 1.43 gdFs: invokes vtable slot +0x14 (0x8C04569C) and clears handle global
+0x8c044c26,gdFsChangeDir_stub,func,confirmed,Shinobi 1.43 gdFs: vtable +0x20 dispatcher tail-jumping to 0x8C0456FE (reached via 0x8C044384)
+0x8c044c7e,gdFsOpen,func,confirmed,"Shinobi 1.43 gdFs: vtable +0x3C dispatcher tail-jumping to 0x8C045930; runtime args are filenames like ""Error.pvr"" (635x, corrected from gdFsChangeDir)"
+0x8c044d06,gdFsEntryErrFuncAll,func,confirmed,Shinobi 1.43 gdFs: vtable +0x74 dispatcher tail-jumping to 0x8C045BAC; called once at 0x8C0671E4 with callback 0x8C05CFE0
+0x8c044d34,gdFsGetDrvStat,func,confirmed,"Shinobi 1.43 gdFs: vtable +0x54 dispatcher tail-jumping to 0x8C045AE4; polled 2,210,184x in main loop for tray-open check"
+0x8c044d4c,gdFsExecServer,func,confirmed,Shinobi 1.43 gdFs: vtable +0x58 dispatcher tail-jumping to 0x8C045B1C; called inside movie VBLANK callback 0x8C05CD80
+0x8c044d64,gdFsDaPlay,func,confirmed,"Shinobi 1.43 gdFs: vtable +0x5C dispatcher tail-jumping to 0x8C045BEC; plays CDDA (start, end, repeat=15)"
+0x8c044d94,gdFsDaStop,func,confirmed,Shinobi 1.43 gdFs: vtable +0x64 dispatcher tail-jumping to 0x8C045DF0; stops CDDA playback (0 args)
+0x8c044dac,gdFsDaPause,func,confirmed,Shinobi 1.43 gdFs: vtable +0x68 dispatcher tail-jumping to 0x8C045E9A; pauses CDDA playback (0 args)
+0x8c044dce,gdFsDaContinue,func,confirmed,Shinobi 1.43 gdFs: vtable +0x6C dispatcher tail-jumping to 0x8C045F56; resumes CDDA playback (r4=repeat)
 0x8c044e42,gdFsIsoParsePvd,func,likely,"Shinobi 1.43 gdFs: references ISO-9660 signature ""CD001"""
+0x8c04548e,gdFsInit,func,confirmed,Shinobi 1.43 gdFs: called once from DC_InitSystem (0x8C06718C); tail-jumps to 0x8C044BC0
+0x8c0456fe,gdFsChangeDir_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x20 implementation; reads ISO-9660 directory sectors (236 sectors across 82 calls)
+0x8c045930,gdFsOpen_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x3C implementation; opens file in current directory (635 calls)
+0x8c045ae4,gdFsGetDrvStat_impl,func,confirmed,"Shinobi 1.43 gdFs: vtable +0x54 implementation; queries GD-ROM drive status via BIOS (2,210,184 calls)"
+0x8c045bac,gdFsEntryErrFuncAll_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x74 implementation; registers global GD-ROM error callback
+0x8c045bec,gdFsDaPlay_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x5C implementation; issues CDDA play command via GD-ROM BIOS
+0x8c045df0,gdFsDaStop_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x64 implementation; issues CDDA stop command via GD-ROM BIOS
+0x8c045e9a,gdFsDaPause_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x68 implementation; issues CDDA pause command via GD-ROM BIOS
+0x8c045f56,gdFsDaContinue_impl,func,confirmed,Shinobi 1.43 gdFs: vtable +0x6C implementation; issues CDDA resume command via GD-ROM BIOS
+0x8c04614c,pdLcdWrite,func,likely,Shinobi 1.43 pdLcd: writes 192-byte monochrome bitmap to VMU LCD (uncalled unless VMU LCD peripheral attached)
+0x8c0461b2,pdLcdCheckReady,func,likely,Shinobi 1.43 pdLcd: called 64x from 0x8C0AE102 (VMU LCD update) to check LCD write readiness
+0x8c0461fc,pdLcdGetDirection,func,likely,Shinobi 1.43 pdLcd: called 109x from 0x8C0AE16A in VMU LCD update loop
+0x8c0462b0,pdLcdIsExist,func,guess,Shinobi 1.43 pdLcd: checks whether a VMU LCD device is present on a Maple slot
 0x8c0466d8,pdInitPeripheral_banner,func,likely,"Shinobi 1.43 pd: references ""pd Ver 1.46 Build:Mar 03 1999 11:01:47"""
-0x8c0467e0,pdExecPeripheralServer,func,likely,Shinobi 1.43 pd: drives Holly/Maple hardware transfers
+0x8c0467e0,pdInitPeripheral,func,confirmed,Shinobi 1.43 pd: called once from DC_InitSystem (0x8C067160); initializes Holly/Maple DMA (maple: 28) and peripheral buffers (corrected from pdExecPeripheralServer)
+0x8c046bd6,pdExecPeripheralServer,func,confirmed,"Shinobi 1.43 pd: polled 2,210,184x in main loop (0x8C05DCAA) and inside movie VBLANK callback 0x8C05CD80"
+0x8c046d06,pdGetPeripheral,func,confirmed,"Shinobi 1.43 pd: returns pointer to PDS_PERIPHERAL struct for Maple port (57,548 calls)"
+0x8c046d30,pdExitPeripheral,func,confirmed,Shinobi 1.43 pd: shutdown-only Maple teardown called from 0x8C067260
+0x8c046d78,pdGetPeripheralInfo,func,likely,"Shinobi 1.43 pd: returns pointer to PDS_PERIPHERALINFO struct for Maple port (57,548 calls, paired 1:1 with pdGetPeripheral)"
+0x8c046ed4,pdVibMxIsReady,func,likely,"Shinobi 1.43 pdVib: called 76,390x from RUMBLE_Process (0x8C0974FC); tail-jumps to 0x8C046FA8"
+0x8c046f3e,pdVibMxStart,func,likely,Shinobi 1.43 pdVib: starts Puru Puru vibration pack motor (uncalled without Puru Puru attached)
+0x8c046f6c,pdVibMxStop,func,likely,Shinobi 1.43 pdVib: stops Puru Puru vibration pack motor (uncalled without Puru Puru attached)
+0x8c046fa8,pdVibMxIsReady_impl,func,likely,"Shinobi 1.43 pdVib: implementation target of 0x8C046ED4 (76,390 calls)"
 0x8c047454,syBtExit,func,likely,Shinobi 1.43 sy: jumps through Dreamcast BootROM vector 0x8C0000E0 with r4=1
+0x8c047478,syCfgInit,func,likely,"Shinobi 1.43 syCfg: initializes FlashROM config access (called 16x before syCfgGet*/syCfgSet*, paired with 0x8C04748A)"
+0x8c04748a,syCfgExit,func,likely,Shinobi 1.43 syCfg: finishes FlashROM config access (called 16x paired 1:1 with 0x8C047478)
+0x8c047494,syCfgSetSoundMode,func,likely,Shinobi 1.43 syCfg: called from Options menu (0x8C0B5D4A) with r4=0/1; writes FlashROM via BIOS (flash-call: 4)
+0x8c0474ca,syCfgGetSoundMode,func,likely,Shinobi 1.43 syCfg: called once per run from Sound init (0x8C0D581A); reads stereo/mono setting from FlashROM (flash-call: 14)
+0x8c047548,syCfgGetLanguage,func,likely,Shinobi 1.43 syCfg: called once at startup (0x8C05D568) to read system language from FlashROM (flash-call: 14)
+0x8c0475a6,syCfgGetBroadcast,func,likely,Shinobi 1.43 syCfg: called once at startup (0x8C05D574) reading sysinfo+flash (NTSC/PAL broadcast format)
+0x8c0475d0,syCfgGetRegion,func,likely,Shinobi 1.43 syCfg: called once at startup (0x8C05D6D0) reading sysinfo+flash (console region)
+0x8c047a0c,syThrdInitPool,func,likely,Shinobi 1.43 syThrd: preemptive thread pool init reached via 0x8C026C84 -> 0x8C0420AC (used by CRI Sofdec decoder thread)
+0x8c047bfc,syTmrInit,func,likely,Shinobi 1.43 syTmr: initializes TMU hardware timer; tail-called from syHwInit (0x8C048E5C)
+0x8c047da0,syTmrGenStart,func,likely,Shinobi 1.43 syTmr: starts TMU channel 2 (0xFFD80004/0xFFD80028) from main (0x8C05DB08)
+0x8c047dba,syTmrGenSetInt,func,likely,Shinobi 1.43 syTmr: configures TMU channel 2 counter/interrupt from main (0x8C05DB02)
+0x8c047ec4,syTmrGenGetCount,func,confirmed,"Shinobi 1.43 syTmr: reads TMU counter in main loop (0x8C05DC54, 2,210,184 calls)"
+0x8c0489e8,syChainAddHandler,func,confirmed,"Shinobi 1.43 syChain: registers Holly interrupt chain handler (VBLANK 0x900 -> 0x8C05D020/0x8C05CD80, AICA 0xB20 -> 0x8C0DAF40)"
+0x8c048cf0,syChainDeleteHandler,func,confirmed,Shinobi 1.43 syChain: removes Holly interrupt chain handler (paired with syChainAddHandler)
+0x8c048e5c,syHwInit,func,confirmed,"Shinobi 1.43 syHw: first hardware init call from DC_InitSystem (0x8C067110); initializes cache, INTC, Holly, Maple, GD-ROM, tail-calls 0x8C047BFC"
+0x8c048e86,syHwInit2,func,confirmed,Shinobi 1.43 syHw: second-stage hardware init called from DC_InitSystem (0x8C067154); tail-calls G2 DMA init 0x8C0E3E00
+0x8c048e96,syHwFinish,func,confirmed,Shinobi 1.43 syHw: shutdown-only hardware teardown called from 0x8C067260
+0x8c049540,syMallocInit,func,confirmed,"Shinobi 1.43 syMalloc: initializes heap at (base=0x8C254E20, size=0x00DAB1E0) from DC_InitSystem (0x8C067130)"
+0x8c049576,syMallocFinish,func,confirmed,Shinobi 1.43 syMalloc: shutdown-only heap teardown called from 0x8C067260
+0x8c04957a,syMallocStat,func,likely,Shinobi 1.43 syMalloc: queries free/largest heap blocks
+0x8c0495ee,syMalloc,func,confirmed,"Shinobi 1.43 syMalloc: allocates heap memory (347 calls from 8+ callers, including Audio64 hook 0x8C0D3540)"
+0x8c0496a0,syFree,func,confirmed,"Shinobi 1.43 syMalloc: frees heap memory (216 calls from 8+ callers, including Audio64 hook 0x8C0D35A0)"
+0x8c049990,buInit,func,confirmed,"Shinobi 1.43 bu: initializes VMU backup library (capacity, drives=0xFF, work, complete_cb=0x8C05EDC0)"
+0x8c049a72,buExit,func,confirmed,Shinobi 1.43 bu: shutdown-only VMU backup teardown
+0x8c049c02,buSetCompleteCallback,func,confirmed,Shinobi 1.43 bu: registers completion callback 0x8C05EE00 via tail-jump 0x8C04AA4C
+0x8c049c08,buSetProgressCallback,func,confirmed,Shinobi 1.43 bu: registers progress callback 0x8C05EF80 via tail-jump 0x8C04AA68
+0x8c049c1a,buGetDiskInfo,func,confirmed,"Shinobi 1.43 bu: queries VMU disk capacity/free blocks (70 calls, tail-jumps to 0x8C04B0D6)"
+0x8c049c9c,buGetFileSize,func,confirmed,"Shinobi 1.43 bu: queries save file size for ""WDWORLDQ_MRT"" (9 calls, tail-jumps to 0x8C04B372)"
+0x8c049cc4,buStat,func,confirmed,"Shinobi 1.43 bu: queries drive status (70 calls paired 1:1 with buGetDiskInfo, tail-jumps to 0x8C04D31A)"
+0x8c049d84,buUnmount,func,likely,Shinobi 1.43 bu: called from complete callback 0x8C05EE00 on drive removal/error; tail-jumps to 0x8C04B88E
+0x8c049db2,buGetFileInfo,func,likely,Shinobi 1.43 bu: called 5x from 0x8C05EC9C during save/load scan; tail-jumps to 0x8C04B9A8
+0x8c04a1ac,buLoadFile,func,confirmed,"Shinobi 1.43 bu: loads ""WDWORLDQ_MRT"" save file into RAM buffer 0x8C8C32E0 (tail-jumps to 0x8C04C5B2)"
+0x8c04a20c,buIsReady,func,confirmed,"Shinobi 1.43 bu: busy-polled 5,805,152x in 0x8C05F028 while waiting for async VMU operations to finish"
+0x8c04a29c,buIsExistFile,func,confirmed,"Shinobi 1.43 bu: checks existence of ""WDWORLDQ_MRT"" on VMU drive (12 calls, tail-jumps to 0x8C04D1C8)"
+0x8c04a330,buSaveFile,func,confirmed,"Shinobi 1.43 bu: saves 5-block ""WDWORLDQ_MRT"" (""WDworldquest:MRT"") to VMU (2 calls)"
+0x8c04a388,buSaveFile_or_overwrite,func,likely,"Shinobi 1.43 bu: writes 5-block ""WDWORLDQ_MRT"" with VMS header+time (called at 0x8C05E99E right after buMakeVmsHeader)"
+0x8c04a584,buMount,func,confirmed,Shinobi 1.43 bu: mounts VMU drive with work buffer 0x8C8C1200 (10 calls from 0x8C05E502)
+0x8c04aa4c,buSetCompleteCallback_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C049C02
+0x8c04aa68,buSetProgressCallback_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C049C08
+0x8c04b0d6,buGetDiskInfo_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C049C1A
+0x8c04b372,buGetFileSize_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C049C9C
+0x8c04b9a8,buGetFileInfo_impl,func,likely,Shinobi 1.43 bu: target of 0x8C049DB2
+0x8c04c5b2,buLoadFile_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C04A1AC
+0x8c04d1c8,buIsExistFile_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C04A29C
+0x8c04d31a,buStat_impl,func,confirmed,Shinobi 1.43 bu: target of 0x8C049CC4
+0x8c04ec08,buMakeVmsHeader,func,confirmed,"Shinobi 1.43 bu: builds VMS save header (""WDworldquest:MRT"" / ""Walt Disney World Quest:MRT"") at 0x8C05E968"
+0x8c04ee00,buCalcBackupFileSize,func,likely,Shinobi 1.43 bu: computes VMU block/byte size for save header + payload at 0x8C05ED92
 0x8c04f6dc,syFlashRead,func,guess,"Shinobi 1.43 flash: references ""KATANA_FLASH____"""
 0x8c05bdd8,syStart,func,confirmed,"Katana startup entry jumped to from 0x8C010000; references ""Shinobi Library for Dreamcast Ver 1.43"""
+0x8c05cd80,MOVIE_VblankCallback,func,confirmed,"movie-only 60 Hz VBLANK callback registered on chain 0x900: calls pdExecPeripheralServer, sdSysServer, gdFsGetDrvStat, gdFsExecServer"
+0x8c05cde0,MOVIE_SofdecErrorCallback,func,confirmed,CRI Sofdec error callback registered via mwPlyEntryErrFunc (0x8C0420E6)
+0x8c05cfe0,GDROM_ErrorCallback,func,confirmed,GD-ROM global error callback registered via gdFsEntryErrFuncAll (0x8C044D06)
+0x8c05d020,MAIN_VblankCallback,func,confirmed,"main 60 Hz VBLANK callback registered on chain 0x900: increments frame counter 0x8C1238C0, calls VMU LCD updater 0x8C0ADFE0 at 30 Hz"
 0x8c05da80,main,func,confirmed,"game entry point: calls __main, Katana/Kamui init, DEBUG_Init, Sound_Init, GAMELOOP_LevelLoadAndInit, GAMELOOP_Process"
-0x8c0670e0,DEBUG_Init,func,likely,called once during startup from main (0x8C05DA80); initializes debug menu state
+0x8c05edc0,VMU_InitCompleteCallback,func,confirmed,buInit completion callback: registers VMU_CompleteCallback (0x8C05EE00) and VMU_ProgressCallback (0x8C05EF80)
+0x8c05ee00,VMU_CompleteCallback,func,confirmed,buSetCompleteCallback handler: handles drive mount/unmount/load/save/size completion codes
+0x8c05ef80,VMU_ProgressCallback,func,confirmed,buSetProgressCallback handler: records async VMU operation progress into 96-byte slot table at 0x8C191D84
+0x8c0670e0,DC_InitSystem,func,confirmed,"Dreamcast hardware/library initialization called once from main (0x8C05DA80): runs syHwInit, syMallocInit, kmInitDevice, kmSetDisplayMode, kmSetWaitVsyncCount, syHwInit2, pdInitPeripheral, syRtcInit, gdFsInit, gdFsEntryErrFuncAll (corrected from DEBUG_Init)"
+0x8c067260,DC_ShutdownSystem,func,confirmed,"Dreamcast hardware/library teardown: calls gdFsFinish, buExit, syRtcFinish, pdExitPeripheral, syMallocFinish, syHwFinish, syBtExit"
 0x8c0675c0,DEBUG_Process,func,confirmed,called directly by GAMELOOP_ProcessDebug (0x8C0844C0); processes debug menu & cheat inputs
 0x8c06bae0,DEBUG_MenuQuitGame,func,confirmed,"debug menu callback for ""quit game"" in debug_menu_main (0x8C13BDB4)"
 0x8c06bb80,DEBUG_MenuLevelSelect,func,confirmed,debug menu callback for all track entries in level select & cheat2 menus (0x8C13C87C)
@@ -255,6 +386,10 @@ address,name,kind,confidence,comment
 0x8c09c540,SIGNAL_DebugPrint,func,likely,"called by SIGNAL_HandleSignal when debug flag 0x00800000 is set, passed opcode name string"
 0x8c09c6a0,SIGNAL_HandleSignal,func,confirmed,"main bytecode interpreter dispatching through signal_opcode_table (0x8C13D3B0); Win32 0x004489B0, PSX 0x8001539C"
 0x8c09cbe0,SPLINE_EvalCubicHermite,func,confirmed,evaluates 40-byte SplineKey cubic Hermite segment in Q15 fixed-point; Spline.c
+0x8c09f8a0,TIMER_InitTmu1,func,confirmed,directly programs SH-4 TMU channel 1 (0xFFD80000..0xFFD8001C) to 0xFFFFFFFF countdown without Shinobi syTmr
+0x8c09f920,TIMER_ReadTmu1,func,confirmed,"directly reads ~TCNT1 (0xFFD80018) as a 32-bit monotonic hardware timer (2,210,191 reads)"
+0x8c0aed20,CKamui_ctor,func,confirmed,"CKamui::CKamui constructor: installs vtable 0x8C118EC8 (RTTI ""6CKamui""), zeroes 0x1F8 state, registers destructor"
+0x8c0afa00,CKamui_global_ctor,func,confirmed,GCC static constructor called from __main (0x8C0E8304): constructs global CKamui singleton at 0x8C14B714
 0x8c0afb60,GLUE_Process,func,confirmed,"cross-matched via GAMELOOP_DisplayFrame (Win32 0x004233C0, PSX 0x8004DB04)"
 0x8c0c7680,SCRIPT_Zippa,func,confirmed,"built-in object script ""zippa___"" table entry at 0x8c191148"
 0x8c0c7ce0,SCRIPT_Car,func,confirmed,"built-in object script ""car_____"" table entry at 0x8c191100"
@@ -265,11 +400,21 @@ address,name,kind,confidence,comment
 0x8c0cb1e0,SCRIPT_Magic,func,confirmed,"built-in object script ""magic___"" table entry at 0x8c1910d0"
 0x8c0ceae0,SCRIPT_Powerup,func,confirmed,"built-in object script ""powerup_"" table entry at 0x8c1910e8"
 0x8c0d0fa0,SCRIPT_Skew,func,confirmed,"built-in object script ""skew____"" table entry at 0x8c191130"
+0x8c0d2560,SOUND_VoiceEndCallback,func,confirmed,"Audio64 one-shot voice completion callback invoked from _amVoiceIssueOneShotUserCallback (816 calls, 431 in IRQ)"
 0x8c0d2cc0,SoundFileRewind,func,confirmed,"1ST_READ.BIN string: ""SoundFileRewind - fd is NULL"""
 0x8c0d2d20,SoundFileRead,func,confirmed,"1ST_READ.BIN string: ""SoundFileRead - fd is NULL"""
 0x8c0d2ec0,SoundFileOpen,func,confirmed,"1ST_READ.BIN string: ""SoundFileOpen - fileName is NULL"""
 0x8c0d2f60,SoundFileClose,func,confirmed,"1ST_READ.BIN string: ""SoundFileClose - fd is 0"""
 0x8c0d2fe0,SoundFileGetSize,func,confirmed,"1ST_READ.BIN string: ""SoundFileGetSize - size is NULL"""
+0x8c0d3100,SOUND_AmFileIoCallback,func,confirmed,Audio64 amFile user I/O callback installed via 0x8C0DF5A0; dispatches to SoundFileOpen/Read/Close/Rewind/GetSize
+0x8c0d3200,SOUND_AmStreamIoCallback,func,confirmed,Audio64 amStream user I/O callback installed via 0x8C0E27EC
+0x8c0d32a0,SOUND_AcIntAttachCallback,func,confirmed,Audio64 interrupt-attach hook installed via 0x8C0DBA60; forwards to syChainAddHandler (0x8C0489E8)
+0x8c0d32c0,SOUND_AcIntReleaseCallback,func,confirmed,Audio64 interrupt-release hook installed via 0x8C0DBA4C; forwards to syChainDeleteHandler (0x8C048CF0)
+0x8c0d34a0,SOUND_AcDmaTransferCallback,func,confirmed,"Audio64 alternate DMA transfer manager installed via acDmaInstallAlternateTransferManager; wraps syG2DmaSuspend/Resume (138,524 calls)"
+0x8c0d3540,SOUND_AmMemAllocCallback,func,confirmed,Audio64 allocator hook installed via 0x8C0DFB44; forwards to syMalloc (0x8C0495EE)
+0x8c0d35a0,SOUND_AmMemFreeCallback,func,confirmed,Audio64 deallocator hook installed via 0x8C0DFB44; forwards to syFree (0x8C0496A0)
+0x8c0d35c0,SOUND_InitAudio64,func,confirmed,"installs all 7 Audio64 platform hooks, selects driver, loads ""audio64.drv"", calls amInit (called at boot and after every movie)"
+0x8c0d4160,SOUND_StreamUserCallback,func,confirmed,Audio64 stream completion/notification callback registered via amStreamInstallUserCallback (0x8C0E0C1C)
 0x8c0d4f00,SOUND_LoadSNC,func,likely,reads 12-sector (24575 B) .SNC cue table into memory
 0x8c0d4f60,SOUND_LoadDspBank,func,likely,"references ""amdsp.kat"" Audio64 DSP program bank"
 0x8c0d5a20,SOUND_LoadLevelBank,func,likely,"builds ""<level>.kat"" filename and loads level sound bank"
@@ -291,15 +436,20 @@ address,name,kind,confidence,comment
 0x8c0dad8c,acDmaSuspend,func,confirmed,"Audio64 9.0.b.3 string: ""acDmaSuspend - DMA handler not installed"""
 0x8c0dadce,acDmaResume,func,confirmed,"Audio64 9.0.b.3 string: ""acDmaResume - DMA handler not installed"""
 0x8c0dae2c,acErrorSet,func,likely,"Audio64: references ""Internal Error: The Error Message Is NULL/Too Long"""
+0x8c0daeba,acErrorGetLast,func,confirmed,Audio64: returns pointer to gAcError struct at 0x8C1A66A0
 0x8c0daed2,acErrorClear,func,likely,"Audio64: references ""No Errors"" in ac* module"
 0x8c0db120,acDigiGetCurrentReadPosition,func,confirmed,"Audio64 9.0.b.3 string: ""acDigiGetCurrentReadPosition - Driver not installed"""
 0x8c0db310,_acG2SetHostCommand,func,confirmed,"Audio64 9.0.b.3 string: ""t send driver command"""""
+0x8c0db44e,acG2WaitForFifo,func,confirmed,"Audio64: polls Holly SB_FFST (0xA05F688C) mask 0x11 until G2/AICA FIFO drains (6,200 calls)"
 0x8c0db46a,acG2Fill,func,confirmed,"Audio64 9.0.b.3 string: ""acG2Fill - target is NULL"""
 0x8c0db5a8,acG2Read,func,confirmed,"Audio64 9.0.b.3 string: ""acG2Read - target or source is NULL"""
 0x8c0db6ce,acG2ReadLong,func,confirmed,"Audio64 9.0.b.3 string: ""acG2ReadLong - address is NULL"""
 0x8c0db81c,acG2WriteLong,func,confirmed,"Audio64 9.0.b.3 string: ""acG2WriteLong - address is NULL"""
 0x8c0db8de,acG2Write,func,confirmed,"Audio64 9.0.b.3 string: ""acG2Write - target or source is NULL"""
 0x8c0dba26,acIntSetMessagingMode,func,confirmed,"Audio64 9.0.b.3 string: ""acIntSetMessagingMode - messageMode is out of range"""
+0x8c0dba4c,acIntInstallReleaseCallback,func,confirmed,Audio64: stores interrupt-release callback pointer (0x8C0D32C0) into 0x8C191458
+0x8c0dba60,acIntInstallAttachCallback,func,confirmed,Audio64: stores interrupt-attach callback pointer (0x8C0D32A0) into 0x8C191454
+0x8c0dbaa4,acIntSetChainId,func,confirmed,Audio64: stores Holly interrupt chain ID (0x0B20 SYD_CDE_AICA_INT) into 0x8C19145C
 0x8c0dbafa,acIntInit,func,confirmed,"Audio64 9.0.b.3 string: ""acIntInit - failed to add the ARM interrupt handler to the chain"""
 0x8c0dbc24,acDigiPlay,func,confirmed,"Audio64 9.0.b.3 string: ""acDigiPlay - port is out of range"""
 0x8c0dbcf6,acDigiPlayWithLoopParameters,func,confirmed,"Audio64 9.0.b.3 string: ""acDigiPlayWithLoopParameters - port is out of range"""
@@ -343,6 +493,7 @@ address,name,kind,confidence,comment
 0x8c0dd29c,acSystemGetIntArrayStartOffset_8c0dd29c,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""acSystemGetIntArrayStartOffset"" (""acSystemGetIntArrayStartOffset - Driver not installed"")"
 0x8c0dd2d0,acSystemCheckDriverRevision,func,confirmed,"Audio64 9.0.b.3 string: ""acSystemCheckDriverRevision - driver is NULL"""
 0x8c0dd380,acSystemGetDriverRevision,func,confirmed,"Audio64 9.0.b.3 string: ""acSystemGetDriverRevision - driver is NULL"""
+0x8c0dd3ec,acSystemDelay,func,confirmed,"Audio64: tight countdown busy-wait loop (tst r4,r4; bf/s; add #-1,r4)"
 0x8c0dd40a,acSystemInit,func,confirmed,"Audio64 9.0.b.3 string: ""acSystemInit - Driver already installed"""
 0x8c0dd472,acSystemGetFirstFreeSoundMemory,func,confirmed,"Audio64 9.0.b.3 string: ""acSystemGetFirstFreeSoundMemory - Driver not installed"""
 0x8c0dd4e2,acSystemGetCommandFlag,func,confirmed,"Audio64 9.0.b.3 string: ""acSystemGetCommandFlag - Driver not installed"""
@@ -370,6 +521,7 @@ address,name,kind,confidence,comment
 0x8c0de0c8,amDspFetchProgramBank,func,confirmed,"Audio64 9.0.b.3 string: ""amDspFetchProgramBank - theBank is NULL"""
 0x8c0de124,amDspFetchOutputBank,func,confirmed,"Audio64 9.0.b.3 string: ""amDspFetchOutputBank - theBank is NULL"""
 0x8c0de1a4,amErrorSet,func,likely,"Audio64: references ""Internal Error: The Error Message Is NULL/Too Long"" in am* module"
+0x8c0de232,amErrorGetLast,func,confirmed,Audio64: returns pointer to gAmError struct at 0x8C1A6818
 0x8c0de24a,amErrorClear,func,likely,"Audio64: references ""No Errors"" in am* module"
 0x8c0de2c2,amHeapGetInfo,func,confirmed,"Audio64 9.0.b.3 string: ""amHeapGetInfo - freeSoundMemory is NULL"""
 0x8c0de326,amHeapGetFree,func,confirmed,"Audio64 9.0.b.3 string: ""amHeapGetFree - audio heap not initialized"""
@@ -382,6 +534,7 @@ address,name,kind,confidence,comment
 0x8c0deb12,amHeapInit,func,confirmed,"Audio64 9.0.b.3 string: ""amHeapInit - memoryPool is NULL"""
 0x8c0debc4,amHeapClear,func,confirmed,"Audio64 9.0.b.3 string: ""amHeapClear - the heap has not been initialized"""
 0x8c0defb8,amHeapCheck,func,confirmed,"Audio64 9.0.b.3 string: ""amHeapCheck - the heap has not been initialized"""
+0x8c0df080,amGetDriverFileName,func,confirmed,"Audio64: returns driver filename string pointer 0x8C1A78DC (""audio64.drv"")"
 0x8c0df0fc,amSelectDriver,func,confirmed,"Audio64 9.0.b.3 string: ""t select driver"""""
 0x8c0df206,amShutdown,func,confirmed,"Audio64 9.0.b.3 string: ""amShutdown - Driver not installed"""
 0x8c0df244,amInit,func,confirmed,"Audio64 9.0.b.3 string: ""amInit - Driver already installed"""
@@ -391,11 +544,15 @@ address,name,kind,confidence,comment
 0x8c0df4d6,amFileOpen,func,confirmed,"Audio64 9.0.b.3 string: ""amFileOpen - open fail, see gAcError for more info"""
 0x8c0df504,amFileClose,func,confirmed,"Audio64 9.0.b.3 string: ""amFileClose - close fail, see gAcError for more info"""
 0x8c0df568,amFileGetSize,func,confirmed,"Audio64 9.0.b.3 string: ""amFileGetSize - get size fail (file not found usually), see gAcError for more in"""
+0x8c0df5a0,amFileInstallCallback,func,confirmed,Audio64: stores amFile I/O callback pointer (0x8C0D3100) into 0x8C191494
 0x8c0df5bc,_amStreamIsr_8c0df5bc,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""_amStreamIsr"" (""_amStreamIsr - Unable to set callback after AM_ISR_RETRY_COUNT re"")"
 0x8c0df6d8,_amStreamIsr_8c0df6d8,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""_amStreamIsr"" (""_amStreamIsr - Unable to set callback after AM_ISR_RETRY_COUNT re"")"
 0x8c0df7dc,_amStreamIsr_8c0df7dc,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""_amStreamIsr"" (""_amStreamIsr - Unable to set callback after AM_ISR_RETRY_COUNT re"")"
 0x8c0df8e0,_amStreamIsr_8c0df8e0,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""_amStreamIsr"" (""_amStreamIsr - Unable to set callback after AM_ISR_RETRY_COUNT re"")"
 0x8c0df9e4,_amStreamIsr_8c0df9e4,func,guess,"Audio64 9.0.b.3: one of 5 functions referencing ""_amStreamIsr"" (""_amStreamIsr - Unable to set callback after AM_ISR_RETRY_COUNT re"")"
+0x8c0dfae8,amMemAlloc,func,confirmed,Audio64: invokes registered alloc callback *0x8C19149C (0x8C0D3540)
+0x8c0dfb12,amMemFree,func,confirmed,Audio64: invokes registered free callback *0x8C1914A0 (0x8C0D35A0)
+0x8c0dfb44,amMemInstallCallbacks,func,confirmed,"Audio64: stores alloc/free callback pointers (0x8C0D3540, 0x8C0D35A0) into 0x8C19149C/0x8C1914A0"
 0x8c0dfbe2,amSoundSetQChannels,func,confirmed,"Audio64 9.0.b.3 string: ""amSoundSetQChannels - firstQChannel is out of range (0-15)"""
 0x8c0dfc2a,amSoundSetEffectsBuss,func,confirmed,"Audio64 9.0.b.3 string: ""amSoundSetEffectsBuss - theSound is NULL"""
 0x8c0dfd32,amSoundReleaseVoiceChannel,func,confirmed,"Audio64 9.0.b.3 string: ""amSoundReleaseVoiceChannel - theSound is NULL"""
@@ -448,6 +605,7 @@ address,name,kind,confidence,comment
 0x8c0e1f72,_amStreamSetStereoVoiceChannels_8c0e1f72,func,guess,"Audio64 9.0.b.3: one of 2 functions referencing ""_amStreamSetStereoVoiceChannels"" (""_amStreamSetStereoVoiceChannels - theStream is NULL"")"
 0x8c0e20a8,_amStreamServiceTransferBuffer,func,confirmed,"Audio64 9.0.b.3 string: ""_amStreamServiceTransferBuffer - transfer buffer overrun"""
 0x8c0e2112,_amStreamServerTransfer,func,confirmed,"Audio64 9.0.b.3 string: ""_amStreamServerTransfer - theStream is NULL"""
+0x8c0e23a6,amStreamOpenDispatch,func,confirmed,Audio64: dispatches stream open to amStreamOpenBuffer (0x8C0E23E4) or amStreamOpen (0x8C0E2478) by stream flag
 0x8c0e23e4,amStreamOpenBuffer,func,confirmed,"Audio64 9.0.b.3 string: ""amStreamOpenBuffer - theStream is NULL"""
 0x8c0e2478,amStreamOpen,func,confirmed,"Audio64 9.0.b.3 string: ""amStreamOpen - theStream is NULL"""
 0x8c0e25fa,amStreamSetTransferMethod,func,confirmed,"Audio64 9.0.b.3 string: ""amStreamSetTransferMethod - DMA transfer not implemented yet... it will be soon """
@@ -456,6 +614,7 @@ address,name,kind,confidence,comment
 0x8c0e274a,_amStreamIoOpen,func,confirmed,"Audio64 9.0.b.3 string: ""_amStreamIoOpen - open fail, see gAcError for more details"""
 0x8c0e2778,_amStreamIoClose,func,confirmed,"Audio64 9.0.b.3 string: ""_amStreamIoClose - close fail, see gAcError for more details"""
 0x8c0e27b4,_amStreamIoGetSize,func,confirmed,"Audio64 9.0.b.3 string: ""_amStreamIoGetSize - get size fail (file not found), see gAcError for more detai"""
+0x8c0e27ec,amStreamInstallIoCallback,func,confirmed,Audio64: stores amStream I/O callback pointer (0x8C0D3200) into 0x8C1914B0
 0x8c0e2820,amUtilGetAicaVolume,func,confirmed,"Audio64 9.0.b.3 string: ""amUtilGetAicaVolume - aicaVolume is NULL"""
 0x8c0e285e,amUtilAlignNumber,func,confirmed,"Audio64 9.0.b.3 string: ""amUtilAlignNumber - theAlignment is 0, cant divide by 0"""
 0x8c0e289a,amUtilGetLengthInFrames,func,confirmed,"Audio64 9.0.b.3 string: ""t divide by 0"""""
@@ -478,13 +637,33 @@ address,name,kind,confidence,comment
 0x8c0e314a,_amVoiceDefaultSystemCallbackProc,func,confirmed,"Audio64 9.0.b.3 string: ""_amVoiceDefaultSystemCallbackProc - voice channel is out of range"""
 0x8c0e323a,_amVoiceGetType,func,confirmed,"Audio64 9.0.b.3 string: ""_amVoiceGetType - voiceChannel is out of range"""
 0x8c0e328c,amDmaMemCpy,func,confirmed,"Audio64 9.0.b.3 string: ""amDmaMemCpy - DMA is not implemented yet"""
+0x8c0e32c0,syBtGetBootSystemID,func,likely,Shinobi 1.43 upper tail: BootROM/sysinfo query via BIOS vector
+0x8c0e32fa,syBtCheckBoot,func,likely,Shinobi 1.43 upper tail: called once from main (0x8C05DB0E); queries BootROM flash/sysinfo
+0x8c0e3370,syRtcInit,func,confirmed,"Shinobi 1.43 upper tail: initializes AICA real-time clock (clock: 84, holly: 378) from DC_InitSystem (0x8C067166)"
+0x8c0e339a,syRtcFinish,func,confirmed,Shinobi 1.43 upper tail: shutdown-only RTC teardown called from DC_ShutdownSystem (0x8C067260)
+0x8c0e33d2,syRtcGetDate,func,confirmed,"Shinobi 1.43 upper tail: reads current date/time from RTC (called 5,553,729x across 3 sites including main loop and VMU save timestamp)"
+0x8c0e34c8,syRtcDateToCount,func,likely,"Shinobi 1.43 upper tail: converts RTC date struct to seconds count (5,553,721x, paired with syRtcGetDate)"
+0x8c0e3b1c,syG2DmaSuspend,func,confirmed,"Shinobi 1.43 upper tail: suspends G2 DMA channels via Holly regs (68,400x from SOUND_AcDmaTransferCallback 0x8C0D3506)"
+0x8c0e3bcc,syG2DmaResume,func,confirmed,"Shinobi 1.43 upper tail: resumes G2 DMA channels via Holly regs (68,400x paired 1:1 with syG2DmaSuspend)"
+0x8c0e3e00,syG2DmaInit,func,confirmed,Shinobi 1.43 upper tail: initializes G2 DMA registers (holly: 91); tail-called from syHwInit2 (0x8C048E86)
+0x8c0e47b0,memcpy,func,confirmed,libc: word-aligned memory copy/move handling overlap (115 calls from 5 callers)
 0x8c0e4870,memset,func,confirmed,"byte-fill loop: for i=0..r6-1: r4[i]=r5, returns r4"
 0x8c0e48d8,printf,func,likely,varargs wrapper calling formatter 0x8C0E4B74 with stdout 0x8C1A7F6C
 0x8c0e49d0,sprintf,func,likely,varargs wrapper calling formatter 0x8C0E4B74 in string buffer mode (r4=1)
+0x8c0e4a0c,sqrtf,func,confirmed,libm: single-precision square root using SH-4 fsqrt instruction (0xF46D) with NaN/Inf check
+0x8c0e4a4c,strcat,func,confirmed,"libc: appends NUL-terminated string (runtime sample: ""main01"" + "".kat"")"
+0x8c0e4a6c,strchr,func,confirmed,"libc: finds byte in string (runtime sample: strchr(""loadingX.pvr"", '.'))"
+0x8c0e4a88,strcmp,func,confirmed,"libc: compares NUL-terminated strings via 0x8C0E66DC (144,826 calls; sample: ""main01"" vs ""auto01"")"
 0x8c0e4a9c,strcpy,func,likely,wrapper jumping to string copy loop 0x8C0E67BC
 0x8c0e4ab0,strlen,func,confirmed,NUL-terminated byte scan returning string length in r0
 0x8c0e4ac0,strncmp,func,likely,counted byte comparison returning 0 when count r6==0
+0x8c0e4b4c,vsprintf,func,confirmed,libc: formats string from va_list via 0x8C0E4B74 in buffer mode (r4=1)
+0x8c0e8340,__main,func,confirmed,GCC crt: runs global C++ constructors via __do_global_ctors (0x8C0E82E0 -> CKamui_global_ctor 0x8C0AFA00)
+0x8c0e8380,__fixunssfsi,func,confirmed,"libgcc: converts single-precision float to uint32_t with 0x80000000 range split (42,349 calls)"
+0x8c0e83c8,__movstrSI,func,confirmed,"libgcc: 4-byte word block copy helper loop (28,072 calls)"
+0x8c0e83f2,__movstrSI12_i4,func,confirmed,libgcc: 12-byte struct copy entry into __movstrSI
 0x8c0e840e,__sdivsi3,func,confirmed,libgcc signed 32-bit integer division helper
+0x8c0e8448,__udivsi3,func,confirmed,"libgcc: unsigned 32-bit integer division helper via FPU double (985,970 calls)"
 0x8c11c7dc,script_tag_table,data,confirmed,"31 8-byte ASCII tags (end_____, cmd_*, val_*, ptr_*, sigkeys_) used by SCRIPT_ParseTaggedData"
 0x8c12380c,gameTracker_ptr,data,confirmed,pointer to active GameTracker struct (debugFlags at +0x18034)
 0x8c13bdb4,debug_menu_main,data,confirmed,24-byte DebugMenuLine array for main developer debug menu
