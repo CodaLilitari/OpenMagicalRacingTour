@@ -1003,3 +1003,656 @@ static void gameloop_start_ot_draw(kr_ctx *c, uint32_t gt) {
 PORT(8c083f80) {
     gameloop_start_ot_draw(c, c->r[4]);
 }
+
+/* ---- frame loop, mode transitions, and level-change helpers (0x8C084040-0x8C084E80) ---- */
+
+#define MRT_PRIM_POOL0_SAVE_ADDR    0x8C1CED3Cu
+#define MRT_PRIM_POOL1_SAVE_ADDR    0x8C1CED40u
+#define MRT_DEMO_INDEX_ADDR         0x8C13CF20u
+#define MRT_DEMO_TABLE_ADDR         0x8C13CE9Cu
+#define MRT_AREA_TABLE_ADDR         0x8C13CF2Cu
+#define MRT_CDDA_TABLE_ADDR         0x8C13CEA8u
+#define MRT_CDDA_TRACK_ADDR         0x8C123820u
+
+#define GTE_PROJ_H_ADDR             0x8C1A9578u
+#define GTE_PROJ_HALF_H_ADDR        0x8C1A89C8u
+#define KAMUI_PROJ_H_F_ADDR         0x8C0100A0u
+#define KAMUI_HALF_H_F_ADDR         0x8C0100C4u
+
+#define STR_FMT_DDC_ADDR            0x8C117F38u     /* "%s.ddc" */
+#define STR_FMT_VDC_ADDR            0x8C117F40u     /* "%s.vdc" */
+#define STR_FMT_BIN_ADDR            0x8C117F48u     /* "%s.bin" */
+#define STR_FMT_STR_ADDR            0x8C117F50u     /* "%s" */
+
+static void gameloop_change_mode(kr_ctx *c, uint32_t gt);
+static void gameloop_request_level_change_enum(kr_ctx *c, uint32_t area_enum);
+static void gameloop_request_level_change(kr_ctx *c, uint32_t base_name, uint32_t full_name, uint32_t gt);
+
+/* 0x8C084040: GAMELOOP_DisplayFrame(gameTracker) */
+static void gameloop_display_frame(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084040u);
+    FRAME(32);
+
+    if (*VIEW(uint32_t, gt + 0x17DD8u) == 0u) return;
+
+    CALL(0x8C0D8EA0u);
+    b3_graphics_clear(c, gt);
+    b3_graphics_use_view(c, 0u);
+    gameloop_set_gt_function_ptrs(c, gt);
+    CALL(0x8C0AFB60u);  /* GLUE_Process */
+
+    int32_t players = *VIEW(int32_t, MRT_GFX_PLAYERS_ADDR);
+    for (int32_t i = 0; i < players; i++) {
+        b3_graphics_use_view(c, (uint32_t)i);
+
+        c->r[4] = (uint32_t)i;
+        CALL(0x8C06D260u);  /* CAMERA_Get */
+        uint32_t cam = c->r[0];
+        *EDIT(uint32_t, gt + 0x64u) = cam;
+
+        int32_t proj_h = *VIEW(int32_t, cam + 0x78u);
+        int32_t half_h = b3_div2_trunc(proj_h);
+        *EDIT(int32_t, GTE_PROJ_H_ADDR) = proj_h;
+        *EDIT(float, KAMUI_PROJ_H_F_ADDR) = (float)proj_h;
+        *EDIT(int32_t, GTE_PROJ_HALF_H_ADDR) = half_h;
+        *EDIT(float, KAMUI_HALF_H_F_ADDR) = (float)half_h;
+
+        c->r[4] = cam;
+        CALL(0x8C06D2A0u);  /* CAMERA_CalculateViewVolumeNormals */
+
+        if (*VIEW(uint32_t, gt + 0x17DD8u) != 0u) {
+            if (i == 0) {
+                gameloop_generate_ot_primitives(c, gt);
+            } else {
+                c->r[4] = (uint32_t)i;
+                CALL(0x8C0938C0u);  /* PIPE3D_SetUpFacadeMatrices2 */
+                uint32_t is_last = (i == (*VIEW(int32_t, MRT_GFX_PLAYERS_ADDR) - 1)) ? 1u : 0u;
+                gameloop_generate_ot_primitives2(c, gt, is_last);
+            }
+        }
+
+        players = *VIEW(int32_t, MRT_GFX_PLAYERS_ADDR);
+        if (i + 1 < players) SPEND(70);
+    }
+
+    c->r[4] = 0u;
+    CALL(0x8C06D260u);  /* CAMERA_Get */
+    *EDIT(uint32_t, gt + 0x64u) = c->r[0];
+
+    c->r[4] = gt;
+    CALL(0x8C0854A0u);  /* GRAPHICS_FinalizeOTag */
+
+    gameloop_wait_for_ot_draw(c);
+    gameloop_wait_for_display_switch(c);
+    gameloop_start_ot_draw(c, gt);
+}
+PORT(8c084040) {
+    gameloop_display_frame(c, c->r[4]);
+}
+
+/* 0x8C0841C0: GAMELOOP_ClearFrameTimers(gameTracker) */
+static void gameloop_clear_frame_timers(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0841c0u);
+    *EDIT(uint32_t, gt + 0x18054u) = 0u;
+    *EDIT(uint32_t, gt + 0x1806Cu) = 0u;
+    *EDIT(uint32_t, gt + 0x18040u) = 0u;
+}
+PORT(8c0841c0) {
+    gameloop_clear_frame_timers(c, c->r[4]);
+}
+
+/* 0x8C0841E0: GAMELOOP_ResetPrimPool(gameTracker) */
+static void gameloop_reset_prim_pool(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0841e0u);
+    FRAME(20);
+
+    uint32_t ggt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    uint32_t page = *VIEW(uint32_t, ggt + 0x17DC0u);
+    *EDIT(uint32_t, gt + 0x17D84u) = ggt + page * 0xBE80u + 128u;
+    *EDIT(uint32_t, gt + 0x17D88u) = ggt + page * 0xBE80u + 0xBEE0u;
+
+    c->r[4] = 1u;
+    CALL(0x8C06C9C0u);
+
+    uint32_t pool = *VIEW(uint32_t, MRT_PRIM_POOL0_PTR_ADDR + (*VIEW(uint32_t, gt + 0x17DC0u) << 2));
+    *EDIT(uint32_t, gt + 0x74u) = pool;
+    *EDIT(uint32_t, pool + 4u) = pool + 12u;
+    *EDIT(uint32_t, *VIEW(uint32_t, gt + 0x74u)) = 0u;
+}
+PORT(8c0841e0) {
+    gameloop_reset_prim_pool(c, c->r[4]);
+}
+
+/* 0x8C084280: GAMELOOP_ProcessFX(gameTracker) */
+static void gameloop_process_fx(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084280u);
+    FRAME(16);
+
+    *EDIT(uint32_t, gt + 0x18070u) = 0u;
+    if (*VIEW(int16_t, gt + 0x18104u) != 6) {
+        c->r[4] = *VIEW(uint32_t, MRT_FX_TRACKER0_PTR_ADDR);
+        CALL(0x8C07F840u);
+    }
+    *EDIT(uint32_t, gt + 0x18070u) = 0u;
+}
+PORT(8c084280) {
+    gameloop_process_fx(c, c->r[4]);
+}
+
+/* 0x8C0842E0: GAMELOOP_ProcessVM(gameTracker) */
+static void gameloop_process_vm(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0842e0u);
+    FRAME(20);
+
+    *EDIT(uint32_t, gt + 0x18074u) = 0u;
+    c->r[4] = 256u;
+    CALL(0x8C09FBC0u);  /* TIMER_AddFixedDelta */
+    c->r[4] = *VIEW(uint32_t, gt + 0x60u);
+    c->r[5] = *VIEW(uint32_t, gt + 0x64u);
+    CALL(0x8C09FC00u);
+    *EDIT(uint32_t, gt + 0x18074u) = 0u;
+}
+PORT(8c0842e0) {
+    gameloop_process_vm(c, c->r[4]);
+}
+
+/* 0x8C084340: GAMELOOP_ProcessInstances(gameTracker) */
+static void gameloop_process_instances(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084340u);
+    FRAME(20);
+
+    *EDIT(uint32_t, gt + 0x18044u) = 0u;
+    c->r[4] = *VIEW(uint32_t, gt + 0x68u);
+    CALL(0x8C087960u);  /* INSTANCE_ProcessAll */
+    c->r[4] = gt;
+    CALL(0x8C0873C0u);  /* INSTANCE_CleanupAll */
+    *EDIT(uint32_t, gt + 0x18044u) = 0u;
+}
+PORT(8c084340) {
+    gameloop_process_instances(c, c->r[4]);
+}
+
+/* 0x8C0843A0: GAMELOOP_CalculateTransforms(gameTracker) */
+static void gameloop_calculate_transforms(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0843a0u);
+    FRAME(16);
+
+    *EDIT(uint32_t, gt + 0x18078u) = 0u;
+    c->r[4] = gt;
+    c->r[5] = *VIEW(uint32_t, MRT_GFX_PLAYERS_ADDR);
+    CALL(0x8C093920u);
+    *EDIT(uint32_t, gt + 0x18078u) = 0u;
+}
+PORT(8c0843a0) {
+    gameloop_calculate_transforms(c, c->r[4]);
+}
+
+/* 0x8C0843E0: GAMELOOP_CalculateCollisions(gameTracker) */
+static void gameloop_calculate_collisions(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0843e0u);
+    FRAME(16);
+
+    *EDIT(uint32_t, gt + 0x180A0u) = 0u;
+    if ((*VIEW(uint32_t, gt + 0x18034u) & 0x08000010u) == 0u &&
+        *VIEW(int16_t, gt + 0x18104u) != 6) {
+        CALL(0x8C09C7C0u);
+    }
+    if (*VIEW(int16_t, gt + 0x18104u) != 6) {
+        c->r[4] = *VIEW(uint32_t, gt + 0x68u);
+        CALL(0x8C0BE200u);
+        c->r[4] = *VIEW(uint32_t, gt + 0x68u);
+        c->r[5] = *VIEW(uint32_t, *VIEW(uint32_t, gt + 0x60u));
+        CALL(0x8C0BEB80u);
+    }
+    c->r[4] = gt;
+    CALL(0x8C08DDA0u);
+    *EDIT(uint32_t, gt + 0x180A0u) = 0u;
+}
+PORT(8c0843e0) {
+    gameloop_calculate_collisions(c, c->r[4]);
+}
+
+/* 0x8C084480: GAMELOOP_CleanupInstances(gameTracker) */
+static void gameloop_cleanup_instances(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084480u);
+    FRAME(16);
+
+    *EDIT(uint32_t, gt + 0x1805Cu) = 0u;
+    c->r[4] = gt;
+    CALL(0x8C0873C0u);
+    *EDIT(uint32_t, gt + 0x1805Cu) = 0u;
+}
+PORT(8c084480) {
+    gameloop_cleanup_instances(c, c->r[4]);
+}
+
+/* 0x8C0844C0: GAMELOOP_ProcessDebug(gameTracker) */
+static void gameloop_process_debug(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0844c0u);
+    FRAME(16);
+
+    *EDIT(uint32_t, gt + 0x18098u) = 0u;
+    c->r[4] = gt;
+    CALL(0x8C0675C0u);  /* DEBUG_Process */
+    *EDIT(uint32_t, gt + 0x18098u) = 0u;
+}
+PORT(8c0844c0) {
+    gameloop_process_debug(c, c->r[4]);
+}
+
+/* 0x8C084500: GAMELOOP_Process(gameTracker) */
+static void gameloop_process(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084500u);
+    FRAME(32);
+
+    *EDIT(uint32_t, gt + 0x17DD4u) = 1u;
+
+    uint32_t ggt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    int demo_active = 0;
+    if (*VIEW(uint32_t, ggt + 0x18110u) != 0u) {
+        demo_active = (*VIEW(int16_t, ggt + 0x18100u) != 13) ? 1 : 0;
+    }
+
+    gameloop_clear_frame_timers(c, gt);
+    gameloop_reset_prim_pool(c, gt);
+
+    c->r[4] = gt;
+    CALL(0x8C085980u);  /* GRAPHICS_FlipDrawPage */
+
+    gameloop_change_mode(c, gt);
+
+    if (*VIEW(int16_t, gt + 0x18104u) != 6 && *VIEW(int16_t, gt + 0x18106u) == 0) {
+        gameloop_process_fx(c, gt);
+        gameloop_process_vm(c, gt);
+        gameloop_process_instances(c, gt);
+    }
+
+    gameloop_calculate_transforms(c, gt);
+
+    if (*VIEW(int16_t, gt + 0x18104u) != 6 && *VIEW(int16_t, gt + 0x18106u) == 0) {
+        uint32_t page = *VIEW(uint32_t, gt + 0x17DC0u);
+        uint32_t mat_base = gt + (1u - page) * 0xBE80u + 128u;
+        uint32_t mat_used = (*VIEW(uint32_t, gt + 0x17D84u) - mat_base) >> 5;
+        c->r[4] = 1u;
+        c->r[5] = mat_used;
+        CALL(0x8C06C980u);
+
+        gameloop_calculate_collisions(c, gt);
+
+        c->r[4] = gt;
+        CALL(0x8C0888C0u);  /* INSTANCE_BackupInstances */
+
+        gameloop_cleanup_instances(c, gt);
+        b3_graphics_process_cameras(c, gt);
+    }
+
+    gameloop_process_debug(c, gt);
+
+    if (*VIEW(int16_t, gt + 0x18106u) == 0) {
+        gameloop_display_frame(c, gt);
+    } else {
+        CALL(0x8C07DF20u);
+        int32_t *draw_page = EDIT(int32_t, gt + 0x17DC0u);
+        *draw_page = 1 - *draw_page;
+    }
+
+    *EDIT(uint32_t, gt + 0x17DC4u) += 1u;
+    *EDIT(uint32_t, gt + 0x18034u) &= 0xF7FFFFFFu;
+    CALL(0x8C097580u);  /* RUMBLE_Process */
+
+    if (demo_active) {
+        ggt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+        uint32_t rem = *VIEW(uint32_t, ggt + 0x18110u) - 1u;
+        *EDIT(uint32_t, ggt + 0x18110u) = rem;
+
+        if (rem == 0u ||
+            *VIEW(uint32_t, ggt + 0x17DE4u) != 0u ||
+            *VIEW(uint32_t, ggt + 0x17DF8u) != 0u ||
+            *VIEW(uint32_t, ggt + 0x17E0Cu) != 0u ||
+            *VIEW(uint32_t, ggt + 0x17E20u) != 0u) {
+            ggt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+            if (*VIEW(uint32_t, ggt + 0x18110u) == 0u) {
+                *EDIT(uint8_t, ggt + 0x18115u) = 1u;
+            }
+            *EDIT(uint32_t, ggt + 0x18110u) = 0u;
+            gameloop_request_level_change_enum(c, 13u);
+        } else {
+            c->r[4] = 95u;
+            CALL(0x8C07E180u);
+
+            c->r[4] = 67u;
+            CALL(0x8C0B4E40u);
+            c->r[4] = c->r[0];
+            c->r[5] = (*VIEW(int32_t, MRT_GAME_MODE_TYPE_ADDR) == 2) ? 112u : 144u;
+            CALL(0x8C07E060u);
+
+            c->r[4] = (*VIEW(uint32_t, gt + 0x17DC4u) & 4u) ? 99u : 100u;
+            CALL(0x8C07E180u);
+
+            c->r[4] = 95u;
+            CALL(0x8C07E180u);
+
+            c->r[4] = 88u;
+            CALL(0x8C0B4E40u);
+            c->r[4] = c->r[0];
+            c->r[5] = 51u;
+            CALL(0x8C07E060u);
+
+            c->r[4] = (*VIEW(uint32_t, gt + 0x17DC4u) & 4u) ? 99u : 100u;
+            CALL(0x8C07E180u);
+        }
+    }
+}
+PORT(8c084500) {
+    gameloop_process(c, c->r[4]);
+}
+
+/* 0x8C0847E0: GAMELOOP_ResetGameMode(gameTracker) */
+static void gameloop_reset_game_mode(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c0847e0u);
+    FRAME(16);
+
+    if (*VIEW(int16_t, gt + 0x18104u) == 4) {
+        CALL(0x8C067880u);
+    }
+    *EDIT(int16_t, gt + 0x18104u) = 0;
+}
+PORT(8c0847e0) {
+    gameloop_reset_game_mode(c, c->r[4]);
+}
+
+/* 0x8C084820: GAMELOOP_ChangeMode(gameTracker) */
+static void gameloop_change_mode(kr_ctx *c, uint32_t gt) {
+    ENTER(0x8c084820u);
+    FRAME(24);
+
+    if (((*VIEW(uint32_t, gt + 0x18034u) & 0x40000u) == 0u ||
+         (*VIEW(uint32_t, gt + 0x18118u) & 0x810u) != 0u) &&
+        (*VIEW(uint32_t, gt + 0x17DE4u) & 0x8000u) != 0u) {
+        int16_t mode = *VIEW(int16_t, gt + 0x18104u);
+        if (mode == 0) {
+            *EDIT(int16_t, gt + 0x18104u) = 4;
+        } else if (mode == 7) {
+            CALL(0x8C06BC80u);
+            *EDIT(int16_t, gt + 0x18104u) = 0;
+        } else if (mode != 6 && mode != 10) {
+            gameloop_reset_game_mode(c, gt);
+        }
+    }
+
+    CALL(0x8C06BFC0u);
+
+    uint32_t ggt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    if (*VIEW(uint32_t, ggt + 0x18110u) == 0u) {
+        int16_t mode = *VIEW(int16_t, gt + 0x18104u);
+        if (mode == 0) {
+            uint32_t queued = *VIEW(uint32_t, gt + 0x18138u);
+            if (queued != 0u) {
+                c->r[4] = gt;
+                c->r[5] = *VIEW(uint32_t, gt + 0x1813Cu);
+                c->r[6] = queued;
+                CALL(0x8C06C160u);
+                *EDIT(uint32_t, gt + 0x18138u) = 0u;
+            } else {
+                int start_pressed = 0;
+                if (*VIEW(uint32_t, gt + 0x17DE4u) & 0x4000u) {
+                    start_pressed = 1;
+                } else {
+                    int32_t mtype = *VIEW(int32_t, MRT_GAME_MODE_TYPE_ADDR);
+                    if (mtype == 2 && (*VIEW(uint32_t, gt + 0x17DF8u) & 0x4000u)) {
+                        start_pressed = 1;
+                    } else if (mtype == 2 && *VIEW(int32_t, MRT_NUM_VS_PLAYERS_ADDR) > 2 &&
+                               (*VIEW(uint32_t, gt + 0x17E0Cu) & 0x4000u)) {
+                        start_pressed = 1;
+                    } else if (*VIEW(int32_t, MRT_GAME_MODE_TYPE_ADDR) != 2) {
+                        SPEND(35);
+                    } else if (*VIEW(int32_t, MRT_NUM_VS_PLAYERS_ADDR) <= 3) {
+                        SPEND(40);
+                    } else if ((*VIEW(uint32_t, gt + 0x17E20u) & 0x4000u) == 0u) {
+                        SPEND(45);
+                    } else {
+                        start_pressed = 1;
+                    }
+                }
+
+                if (start_pressed) {
+                    uint32_t player = 1u;
+                    if (*VIEW(uint32_t, gt + 0x17DF8u) & 0x4000u) {
+                        player = 2u;
+                    } else if (*VIEW(uint32_t, gt + 0x17E0Cu) & 0x4000u) {
+                        player = 3u;
+                    } else if (*VIEW(uint32_t, gt + 0x17E20u) & 0x4000u) {
+                        player = 4u;
+                    }
+
+                    int allow_pause = 1;
+                    if ((uint32_t)(int32_t)*VIEW(int16_t, gt + 0x18100u) <= 9u) {
+                        CALL(0x8C08CE40u);
+                        if (c->r[0] != 0u) allow_pause = 0;
+                    }
+
+                    if (allow_pause) {
+                        if (*VIEW(uint32_t, gt + 0x17DC4u) > 1u &&
+                            (uint16_t)(*VIEW(int16_t, gt + 0x18100u) - 13) > 3u) {
+                            c->r[4] = gt;
+                            c->r[5] = player;
+                            c->r[6] = 0x8C0B81C0u;
+                            CALL(0x8C06C160u);
+                        } else {
+                            *EDIT(uint32_t, gt + 0x18138u) = 0x8C0B81C0u;
+                            *EDIT(uint32_t, gt + 0x1813Cu) = player;
+                        }
+                    }
+                }
+            }
+        } else if (*VIEW(uint32_t, gt + 0x18138u) == 0u) {
+            CALL(0x8C0B86E0u);
+            uint32_t pause_owner = c->r[0];
+            if (*VIEW(uint32_t, gt + 0x17DE4u + pause_owner * 20u) & 0x4000u) {
+                c->r[4] = *VIEW(uint32_t, gt + 0x17D94u);
+                CALL(0x8C0B92A0u);
+                if (c->r[0] == 0u) {
+                    *EDIT(uint32_t, gt + 0x1810Cu) |= 512u;
+                }
+            }
+        }
+    }
+
+    if (*VIEW(uint32_t, gt + 0x1810Cu) & 512u) {
+        c->r[4] = gt;
+        CALL(0x8C06C2A0u);
+        *EDIT(uint32_t, gt + 0x1810Cu) &= ~512u;
+    }
+}
+PORT(8c084820) {
+    gameloop_change_mode(c, c->r[4]);
+}
+
+/* 0x8C084AC0: GAMELOOP_SetAreaName(unused_r4, area_name, gameTracker) -> area_enum */
+static int32_t gameloop_set_area_name(kr_ctx *c, uint32_t name, uint32_t gt) {
+    ENTER(0x8c084ac0u);
+    FRAME(32);
+
+    c->r[4] = gt + 0x17F94u;
+    c->r[5] = name;
+    CALL(0x8C0E4A9Cu);  /* strcpy */
+
+    ON_STACK(8) {
+        *EDIT(uint32_t, c->r[15] + 4u) = name;
+        *EDIT(uint32_t, c->r[15] + 0u) = STR_FMT_DDC_ADDR;
+        c->r[4] = gt + 0x17EA4u;
+        CALL(0x8C0E49D0u);  /* sprintf */
+
+        *EDIT(uint32_t, c->r[15] + 4u) = name;
+        *EDIT(uint32_t, c->r[15] + 0u) = STR_FMT_VDC_ADDR;
+        c->r[4] = gt + 0x17EF4u;
+        CALL(0x8C0E49D0u);
+
+        *EDIT(uint32_t, c->r[15] + 4u) = name;
+        *EDIT(uint32_t, c->r[15] + 0u) = STR_FMT_BIN_ADDR;
+        c->r[4] = gt + 0x17FE4u;
+        CALL(0x8C0E49D0u);
+
+        *EDIT(uint32_t, c->r[15] + 4u) = name;
+        *EDIT(uint32_t, c->r[15] + 0u) = STR_FMT_STR_ADDR;
+        c->r[4] = gt + 0x17F44u;
+        CALL(0x8C0E49D0u);
+    }
+
+    uint32_t entry = MRT_CDDA_TABLE_ADDR;
+    if (*VIEW(uint32_t, entry) != 0u) {
+        for (;;) {
+            uint32_t prefix = *VIEW(uint32_t, entry);
+            c->r[4] = prefix;
+            CALL(0x8C0E4AB0u);  /* strlen */
+            c->r[6] = c->r[0];
+            c->r[4] = prefix;
+            c->r[5] = name;
+            CALL(0x8C0E4AC0u);  /* strncmp */
+            if (c->r[0] == 0u) break;
+            entry += 8u;
+            if (*VIEW(uint32_t, entry) == 0u) break;
+            SPEND(15);
+        }
+    }
+
+    *EDIT(uint32_t, MRT_CDDA_TRACK_ADDR) = *VIEW(uint32_t, entry + 4u);
+
+    c->r[4] = name;
+    CALL(0x8C098480u);
+    return (int32_t)(int16_t)c->r[0];
+}
+PORT(8c084ac0) {
+    c->r[0] = (uint32_t)gameloop_set_area_name(c, c->r[5], c->r[6]);
+}
+
+/* 0x8C084BC0: GAMELOOP_SplitAreaName(dst_base, dst_full, src) */
+static void gameloop_split_area_name(kr_ctx *c, uint32_t dst_base, uint32_t dst_full, uint32_t src) {
+    ENTER(0x8c084bc0u);
+
+    uint32_t i = 0u;
+    if (*VIEW(int8_t, src) != 0) {
+        for (;;) {
+            *EDIT(int8_t, dst_full + i) = 0;
+            *EDIT(int8_t, dst_base + i) = 0;
+            int8_t ch = *VIEW(int8_t, src + i);
+            if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '_') break;
+            if ((uint8_t)(ch - '0') > 9u) {
+                *EDIT(int8_t, dst_base + i) = ch;
+                *EDIT(int8_t, dst_full + i) = *VIEW(int8_t, src + i);
+            } else {
+                *EDIT(int8_t, dst_full + i) = ch;
+            }
+            i++;
+            if (*VIEW(int8_t, src + i) == 0 || i > 12u) break;
+            SPEND(38);
+        }
+    }
+    *EDIT(int8_t, dst_base + i) = 0;
+    *EDIT(int8_t, dst_full + i) = 0;
+}
+PORT(8c084bc0) {
+    gameloop_split_area_name(c, c->r[4], c->r[5], c->r[6]);
+}
+
+/* 0x8C084C60: GAMELOOP_RequestLevelChange_Enum(area_enum) */
+static void gameloop_request_level_change_enum(kr_ctx *c, uint32_t area_enum) {
+    ENTER(0x8c084c60u);
+    FRAME(48); /* 0x30: s_30 = IN_FRAME(0), s_20 = IN_FRAME(16) */
+
+    uint32_t base_buf = IN_FRAME(0x00u);
+    uint32_t full_buf = IN_FRAME(0x10u);
+    uint32_t area_str = *VIEW(uint32_t, MRT_AREA_TABLE_ADDR + area_enum * 20u);
+
+    gameloop_split_area_name(c, base_buf, full_buf, area_str);
+    gameloop_request_level_change(c, base_buf, full_buf, *VIEW(uint32_t, MRT_GAME_TRACKER_PTR));
+}
+PORT(8c084c60) {
+    gameloop_request_level_change_enum(c, c->r[4]);
+}
+
+/* 0x8C084CC0: GAMELOOP_StartDemoMode() */
+static void gameloop_start_demo_mode(kr_ctx *c) {
+    ENTER(0x8c084cc0u);
+    FRAME(8);
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    *EDIT(uint32_t, gt + 0x18110u) = 1680u;
+
+    uint32_t idx = *VIEW(uint32_t, MRT_DEMO_INDEX_ADDR) + 1u;
+    if (idx == 3u) idx = 0u;
+    *EDIT(uint32_t, MRT_DEMO_INDEX_ADDR) = idx;
+
+    gameloop_request_level_change_enum(c, *VIEW(uint32_t, MRT_DEMO_TABLE_ADDR + (idx << 2)));
+}
+PORT(8c084cc0) {
+    gameloop_start_demo_mode(c);
+}
+
+/* 0x8C084D20: GAMELOOP_RequestLevelChange(base_name, full_name, gameTracker) */
+static void gameloop_request_level_change(kr_ctx *c, uint32_t base_name, uint32_t full_name, uint32_t gt) {
+    ENTER(0x8c084d20u);
+    FRAME(48); /* 0x30: s_30 = IN_FRAME(0) */
+
+    if (*VIEW(int16_t, gt + 0x18106u) != 0) return;
+
+    c->r[4] = 0xFFFFFFFFu;
+    CALL(0x8C0AFE60u);
+    CALL(0x8C0D6D60u);
+    CALL(0x8C0974C0u);
+    CALL(0x8C097560u);
+
+    uint32_t tmp_buf = IN_FRAME(0x00u);
+    c->r[4] = tmp_buf;
+    c->r[5] = base_name;
+    CALL(0x8C0E4A9Cu);  /* strcpy */
+
+    c->r[4] = tmp_buf;
+    CALL(0x8C0E4AB0u);  /* strlen */
+    if (*VIEW(int8_t, tmp_buf + c->r[0] - 1u) == '0') {
+        c->r[4] = tmp_buf;
+        CALL(0x8C0E4AB0u);
+        *EDIT(int8_t, tmp_buf + c->r[0] - 1u) = 0;
+    }
+
+    *EDIT(int16_t, gt + 0x18102u) = *VIEW(int16_t, gt + 0x18100u);
+    int32_t area_id = gameloop_set_area_name(c, full_name, gt);
+    *EDIT(int16_t, gt + 0x18100u) = (int16_t)area_id;
+    *EDIT(int16_t, gt + 0x18106u) = 1;
+}
+PORT(8c084d20) {
+    gameloop_request_level_change(c, c->r[4], c->r[5], c->r[6]);
+}
+
+/* 0x8C084E80: GAMELOOP_RestorePrimPools() */
+static void gameloop_restore_prim_pools(kr_ctx *c) {
+    ENTER(0x8c084e80u);
+    FRAME(16);
+
+    uint32_t gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    if ((*VIEW(uint32_t, gt + 0x1810Cu) & 0x400u) == 0u) return;
+
+    c->r[4] = gt + 0x40u;
+    c->r[5] = 2u;
+    CALL(0x8C0C6580u);
+
+    uint32_t p0 = *VIEW(uint32_t, MRT_PRIM_POOL0_SAVE_ADDR);
+    uint32_t p1 = *VIEW(uint32_t, MRT_PRIM_POOL1_SAVE_ADDR);
+    *EDIT(uint32_t, MRT_PRIM_POOL0_PTR_ADDR) = p0;
+    *EDIT(uint32_t, MRT_PRIM_POOL1_PTR_ADDR) = p1;
+    *EDIT(uint32_t, p1) = 0u;
+    *EDIT(uint32_t, p0) = 0u;
+
+    gt = *VIEW(uint32_t, MRT_GAME_TRACKER_PTR);
+    uint32_t pool_bytes = *VIEW(uint32_t, gt + 0x78u) << 2;
+    *EDIT(uint32_t, p0 + 8u) = p0 + pool_bytes + 12u;
+    *EDIT(uint32_t, p0 + 4u) = p0 + 12u;
+    *EDIT(uint32_t, p1 + 8u) = p1 + pool_bytes + 12u;
+    *EDIT(uint32_t, p1 + 4u) = p1 + 12u;
+
+    *EDIT(uint32_t, gt + 0x74u) = *VIEW(uint32_t, MRT_PRIM_POOL1_PTR_ADDR - (*VIEW(uint32_t, gt + 0x17DC0u) << 2));
+    *EDIT(uint32_t, gt + 0x1810Cu) &= ~0x400u;
+}
+PORT(8c084e80) {
+    gameloop_restore_prim_pools(c);
+}
