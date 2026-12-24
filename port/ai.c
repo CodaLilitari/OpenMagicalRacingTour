@@ -1783,3 +1783,963 @@ PORT(8c0a3f60) {
         }
     }
 }
+
+/* 8C0A3FE0: decide whether a racer takes an alternate branch spline. */
+PORT(8c0a3fe0) {
+    ENTER(0x8C0A3FE0u);
+    FRAME(28);
+    int32_t path_idx = (int32_t)c->r[4];
+    uint32_t racer = c->r[5];
+    if (path_idx <= 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT) || racer == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    if (b5_call0(c, 0x8C08CE40u) != 0 ||
+        *VIEW(uint32_t, *VIEW(uint32_t, AI_GAMETRACKER_PTR) + 0x18110u) != 0) {
+        c->r[0] = 0;
+        return;
+    }
+
+    uint32_t tr = ai_path_ptr(*VIEW(int32_t, racer + 0xC0u)) + 32u +
+                  (uint32_t)(*VIEW(int32_t, racer) * 24);
+    if (*VIEW(int32_t, racer + 4u) < 0) {
+        uint32_t lead = b5_call1(c, 0x8C0ADCC0u, 0u);
+        if (b5_call2(c, 0x8C0A34C0u, lead, 7u) != 0) {
+            int32_t rnd = (int32_t)b5_call0(c, 0x8C084FA0u);
+            int32_t rmod = rnd - ((rnd < 0 ? (rnd + 31) : rnd) & ~31);
+            if (rmod <= 2) {
+                c->r[0] = 0;
+                return;
+            }
+        }
+    }
+
+    if (*VIEW(uint32_t, ai_path_ptr(path_idx) + 24u) == 0) {
+        c->r[0] = 0;
+        return;
+    }
+    if (*VIEW(int32_t, racer + 4u) >= 0 &&
+        *VIEW(int32_t, ai_state_ptr(*VIEW(int32_t, racer)) + 12u) > 0) {
+        c->r[0] = 0;
+        return;
+    }
+
+    if (*VIEW(int16_t, tr + 0u) == *VIEW(int16_t, tr + 12u)) {
+        c->r[0] = (*VIEW(int32_t, racer + 0xC4u) == path_idx) ? 1u : 0u;
+        return;
+    }
+
+    uint32_t take = b5_call2(c, 0x8C0A34C0u, racer, 0u);
+    uint32_t dbg = *VIEW(uint32_t, AI_DEBUG_FLAGS);
+    if ((dbg & 1u) != 0) {
+        take = 0u;
+    } else if ((dbg & 2u) != 0) {
+        take = 1u;
+    }
+    if (take != 0) {
+        *EDIT(int32_t, racer + 0xC4u) = path_idx;
+    }
+    c->r[0] = take;
+}
+
+/* 8C0A4160: advance or back up one racer's spline tracker on path_idx and return squared distance. */
+PORT(8c0a4160) {
+    ENTER(0x8C0A4160u);
+    FRAME(148);
+    UNSET_ROOM(IN_FRAME(8), 140);
+    uint32_t racer = c->r[4];
+    int32_t path_idx = (int32_t)c->r[5];
+
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT) || racer == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    uint32_t p_entry = ai_path_ptr(path_idx);
+    uint32_t sp = *VIEW(uint32_t, p_entry);
+    uint32_t tr = p_entry + 32u + (uint32_t)(*VIEW(int32_t, racer) * 24);
+    if (sp == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    uint32_t fwd_pos_addr = IN_FRAME(8);
+    uint32_t bwd_pos_addr = IN_FRAME(16);
+    uint32_t fwd_key_addr = IN_FRAME(48);
+    uint32_t bwd_key_addr = IN_FRAME(52);
+
+    int16_t cur_node = *VIEW(int16_t, tr + 0u);
+    if (cur_node == -1) {
+        *EDIT(int16_t, tr + 12u) = -1;
+        *EDIT(int16_t, tr + 14u) = *VIEW(int16_t, tr + 2u);
+        uint32_t rinst = *VIEW(uint32_t, racer + 8u);
+        uint32_t pt = b5_call3(c, 0x8C09E0C0u, sp, rinst + 88u, tr);
+        *EDIT(int16_t, tr + 4u) = *VIEW(int16_t, pt + 0u);
+        *EDIT(int16_t, tr + 6u) = *VIEW(int16_t, pt + 2u);
+        *EDIT(int16_t, tr + 8u) = *VIEW(int16_t, pt + 4u);
+        int32_t base = (int32_t)b5_call2(c, 0x8C09CD00u, sp, (uint32_t)(int32_t)*VIEW(int16_t, tr + 0u));
+        *EDIT(int32_t, tr + 16u) = (int32_t)(*VIEW(uint32_t, tr) >> 17) + base;
+    } else {
+        int32_t spd = *VIEW(int32_t, racer + 0x64u);
+        int32_t step = ((spd + (spd < 0 ? 63 : 0)) >> 6) + 1;
+
+        *EDIT(uint32_t, IN_FRAME(0)) = 0;
+        *EDIT(uint32_t, IN_FRAME(4)) = 0;
+        b5_call4(c, 0x8C0A4A00u, sp, tr, (uint32_t)step, fwd_key_addr);
+        b5_call3(c, 0x8C09EE60u, sp, fwd_key_addr, fwd_pos_addr);
+
+        *EDIT(uint32_t, IN_FRAME(0)) = 0;
+        *EDIT(uint32_t, IN_FRAME(4)) = 0;
+        b5_call4(c, 0x8C0A4A00u, sp, tr, (uint32_t)(-step), bwd_key_addr);
+        b5_call3(c, 0x8C09EE60u, sp, bwd_key_addr, bwd_pos_addr);
+
+        uint32_t rinst = *VIEW(uint32_t, racer + 8u);
+        int32_t rx = *VIEW(int16_t, rinst + 0x58u);
+        int32_t ry = *VIEW(int16_t, rinst + 0x5Au);
+
+        int32_t fx = rx - *VIEW(int16_t, fwd_pos_addr + 0u);
+        int32_t fy = ry - *VIEW(int16_t, fwd_pos_addr + 2u);
+        int32_t cx = rx - *VIEW(int16_t, tr + 4u);
+        int32_t cy = ry - *VIEW(int16_t, tr + 6u);
+        int32_t fwd_d2 = fx * fx + fy * fy;
+        int32_t cur_d2 = cx * cx + cy * cy;
+
+        int32_t chosen = step;
+        if (fwd_d2 >= cur_d2) {
+            int32_t bx = rx - *VIEW(int16_t, bwd_pos_addr + 0u);
+            int32_t by = ry - *VIEW(int16_t, bwd_pos_addr + 2u);
+            int32_t bwd_d2 = bx * bx + by * by;
+            chosen = (cur_d2 > bwd_d2) ? -step : 0;
+        }
+
+        if (chosen != 0) {
+            *EDIT(int32_t, racer + 0xC8u) = 1;
+            if (chosen >= 0) {
+                int32_t streak = *VIEW(int32_t, tr + 20u);
+                *EDIT(int32_t, tr + 20u) = (streak >= 0) ? (streak + 1) : 0;
+                *EDIT(int16_t, tr + 12u) = *VIEW(int16_t, tr + 0u);
+                *EDIT(int16_t, tr + 14u) = *VIEW(int16_t, tr + 2u);
+                *EDIT(int16_t, tr + 0u) = *VIEW(int16_t, fwd_key_addr + 0u);
+                *EDIT(int16_t, tr + 2u) = *VIEW(int16_t, fwd_key_addr + 2u);
+                *EDIT(int16_t, tr + 4u) = *VIEW(int16_t, fwd_pos_addr + 0u);
+                *EDIT(int16_t, tr + 6u) = *VIEW(int16_t, fwd_pos_addr + 2u);
+                *EDIT(int16_t, tr + 8u) = *VIEW(int16_t, fwd_pos_addr + 4u);
+                *EDIT(int16_t, tr + 10u) = *VIEW(int16_t, fwd_pos_addr + 6u);
+
+                if (path_idx != 0 && path_idx == *VIEW(int32_t, racer + 0xC0u) &&
+                    *VIEW(int16_t, tr + 0u) >= *VIEW(int16_t, sp + 4u) - 2) {
+                    uint32_t main_tr = AI_PATHS_BASE + 32u + (uint32_t)(*VIEW(int32_t, racer) * 24);
+                    *EDIT(int16_t, main_tr + 0u) = *VIEW(int16_t, p_entry + 16u);
+                    *EDIT(uint32_t, main_tr) = *VIEW(uint32_t, main_tr) & 0x0001FFFFu;
+                    b5_call3(c, 0x8C09EE60u, *VIEW(uint32_t, AI_PATHS_BASE), main_tr, main_tr + 4u);
+                    int32_t dist = *VIEW(int32_t, p_entry + 8u) + 1;
+                    *EDIT(int32_t, main_tr + 20u) = 0;
+                    *EDIT(int32_t, main_tr + 16u) = dist;
+                    *EDIT(int32_t, racer + 0xD0u) = dist;
+                    *EDIT(int32_t, racer + 0xC0u) = 0;
+                    *EDIT(int32_t, racer + 0xCCu) =
+                        dist + *VIEW(int32_t, racer + 0xD4u) * *VIEW(int32_t, AI_PATHS_BASE + 20u);
+                    *EDIT(int32_t, racer + 0xC4u) = -1;
+                    c->r[0] = 0x7FFFFFFFu;
+                    return;
+                }
+            } else {
+                int32_t streak = *VIEW(int32_t, tr + 20u);
+                *EDIT(int32_t, tr + 20u) = (streak <= 0) ? (streak - 1) : 0;
+                *EDIT(int16_t, tr + 12u) = *VIEW(int16_t, tr + 0u);
+                *EDIT(int16_t, tr + 14u) = *VIEW(int16_t, tr + 2u);
+                *EDIT(int16_t, tr + 0u) = *VIEW(int16_t, bwd_key_addr + 0u);
+                *EDIT(int16_t, tr + 2u) = *VIEW(int16_t, bwd_key_addr + 2u);
+                *EDIT(int16_t, tr + 4u) = *VIEW(int16_t, bwd_pos_addr + 0u);
+                *EDIT(int16_t, tr + 6u) = *VIEW(int16_t, bwd_pos_addr + 2u);
+                *EDIT(int16_t, tr + 8u) = *VIEW(int16_t, bwd_pos_addr + 4u);
+                *EDIT(int16_t, tr + 10u) = *VIEW(int16_t, bwd_pos_addr + 6u);
+
+                if (path_idx != 0 && path_idx == *VIEW(int32_t, racer + 0xC0u) &&
+                    *VIEW(int16_t, tr + 0u) <= 1) {
+                    uint32_t main_tr = AI_PATHS_BASE + 32u + (uint32_t)(*VIEW(int32_t, racer) * 24);
+                    *EDIT(int16_t, main_tr + 0u) = *VIEW(int16_t, p_entry + 12u);
+                    *EDIT(uint32_t, main_tr) = *VIEW(uint32_t, main_tr) & 0x0001FFFFu;
+                    b5_call3(c, 0x8C09EE60u, *VIEW(uint32_t, AI_PATHS_BASE), main_tr, main_tr + 4u);
+                    int32_t dist = *VIEW(int32_t, p_entry + 4u);
+                    *EDIT(int32_t, main_tr + 16u) = dist;
+                    *EDIT(int32_t, main_tr + 20u) = 0;
+                    *EDIT(int32_t, racer + 0xD0u) = dist;
+                    *EDIT(int32_t, racer + 0xC0u) = 0;
+                    *EDIT(int32_t, racer + 0xCCu) =
+                        dist + *VIEW(int32_t, racer + 0xD4u) * *VIEW(int32_t, AI_PATHS_BASE + 20u);
+                    *EDIT(int32_t, racer + 0xC4u) = -1;
+                    c->r[0] = 0x7FFFFFFFu;
+                    return;
+                }
+            }
+            *EDIT(int32_t, tr + 16u) = *VIEW(int32_t, tr + 16u) + chosen;
+        }
+    }
+
+    uint32_t rinst = *VIEW(uint32_t, racer + 8u);
+    int16_t dx = (int16_t)(*VIEW(int16_t, tr + 4u) - *VIEW(int16_t, rinst + 0x58u));
+    int16_t dy = (int16_t)(*VIEW(int16_t, tr + 6u) - *VIEW(int16_t, rinst + 0x5Au));
+    int16_t dz = (int16_t)(*VIEW(int16_t, tr + 8u) - *VIEW(int16_t, rinst + 0x5Cu));
+    c->r[0] = (uint32_t)((int32_t)dx * dx + (int32_t)dy * dy + (int32_t)dz * dz);
+}
+
+/* 8C0A4600: compute race progress adjusted for wrong-way lap flag. */
+PORT(8c0a4600) {
+    ENTER(0x8C0A4600u);
+    uint32_t racer = c->r[4];
+    int32_t lap_len = *VIEW(int32_t, AI_PATHS_BASE + 20u);
+    c->r[0] = (uint32_t)(*VIEW(int32_t, racer + 0xCCu) - *VIEW(int32_t, racer + 0xD8u) * lap_len);
+}
+
+/* 8C0A4640: update spline progress, path selection, and lap transitions for one racer. */
+PORT(8c0a4640) {
+    ENTER(0x8C0A4640u);
+    FRAME(48);
+    uint32_t racer = c->r[4];
+    int32_t best_path = *VIEW(int32_t, racer + 0xC0u);
+    if (*VIEW(uint32_t, AI_PATHS_BASE) == 0) {
+        return;
+    }
+
+    if (*VIEW(int32_t, ai_state_ptr(*VIEW(int32_t, racer))) != 3) {
+        int32_t best_dist2 = 0x7FFFFFFF;
+        int32_t kept_alt = 0;
+        *EDIT(int32_t, racer + 0xC8u) = 0;
+        int32_t best_pos = -1;
+        int32_t pcnt = *VIEW(int32_t, AI_PATH_COUNT);
+        if (pcnt > 0) {
+            int32_t i = 0;
+            for (;;) {
+                uint32_t p_entry = ai_path_ptr(i);
+                int32_t cur_track_pos = *VIEW(int32_t, racer + 0xD0u);
+                if (i == 0 || (cur_track_pos >= *VIEW(int32_t, p_entry + 4u) - 16 &&
+                               cur_track_pos <= *VIEW(int32_t, p_entry + 8u))) {
+                    if (i == *VIEW(int32_t, racer + 0xC4u)) {
+                        kept_alt = 1;
+                    }
+                    int32_t d2 = (int32_t)b5_call2(c, 0x8C0A4160u, racer, (uint32_t)i);
+                    int32_t p_start = *VIEW(int32_t, p_entry + 4u);
+                    int32_t p_span = *VIEW(int32_t, p_entry + 8u) - p_start;
+                    uint32_t tr = p_entry + 32u + (uint32_t)(*VIEW(int32_t, racer) * 24);
+                    int32_t q = b5_sdiv(c, *VIEW(int32_t, tr + 16u) * p_span,
+                                        *VIEW(int32_t, p_entry + 20u));
+                    int32_t pos = q + p_start;
+                    if (d2 < best_dist2) {
+                        best_dist2 = d2;
+                        best_path = i;
+                        best_pos = pos;
+                    }
+                } else if (i > 0) {
+                    uint32_t tr = p_entry + 32u + (uint32_t)(*VIEW(int32_t, racer) * 24);
+                    *EDIT(int16_t, tr + 0u) = -1;
+                    if (*VIEW(int32_t, racer + 0xC4u) == i &&
+                        cur_track_pos - 32 > *VIEW(int32_t, p_entry + 4u)) {
+                        *EDIT(int32_t, racer + 0xC4u) = -1;
+                    }
+                }
+                i++;
+                if (i >= *VIEW(int32_t, AI_PATH_COUNT)) {
+                    break;
+                }
+                SPEND(74);
+            }
+        }
+
+        if (best_pos != -1) {
+            *EDIT(int32_t, racer + 0xD0u) = best_pos;
+            *EDIT(int32_t, racer + 0xCCu) =
+                best_pos + *VIEW(int32_t, racer + 0xD4u) * *VIEW(int32_t, AI_PATHS_BASE + 20u);
+        }
+
+        int32_t rid = *VIEW(int32_t, racer);
+        uint32_t main_tr = AI_PATHS_BASE + 32u + (uint32_t)(rid * 24);
+        if (kept_alt != 0 && *VIEW(int32_t, racer + 0xC4u) >= 0) {
+            int32_t alt = *VIEW(int32_t, racer + 0xC4u);
+            *EDIT(int32_t, racer + 0xC0u) = alt;
+            uint32_t alt_entry = ai_path_ptr(alt);
+            if (*VIEW(int16_t, main_tr + 0u) < *VIEW(int32_t, alt_entry + 12u)) {
+                *EDIT(int16_t, main_tr + 0u) = *VIEW(int16_t, alt_entry + 12u);
+                *EDIT(uint32_t, main_tr) = *VIEW(uint32_t, main_tr) & 0x0001FFFFu;
+                b5_call3(c, 0x8C09EE60u, *VIEW(uint32_t, AI_PATHS_BASE), main_tr, main_tr + 4u);
+                *EDIT(int32_t, main_tr + 16u) = *VIEW(int32_t, alt_entry + 4u);
+                *EDIT(int32_t, main_tr + 20u) = 0;
+            }
+        } else if (*VIEW(int32_t, ai_state_ptr(rid)) == 5) {
+            uint32_t best_entry = ai_path_ptr(best_path);
+            if (best_path != *VIEW(int32_t, racer + 0xC0u) &&
+                *VIEW(int16_t, main_tr + 0u) < *VIEW(int32_t, best_entry + 12u)) {
+                *EDIT(int16_t, main_tr + 0u) = *VIEW(int16_t, best_entry + 12u);
+                *EDIT(uint32_t, main_tr) = *VIEW(uint32_t, main_tr) & 0x0001FFFFu;
+                b5_call3(c, 0x8C09EE60u, *VIEW(uint32_t, AI_PATHS_BASE), main_tr, main_tr + 4u);
+                *EDIT(int32_t, main_tr + 16u) = *VIEW(int32_t, best_entry + 4u);
+                *EDIT(int32_t, main_tr + 20u) = 0;
+            }
+            *EDIT(int32_t, racer + 0xC0u) = best_path;
+        } else {
+            uint32_t best_entry = ai_path_ptr(best_path);
+            uint32_t best_tr = best_entry + 32u + (uint32_t)(rid * 24);
+            if (*VIEW(int32_t, racer + 0xC0u) == 0 &&
+                *VIEW(int32_t, best_tr + 20u) > 0 &&
+                (ai_div4_trunc(*VIEW(int32_t, best_entry + 20u)) <= *VIEW(int32_t, best_tr + 16u) ||
+                 *VIEW(int32_t, main_tr + 20u) < 0)) {
+                if (best_path != 0) {
+                    *EDIT(int32_t, racer + 0xC4u) = best_path;
+                }
+                *EDIT(int32_t, racer + 0xC0u) = best_path;
+            } else {
+                *EDIT(int32_t, racer + 0xC0u) = 0;
+            }
+        }
+    }
+
+    uint32_t gt = *VIEW(uint32_t, AI_GAMETRACKER_PTR);
+    if ((uint16_t)(*VIEW(int16_t, gt + 0x18100u) - 10) <= 2u) {
+        return;
+    }
+
+    uint32_t tr = b5_call1(c, 0x8C0A5180u, racer);
+    int32_t lap_len = *VIEW(int32_t, AI_PATHS_BASE + 20u);
+    if (*VIEW(int32_t, racer + 0xCCu) >= lap_len * (*VIEW(int32_t, racer + 0xD4u) + 1)) {
+        int32_t wrong_way = *VIEW(int32_t, racer + 0xD8u);
+        if (wrong_way == 0) {
+            uint32_t lead = b5_call1(c, 0x8C0ADCC0u, 0u);
+            uint32_t race_info = b5_call0(c, 0x8C0889E0u);
+            gt = *VIEW(uint32_t, AI_GAMETRACKER_PTR);
+            int32_t now = *VIEW(int32_t, gt + 0x17DCCu);
+            int32_t lap_time = now - *VIEW(int32_t, racer + 0xE8u);
+            *EDIT(int32_t, racer + 0xE8u) = lap_time;
+            if (lap_time < *VIEW(int32_t, racer + 0xECu)) {
+                *EDIT(int32_t, racer + 0xECu) = lap_time;
+            }
+            int32_t lap_num = *VIEW(int32_t, racer + 0xD4u);
+            int32_t lap_slot = lap_num - ((lap_num < 0 ? (lap_num + 3) : lap_num) & ~3);
+            *EDIT(int32_t, racer + 0xF0u + (uint32_t)(lap_slot << 2)) = *VIEW(int32_t, racer + 0xE8u);
+            *EDIT(int32_t, racer + 0xE8u) = now;
+            int32_t next_lap = lap_num + 1;
+            *EDIT(int32_t, racer + 0xD4u) = next_lap;
+            if (next_lap == (int32_t)*VIEW(int16_t, race_info + 0x434u) - 1) {
+                b5_call2(c, 0x8C08AA40u, *VIEW(uint32_t, racer), 60u);
+            }
+            b5_call2(c, 0x8C09CBC0u, *VIEW(uint32_t, racer), (uint32_t)next_lap);
+            if (*VIEW(int32_t, racer + 4u) >= 0) {
+                *EDIT(uint32_t, lead + 0x170u) = 0;
+                *EDIT(uint32_t, lead + 0x198u) = 0;
+                *EDIT(uint32_t, lead + 0x19Cu) = 0;
+                *EDIT(uint32_t, lead + 0x1A0u) = 0;
+            }
+        }
+        *EDIT(int32_t, racer + 0xD8u) = 0;
+        int32_t adj = *VIEW(int32_t, tr + 16u) - *VIEW(int32_t, AI_PATHS_BASE + 20u);
+        *EDIT(int32_t, tr + 16u) = adj;
+        *EDIT(int32_t, racer + 0xD0u) = adj;
+    }
+
+    if (*VIEW(int32_t, racer + 4u) >= 0 && *VIEW(int32_t, racer + 0xD0u) < 0) {
+        int32_t adj = *VIEW(int32_t, tr + 16u) + *VIEW(int32_t, AI_PATHS_BASE + 20u);
+        *EDIT(int32_t, tr + 16u) = adj;
+        *EDIT(int32_t, racer + 0xD0u) = adj;
+        *EDIT(int32_t, racer + 0xD8u) = 1;
+    }
+}
+
+/* 8C0A4A00: advance or rewind a spline key by delta units, optionally following branch callbacks. */
+PORT(8c0a4a00) {
+    ENTER(0x8C0A4A00u);
+    uint32_t cb_arg = *VIEW(uint32_t, c->r[15] + 0u);
+    uint32_t cb_fn = *VIEW(uint32_t, c->r[15] + 4u);
+    FRAME(72);
+
+    uint32_t sp = c->r[4];
+    uint32_t src_key = c->r[5];
+    int32_t delta = (int32_t)c->r[6];
+    uint32_t dst_key = c->r[7];
+
+    int is_main = (sp == *VIEW(uint32_t, AI_PATHS_BASE));
+    int32_t chosen_branch = -1;
+    if (sp == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    *EDIT(int16_t, src_key + 2u) = (int16_t)(*VIEW(int16_t, src_key + 2u) & 0xFFFE);
+    *EDIT(int16_t, dst_key + 0u) = *VIEW(int16_t, src_key + 0u);
+    int16_t frac_w = *VIEW(int16_t, src_key + 2u);
+    *EDIT(int16_t, dst_key + 2u) = frac_w;
+
+    if (delta > 0) {
+        if (is_main && cb_fn != 0) {
+            int32_t src_node = (int32_t)*VIEW(int16_t, src_key + 0u);
+            uint32_t node_ptr = *VIEW(uint32_t, sp) + (uint32_t)(src_node * 40);
+            int32_t rem = (int32_t)*VIEW(int16_t, node_ptr) -
+                          (int32_t)((uint16_t)*VIEW(int16_t, src_key + 2u) >> 1);
+            if (rem <= delta && *VIEW(int32_t, AI_PATH_COUNT) > 1) {
+                int32_t p = 1;
+                for (;;) {
+                    int32_t num_nodes = (int32_t)*VIEW(int16_t, sp + 4u);
+                    int32_t next_node = (int32_t)*VIEW(int16_t, src_key + 0u) + 1;
+                    int32_t q = b5_sdiv(c, next_node, num_nodes);
+                    if (next_node - q * num_nodes == *VIEW(int32_t, ai_path_ptr(p) + 12u)) {
+                        if (b5_call2(c, cb_fn, (uint32_t)p, cb_arg) != 0) {
+                            chosen_branch = p;
+                        }
+                    }
+                    p++;
+                    if (p >= *VIEW(int32_t, AI_PATH_COUNT)) {
+                        break;
+                    }
+                    SPEND(37);
+                }
+            }
+        }
+
+        if (chosen_branch != -1) {
+            int32_t src_node = (int32_t)*VIEW(int16_t, src_key + 0u);
+            uint32_t node_ptr = *VIEW(uint32_t, sp) + (uint32_t)(src_node * 40);
+            int32_t rem = (int32_t)*VIEW(int16_t, node_ptr) -
+                          (int32_t)((uint16_t)*VIEW(int16_t, src_key + 2u) >> 1);
+            sp = *VIEW(uint32_t, ai_path_ptr(chosen_branch));
+            *EDIT(int16_t, dst_key + 0u) = 0;
+            *EDIT(int16_t, dst_key + 2u) = 0;
+            delta -= rem;
+        }
+
+        for (;;) {
+            int32_t node = (int32_t)*VIEW(int16_t, dst_key + 0u);
+            uint32_t node_ptr = *VIEW(uint32_t, sp) + (uint32_t)(node * 40);
+            int32_t node_len = (int32_t)*VIEW(int16_t, node_ptr);
+            int16_t raw = *VIEW(int16_t, dst_key + 2u);
+            int32_t frac = (int32_t)((uint16_t)raw >> 1);
+            if (frac + delta < node_len) {
+                break;
+            }
+            SPEND(64);
+            delta -= (node_len - frac);
+            *EDIT(int16_t, dst_key + 2u) = (int16_t)(raw & 1);
+            if (node == (int32_t)*VIEW(int16_t, sp + 4u) - 1) {
+                if (is_main) {
+                    *EDIT(int16_t, dst_key + 0u) = 0;
+                } else if (cb_fn == 0) {
+                    *EDIT(int16_t, dst_key + 2u) =
+                        (int16_t)((raw & 1) | ((node_len + node_len) - 2));
+                    c->r[0] = sp;
+                    return;
+                } else {
+                    int32_t idx = (int32_t)b5_call1(c, 0x8C0A5980u, sp);
+                    sp = *VIEW(uint32_t, AI_PATHS_BASE);
+                    *EDIT(int16_t, dst_key + 0u) = *VIEW(int16_t, ai_path_ptr(idx) + 16u);
+                    *EDIT(int16_t, dst_key + 2u) = (int16_t)(*VIEW(int16_t, dst_key + 2u) & 1);
+                }
+            } else {
+                *EDIT(int16_t, dst_key + 0u) = (int16_t)(node + 1);
+            }
+        }
+    } else {
+        if ((int32_t)((uint16_t)frac_w >> 1) + delta < 0) {
+            for (;;) {
+                int32_t node = (int32_t)*VIEW(int16_t, dst_key + 0u);
+                int16_t raw = *VIEW(int16_t, dst_key + 2u);
+                delta += (int32_t)((uint16_t)raw >> 1) + 1;
+                if (node == 0) {
+                    if (is_main) {
+                        int16_t last = (int16_t)(*VIEW(int16_t, sp + 4u) - 1);
+                        *EDIT(int16_t, dst_key + 0u) = last;
+                        uint32_t nptr = *VIEW(uint32_t, sp) + (uint32_t)((int32_t)last * 40);
+                        int32_t nlen = (int32_t)*VIEW(int16_t, nptr);
+                        *EDIT(int16_t, dst_key + 2u) =
+                            (int16_t)((raw & 1) | ((nlen + nlen) - 2));
+                    } else if (cb_fn == 0) {
+                        SPEND(57);
+                        *EDIT(int16_t, dst_key + 2u) = (int16_t)(raw & 1);
+                        c->r[0] = sp;
+                        return;
+                    } else {
+                        int32_t idx = (int32_t)b5_call1(c, 0x8C0A5980u, sp);
+                        sp = *VIEW(uint32_t, AI_PATHS_BASE);
+                        *EDIT(int16_t, dst_key + 0u) = *VIEW(int16_t, ai_path_ptr(idx) + 12u);
+                        *EDIT(int16_t, dst_key + 2u) = (int16_t)(*VIEW(int16_t, dst_key + 2u) & 1);
+                    }
+                } else {
+                    int16_t prev = (int16_t)(node - 1);
+                    *EDIT(int16_t, dst_key + 0u) = prev;
+                    uint32_t nptr = *VIEW(uint32_t, sp) + (uint32_t)((int32_t)prev * 40);
+                    int32_t nlen = (int32_t)*VIEW(int16_t, nptr);
+                    *EDIT(int16_t, dst_key + 2u) =
+                        (int16_t)((*VIEW(int16_t, dst_key + 2u) & 1) | ((nlen + nlen) - 2));
+                }
+                if ((int32_t)((uint16_t)*VIEW(int16_t, dst_key + 2u) >> 1) + delta >= 0) {
+                    break;
+                }
+                SPEND(79);
+            }
+        }
+    }
+
+    int16_t raw = *VIEW(int16_t, dst_key + 2u);
+    int32_t new_frac = (int32_t)((uint16_t)raw >> 1) + delta;
+    *EDIT(int16_t, dst_key + 2u) = (int16_t)((raw & 1) | ((new_frac + new_frac) & 0xFFFF));
+    c->r[0] = sp;
+}
+
+/* 8C0A4D40: project a world position onto the nearest spline path and return spline distance. */
+PORT(8c0a4d40) {
+    ENTER(0x8C0A4D40u);
+    FRAME(96);
+    uint32_t pos = c->r[4];
+    uint32_t out_path = c->r[5];
+    uint32_t out_key = c->r[6];
+    uint32_t out_tan = c->r[7];
+    if (out_path == 0 || out_tan == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    uint32_t best_key_addr = IN_FRAME(0);
+    uint32_t tmp_key_addr = IN_FRAME(4);
+    int32_t best_d2 = 0x7FFFFFFF;
+    int32_t best_idx = 0;
+    uint32_t best_sp = 0;
+
+    int32_t i = *VIEW(int32_t, AI_PATH_COUNT) - 1;
+    if (i != -1) {
+        for (;;) {
+            uint32_t sp = *VIEW(uint32_t, ai_path_ptr(i));
+            uint32_t pt = b5_call3(c, 0x8C09E0C0u, sp, pos, tmp_key_addr);
+            int32_t dx = ((int32_t)*VIEW(int16_t, pos + 0u) - (int32_t)*VIEW(int16_t, pt + 0u)) >> 8;
+            int32_t dy = ((int32_t)*VIEW(int16_t, pos + 2u) - (int32_t)*VIEW(int16_t, pt + 2u)) >> 8;
+            int32_t dz = ((int32_t)*VIEW(int16_t, pos + 4u) - (int32_t)*VIEW(int16_t, pt + 4u)) >> 8;
+            int32_t d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 <= best_d2) {
+                best_d2 = d2;
+                *EDIT(int16_t, best_key_addr + 0u) = *VIEW(int16_t, tmp_key_addr + 0u);
+                *EDIT(int16_t, best_key_addr + 2u) = *VIEW(int16_t, tmp_key_addr + 2u);
+                best_idx = i;
+                best_sp = sp;
+            }
+            i--;
+            if (i == -1) {
+                break;
+            }
+            SPEND(59);
+        }
+    }
+
+    *EDIT(int32_t, out_path) = best_idx;
+    *EDIT(int16_t, out_key + 0u) = *VIEW(int16_t, best_key_addr + 0u);
+    *EDIT(int16_t, out_key + 2u) = *VIEW(int16_t, best_key_addr + 2u);
+    b5_call3(c, 0x8C09DE40u, out_tan, best_sp, best_key_addr);
+    if (*VIEW(int16_t, out_tan + 0u) == 0 &&
+        *VIEW(int16_t, out_tan + 2u) == 0 &&
+        *VIEW(int16_t, out_tan + 4u) == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    int32_t base = (int32_t)b5_call2(c, 0x8C09CD00u, best_sp,
+                                     (uint32_t)(int32_t)*VIEW(int16_t, best_key_addr + 0u));
+    c->r[0] = (uint32_t)((int32_t)(*VIEW(uint32_t, best_key_addr) >> 17) + base);
+}
+
+/* 8C0A4EC0: find racers on path_idx within [min_dist, max_dist], tracking newly entered slots. */
+PORT(8c0a4ec0) {
+    ENTER(0x8C0A4EC0u);
+    uint32_t new_arr = *VIEW(uint32_t, c->r[15] + 0u);
+    FRAME(52);
+    int32_t path_idx = (int32_t)c->r[4];
+    int32_t min_dist = (int32_t)c->r[5];
+    int32_t max_dist = (int32_t)c->r[6];
+    uint32_t cur_arr = c->r[7];
+
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT) || cur_arr == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    int32_t count = 0;
+    uint32_t racers = b5_call0(c, 0x8C0ADD00u);
+    int32_t i = 0;
+    for (;;) {
+        uint32_t prev = *VIEW(uint32_t, cur_arr + (uint32_t)(i * 4));
+        *EDIT(uint32_t, cur_arr + (uint32_t)(i * 4)) = 0;
+        *EDIT(uint32_t, new_arr + (uint32_t)(i * 4)) = 0;
+        uint32_t r = *VIEW(uint32_t, racers + (uint32_t)(i * 4));
+        if (r != 0 && *VIEW(int32_t, r + 0xC0u) == path_idx) {
+            uint32_t tr = b5_call1(c, 0x8C0A5180u, r);
+            int32_t d = *VIEW(int32_t, tr + 16u);
+            if (d >= min_dist && d <= max_dist) {
+                *EDIT(uint32_t, cur_arr + (uint32_t)(i * 4)) =
+                    (prev == 0 || prev == r) ? r : prev;
+                if (prev == 0) {
+                    *EDIT(uint32_t, new_arr + (uint32_t)(i * 4)) = r;
+                }
+                count++;
+            }
+        }
+        i++;
+        if (i > 7) {
+            break;
+        }
+        SPEND(50);
+    }
+    c->r[0] = (uint32_t)count;
+}
+
+/* 8C0A4FC0: add hazard/coin/powerup counts to a spline bucket for catchup simulation. */
+PORT(8c0a4fc0) {
+    ENTER(0x8C0A4FC0u);
+    int16_t add_pw = (int16_t)*VIEW(int32_t, c->r[15] + 0u);
+    FRAME(32);
+    int32_t path_idx = (int32_t)c->r[4];
+    int32_t dist = (int32_t)c->r[5];
+    int16_t add_haz = (int16_t)c->r[6];
+    int16_t add_coin = (int16_t)c->r[7];
+
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    uint32_t p_entry = ai_path_ptr(path_idx);
+    int32_t bucket_len = ai_div16_trunc(*VIEW(int32_t, p_entry + 20u)) + 1;
+    int32_t bucket = b5_sdiv(c, dist, bucket_len);
+    if (bucket < 0) {
+        bucket = 0;
+    } else if (bucket > 15) {
+        bucket = 15;
+    }
+
+    uint32_t slot = p_entry + 0xE0u + (uint32_t)(bucket * 8);
+    *EDIT(int16_t, slot + 0u) = (int16_t)(*VIEW(int16_t, slot + 0u) + add_haz);
+    *EDIT(int16_t, slot + 2u) = (int16_t)(*VIEW(int16_t, slot + 2u) + add_coin);
+    *EDIT(int16_t, slot + 4u) = (int16_t)(*VIEW(int16_t, slot + 4u) + add_pw);
+}
+
+/* 8C0A5080: return pointer to a racer's current spline key (offset +0 of tracker). */
+PORT(8c0a5080) {
+    ENTER(0x8C0A5080u);
+    FRAME(16);
+    uint32_t racer = c->r[4];
+    int32_t path_idx = *VIEW(int32_t, racer + 0xC0u);
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    c->r[0] = ai_path_ptr(*VIEW(int32_t, racer + 0xC0u)) + 32u +
+              (uint32_t)(*VIEW(int32_t, racer) * 24);
+}
+
+/* 8C0A5100: return pointer to a racer's tracked spline world position (offset +4 of tracker). */
+PORT(8c0a5100) {
+    ENTER(0x8C0A5100u);
+    FRAME(16);
+    uint32_t racer = c->r[4];
+    int32_t path_idx = *VIEW(int32_t, racer + 0xC0u);
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    c->r[0] = ai_path_ptr(*VIEW(int32_t, racer + 0xC0u)) + 36u +
+              (uint32_t)(*VIEW(int32_t, racer) * 24);
+}
+
+/* 8C0A5180: return pointer to a racer's full spline tracker struct. */
+PORT(8c0a5180) {
+    ENTER(0x8C0A5180u);
+    FRAME(16);
+    uint32_t racer = c->r[4];
+    int32_t path_idx = *VIEW(int32_t, racer + 0xC0u);
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    c->r[0] = ai_path_ptr(*VIEW(int32_t, racer + 0xC0u)) + 32u +
+              (uint32_t)(*VIEW(int32_t, racer) * 24);
+}
+
+/* 8C0A5200: return wrong-way count for a racer (0 in battle arenas or while reversing). */
+PORT(8c0a5200) {
+    ENTER(0x8C0A5200u);
+    FRAME(16);
+    uint32_t racer = c->r[4];
+    int32_t path_idx = *VIEW(int32_t, racer + 0xC0u);
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    uint32_t streak_addr = ai_path_ptr(*VIEW(int32_t, racer + 0xC0u)) + 52u +
+                           (uint32_t)(*VIEW(int32_t, racer) * 24);
+    uint32_t gt = *VIEW(uint32_t, AI_GAMETRACKER_PTR);
+    if ((uint16_t)(*VIEW(int16_t, gt + 0x18100u) - 10) <= 2u ||
+        *VIEW(int16_t, racer + 0x84u) != 0) {
+        *EDIT(int32_t, streak_addr) = 0;
+        c->r[0] = 0;
+        return;
+    }
+    c->r[0] = (uint32_t)(-*VIEW(int32_t, streak_addr));
+}
+
+/* 8C0A52C0: return the main track spline pointer. */
+PORT(8c0a52c0) {
+    ENTER(0x8C0A52C0u);
+    c->r[0] = *VIEW(uint32_t, AI_PATHS_BASE);
+}
+
+/* 8C0A52E0: return the spline pointer for path_idx. */
+PORT(8c0a52e0) {
+    ENTER(0x8C0A52E0u);
+    FRAME(16);
+    int32_t path_idx = (int32_t)c->r[4];
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    c->r[0] = *VIEW(uint32_t, ai_path_ptr(path_idx));
+}
+
+/* 8C0A53A0: map a spline key on path_idx onto main-track progress units. */
+PORT(8c0a53a0) {
+    ENTER(0x8C0A53A0u);
+    FRAME(28);
+    int32_t path_idx = (int32_t)c->r[4];
+    uint32_t key = c->r[5];
+    if (path_idx < 0 || path_idx >= *VIEW(int32_t, AI_PATH_COUNT)) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    uint32_t p_entry = ai_path_ptr(path_idx);
+    int32_t p_start = *VIEW(int32_t, p_entry + 4u);
+    int32_t p_span = *VIEW(int32_t, p_entry + 8u) - p_start;
+    int32_t base = (int32_t)b5_call2(c, 0x8C09CD00u, *VIEW(uint32_t, p_entry),
+                                     (uint32_t)(int32_t)*VIEW(int16_t, key + 0u));
+    int32_t frac = (int32_t)((uint16_t)*VIEW(int16_t, key + 2u) >> 1);
+    int32_t q = b5_sdiv(c, (frac + base) * p_span, *VIEW(int32_t, p_entry + 20u));
+    c->r[0] = (uint32_t)(p_start + q);
+}
+
+/* 8C0A5440: precompute spline node curvature weights and return total spline length. */
+PORT(8c0a5440) {
+    ENTER(0x8C0A5440u);
+    FRAME(76);
+    uint32_t sp = c->r[4];
+    int32_t path_idx = (int32_t)b5_call1(c, 0x8C0A5980u, sp);
+    if (sp == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+    if ((*VIEW(int8_t, sp + 7u) & 8) != 0) {
+        c->r[0] = 0;
+        return;
+    }
+
+    int32_t total_len = (int32_t)b5_call2(c, 0x8C09F4A0u, sp, 128u);
+    int32_t num_nodes = (int32_t)*VIEW(int16_t, sp + 4u);
+    uint32_t nodes = *VIEW(uint32_t, sp);
+    uint32_t end_ptr = nodes + (uint32_t)(num_nodes * 40);
+    uint32_t last_node = end_ptr - 40u;
+
+    if (path_idx != 0) {
+        total_len -= (int32_t)*VIEW(int16_t, last_node);
+        *EDIT(int16_t, last_node) = 1;
+    } else {
+        *EDIT(uint32_t, nodes + 0x14u) = *VIEW(uint32_t, end_ptr - 0x20u);
+        *EDIT(uint32_t, nodes + 0x18u) = *VIEW(uint32_t, end_ptr - 0x1Cu);
+        *EDIT(uint32_t, nodes + 0x1Cu) = *VIEW(uint32_t, end_ptr - 0x18u);
+        *EDIT(uint32_t, nodes + 0x08u) = *VIEW(uint32_t, nodes + 0x3Cu);
+        *EDIT(uint32_t, nodes + 0x0Cu) = *VIEW(uint32_t, nodes + 0x40u);
+        *EDIT(uint32_t, nodes + 0x10u) = *VIEW(uint32_t, nodes + 0x44u);
+    }
+
+    uint32_t v0_addr = IN_FRAME(0);
+    uint32_t v1_addr = IN_FRAME(8);
+    uint32_t cur = nodes;
+    uint32_t prev = last_node;
+    uint32_t next = nodes + 40u;
+    int32_t rem = num_nodes - 1;
+    if (rem != -1) {
+        for (;;) {
+            *EDIT(int16_t, v1_addr + 0u) = (int16_t)(*VIEW(int16_t, next + 2u) - *VIEW(int16_t, cur + 2u));
+            *EDIT(int16_t, v1_addr + 2u) = (int16_t)(*VIEW(int16_t, next + 4u) - *VIEW(int16_t, cur + 4u));
+            *EDIT(int16_t, v1_addr + 4u) = (int16_t)(*VIEW(int16_t, next + 6u) - *VIEW(int16_t, cur + 6u));
+
+            *EDIT(int16_t, v0_addr + 0u) = (int16_t)(*VIEW(int16_t, cur + 2u) - *VIEW(int16_t, prev + 2u));
+            *EDIT(int16_t, v0_addr + 2u) = (int16_t)(*VIEW(int16_t, cur + 4u) - *VIEW(int16_t, prev + 4u));
+            *EDIT(int16_t, v0_addr + 4u) = (int16_t)(*VIEW(int16_t, cur + 6u) - *VIEW(int16_t, prev + 6u));
+
+            b5_call1(c, 0x8C0905C0u, v0_addr);
+            b5_call1(c, 0x8C0905C0u, v1_addr);
+
+            int32_t dot = (int32_t)*VIEW(int16_t, v0_addr + 0u) * (int32_t)*VIEW(int16_t, v1_addr + 0u) +
+                          (int32_t)*VIEW(int16_t, v0_addr + 2u) * (int32_t)*VIEW(int16_t, v1_addr + 2u) +
+                          (int32_t)*VIEW(int16_t, v0_addr + 4u) * (int32_t)*VIEW(int16_t, v1_addr + 4u);
+            int16_t curv = (int16_t)((((dot >> 12) + (dot < 0 ? 1 : 0)) >> 1) + 2048);
+            *EDIT(int16_t, cur + 0x26u) = curv;
+            *EDIT(int16_t, prev + 0x24u) =
+                (int16_t)((((int32_t)curv * (int32_t)*VIEW(int16_t, cur + 0u)) >> 12) +
+                          (int32_t)*VIEW(int16_t, prev + 0u));
+
+            prev = cur;
+            cur = next;
+            next = (cur == last_node) ? *VIEW(uint32_t, sp) : (cur + 40u);
+            rem--;
+            if (rem == -1) {
+                break;
+            }
+            SPEND(99);
+        }
+    }
+
+    c->r[0] = (uint32_t)total_len;
+}
+
+/* 8C0A5600: connect alternate branch splines to their start/end nodes on the main spline. */
+PORT(8c0a5600) {
+    ENTER(0x8C0A5600u);
+    FRAME(116);
+    if (*VIEW(uint32_t, AI_PATHS_BASE) == 0) {
+        b5_call0(c, B5_GAMEPAD_CLEAR);
+    }
+
+    int32_t pcnt = *VIEW(int32_t, AI_PATH_COUNT);
+    if (pcnt > 1) {
+        int32_t p = pcnt - 1;
+        for (;;) {
+            uint32_t pe = ai_path_ptr(p);
+            *EDIT(int32_t, pe + 12u) = -1;
+            *EDIT(int32_t, pe + 16u) = -1;
+            int32_t was = p;
+            p--;
+            if (was <= 1) {
+                break;
+            }
+            SPEND(8);
+        }
+    }
+
+    uint32_t v0_addr = IN_FRAME(0);
+    uint32_t v1_addr = IN_FRAME(8);
+    int32_t accum_dist = 0;
+    int32_t node_idx = 0;
+    uint32_t main_sp = *VIEW(uint32_t, AI_PATHS_BASE);
+    uint32_t main_node = *VIEW(uint32_t, main_sp);
+    uint32_t last_branch_end = 0;
+
+    if (*VIEW(int16_t, main_sp + 4u) > 0) {
+        for (;;) {
+            pcnt = *VIEW(int32_t, AI_PATH_COUNT);
+            uint32_t sentinel = ai_path_ptr(pcnt);
+            *EDIT(int32_t, sentinel + 12u) = -1;
+            *EDIT(int32_t, sentinel + 16u) = -1;
+
+            if (pcnt > 1) {
+                int32_t p = pcnt - 1;
+                for (;;) {
+                    uint32_t pe = ai_path_ptr(p);
+                    uint32_t bsp = *VIEW(uint32_t, pe);
+                    uint32_t bnodes = *VIEW(uint32_t, bsp);
+                    int32_t mx = *VIEW(int16_t, main_node + 2u);
+                    int32_t my = *VIEW(int16_t, main_node + 4u);
+
+                    int32_t dx0 = *VIEW(int16_t, bnodes + 2u) - mx;
+                    if (dx0 < 0) dx0 = -dx0;
+                    int32_t dy0 = *VIEW(int16_t, bnodes + 4u) - my;
+                    if (dy0 < 0) dy0 = -dy0;
+                    if (dx0 + dy0 <= 511) {
+                        *EDIT(int32_t, pe + 4u) = accum_dist;
+                        *EDIT(int32_t, pe + 12u) = node_idx;
+                        uint32_t prev_m = (node_idx == 0) ? last_branch_end : (main_node - 40u);
+                        *EDIT(int16_t, v0_addr + 0u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 0x2Au) - *VIEW(int16_t, bnodes + 2u));
+                        *EDIT(int16_t, v0_addr + 2u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 0x2Cu) - *VIEW(int16_t, bnodes + 4u));
+                        *EDIT(int16_t, v0_addr + 4u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 0x2Eu) - *VIEW(int16_t, bnodes + 6u));
+                        *EDIT(int16_t, v1_addr + 0u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 2u) - *VIEW(int16_t, prev_m + 2u));
+                        *EDIT(int16_t, v1_addr + 2u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 4u) - *VIEW(int16_t, prev_m + 4u));
+                        *EDIT(int16_t, v1_addr + 4u) =
+                            (int16_t)(*VIEW(int16_t, bnodes + 6u) - *VIEW(int16_t, prev_m + 6u));
+                        b5_call1(c, 0x8C0905C0u, v1_addr);
+                        b5_call1(c, 0x8C0905C0u, v0_addr);
+                        int32_t dot =
+                            (int32_t)*VIEW(int16_t, v1_addr + 0u) * (int32_t)*VIEW(int16_t, v0_addr + 0u) +
+                            (int32_t)*VIEW(int16_t, v1_addr + 2u) * (int32_t)*VIEW(int16_t, v0_addr + 2u) +
+                            (int32_t)*VIEW(int16_t, v1_addr + 4u) * (int32_t)*VIEW(int16_t, v0_addr + 4u);
+                        *EDIT(int16_t, bnodes + 0x26u) =
+                            (int16_t)((((dot >> 12) + (dot < 0 ? 1 : 0)) >> 1) + 2048);
+                        *EDIT(int16_t, bnodes + 0x24u) = *VIEW(int16_t, bnodes + 0u);
+                    }
+
+                    int32_t bcount = (int32_t)*VIEW(int16_t, bsp + 4u);
+                    uint32_t bend = bnodes + (uint32_t)(bcount * 40);
+                    last_branch_end = bend - 40u;
+                    int32_t dx1 = *VIEW(int16_t, last_branch_end + 2u) - mx;
+                    if (dx1 < 0) dx1 = -dx1;
+                    int32_t dy1 = *VIEW(int16_t, last_branch_end + 4u) - my;
+                    if (dy1 < 0) dy1 = -dy1;
+                    if (dx1 + dy1 <= 511) {
+                        *EDIT(int32_t, pe + 8u) = accum_dist;
+                        *EDIT(int32_t, pe + 16u) = node_idx;
+                        *EDIT(int16_t, last_branch_end + 0x26u) = *VIEW(int16_t, main_node + 0x26u);
+                        *EDIT(int16_t, last_branch_end + 0x24u) = *VIEW(int16_t, main_node + 0x24u);
+                        *EDIT(int16_t, last_branch_end - 4u) =
+                            (int16_t)(*VIEW(int16_t, last_branch_end - 4u) +
+                                      *VIEW(int16_t, main_node + 0u));
+                    }
+
+                    int32_t was = p;
+                    p--;
+                    if (was <= 1) {
+                        break;
+                    }
+                    SPEND(239);
+                }
+            }
+
+            node_idx++;
+            accum_dist += (int32_t)*VIEW(int16_t, main_node + 0u);
+            main_node += 40u;
+            if (node_idx >= (int32_t)*VIEW(int16_t, *VIEW(uint32_t, AI_PATHS_BASE) + 4u)) {
+                break;
+            }
+            SPEND(315);
+        }
+    }
+
+    pcnt = *VIEW(int32_t, AI_PATH_COUNT);
+    if (pcnt > 1) {
+        int32_t p = pcnt - 1;
+        for (;;) {
+            uint32_t pe = ai_path_ptr(p);
+            if (*VIEW(int32_t, pe + 12u) == -1 || *VIEW(int32_t, pe + 16u) == -1) {
+                b5_call0(c, B5_GAMEPAD_CLEAR);
+            }
+            int32_t was = p;
+            p--;
+            if (was <= 1) {
+                break;
+            }
+            SPEND(18);
+        }
+    }
+}
+
+/* 8C0A5980: look up a path index by spline pointer. */
+PORT(8c0a5980) {
+    ENTER(0x8C0A5980u);
+    FRAME(12);
+    uint32_t sp = c->r[4];
+    int32_t i = *VIEW(int32_t, AI_PATH_COUNT) - 1;
+    if (i != -1) {
+        for (;;) {
+            if (*VIEW(uint32_t, ai_path_ptr(i)) == sp) {
+                c->r[0] = (uint32_t)i;
+                return;
+            }
+            i--;
+            if (i == -1) {
+                break;
+            }
+            SPEND(7);
+        }
+    }
+    b5_call0(c, B5_GAMEPAD_CLEAR);
+    c->r[0] = 0xFFFFFFFFu;
+}
+
+/* 8C0A59E0: update digital button held/pressed/released bitmasks in a pad struct. */
+PORT(8c0a59e0) {
+    ENTER(0x8C0A59E0u);
+    uint32_t cur = c->r[4];
+    uint32_t pad = c->r[5];
+    uint32_t prev = *VIEW(uint32_t, pad + 0u);
+    *EDIT(uint32_t, pad + 4u) = ~prev & cur;
+    *EDIT(uint32_t, pad + 0u) = cur;
+    *EDIT(uint32_t, pad + 8u) = prev & ~cur;
+}

@@ -69,6 +69,14 @@ GAME = port.Game(
     unset=(
         0x8C07A5C0,  # DRAW_GetSkyColor writes 3 RGB bytes to a 4-byte stack word and returns all 4 bytes
     ),
+    unset=(
+        # 0x8C0A4160 copies 4-halfword SVectors from stack locals after 0x8C09EE60 writes only x/y/z,
+        # carrying uninitialized .pad halfwords into g_196B04[racer].pad (0x8C196B0E / 0x8C196B26).
+        0x8C0A4160,
+        # 0x8C0A5FC0 copies a 4-halfword SVector from its stack after 0x8C09EE60 writes only x/y/z,
+        # carrying uninitialized .pad into g_1980F8[cam]+0x5A.
+        0x8C0A5FC0,
+    ),
     unread={
         0x8C06FCC0: (),  # DRAW_TerrainChunks (void, indirect call via gameTracker+0x17E9C at 0x8C083976)
         0x8C070040: (),  # DRAW_BSPFrustumCull (void, indirect call via gameTracker+0x17EA0 at 0x8C083B1A)
