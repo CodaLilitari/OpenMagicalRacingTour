@@ -2,7 +2,7 @@
   "build_id": "dreamcast-us",
   "product": "T36804N V1.001",
   "katana_recomp_commit": "ded8f8b9b6e783b43e2337fc9ee16ad482dafffe",
-  "toolkit_patch": "0001-Magical-Racing-Tour-two-more-sound-drivers-G2-sound-.patch",
+  "toolkit_patch": "0001..0003 (AICA/Manatee2, boundary resume, relative pitch + MVOL)",
   "input_frame": 2600,
   "cases": [
     "response_neutral",
@@ -15,84 +15,84 @@
       "pixels_n_a": 0,
       "pixels_n_s": 0,
       "pixels_a_s": 0,
-      "digest_sha256": "e45e340907104c6ae9314f2ef8b9588cafde4a3358f179da4a3859b7210b78e8"
+      "digest_sha256": "d9e123b85c8e3714683e24a37765a3538fd9543e868bc2cf81e67807d0bd16ce"
     },
     "1172": {
       "frame": 2599,
       "pixels_n_a": 0,
       "pixels_n_s": 0,
       "pixels_a_s": 0,
-      "digest_sha256": "687d70004938d1c1609ab33f01f78ac50fc844486f7237d21cf31ea807c926d3"
+      "digest_sha256": "36efe93371d4328d44d348f0bf85f6f7e0061db68363e5aa0ccf36122431edef"
     },
     "1173": {
       "frame": 2601,
       "pixels_n_a": 0,
       "pixels_n_s": 0,
       "pixels_a_s": 0,
-      "digest_sha256": "436a3c06814f2099da81576caec69dd818c32efb3ad9bbd7ebae0e4d6c05fbbd"
+      "digest_sha256": "e3a88dc9b01ab8ebaa3746c1500521417a99dfb42f0583f489e55fb66961d4fb"
     },
     "1174": {
       "frame": 2603,
       "pixels_n_a": 16440,
       "pixels_n_s": 20977,
       "pixels_a_s": 20237,
-      "digest_sha256": "5bda18c35c4cbbf35ec220bfa9ebd3d9965c2416fddd19a7f9360ee902caaf34"
+      "digest_sha256": "eab2c0d2bf553b90736d697bcd560d6e6c52bf760a079a82eeeaf0d4800c2e06"
     },
     "1175": {
       "frame": 2605,
       "pixels_n_a": 123445,
       "pixels_n_s": 125837,
       "pixels_a_s": 20051,
-      "digest_sha256": "973df8cc0a7f8df13158ebbed264f8a7436ab83b5d3b79f2b5836c860f64221e"
+      "digest_sha256": "9a0f4620eca7a73dc2acb91c342d9cfc8d5d460db576c842abaefce744ebd04c"
     },
     "1176": {
       "frame": 2607,
       "pixels_n_a": 177820,
       "pixels_n_s": 180092,
       "pixels_a_s": 22823,
-      "digest_sha256": "ac584ba7dae388ff49abcded7b880b8427d2a210c3f4152dbebaacb2846d9121"
+      "digest_sha256": "3c3b2cbe23a77c054859f10608c5a32d77fc17b9caafadfaa9585a74a805d5ff"
     },
     "1177": {
       "frame": 2609,
       "pixels_n_a": 254113,
       "pixels_n_s": 253778,
       "pixels_a_s": 119749,
-      "digest_sha256": "a9ef584634bd3ba521944410af5f55cea935d74f7d880a8e910f88a0ae498d29"
+      "digest_sha256": "e1fdb1b5ee78b16f99dc936ad0a11e137b7f01101269a1a32b1c675fa0297d4f"
     },
     "1178": {
       "frame": 2611,
       "pixels_n_a": 275563,
       "pixels_n_s": 276708,
       "pixels_a_s": 140627,
-      "digest_sha256": "28de6ac0a4478e99424ae472aa01bbef4e50a6c93be3b8c1dc7566c9c5a42860"
+      "digest_sha256": "13600ba02b36b5c330757ca512758f66b1fc8a20b25c1986e8ec91ce986b4a59"
     },
     "1180": {
       "frame": 2615,
       "pixels_n_a": 283092,
       "pixels_n_s": 284025,
       "pixels_a_s": 174018,
-      "digest_sha256": "49624a86a607ac29fadd02dc4922a8cefa3df8c0d8767ad87a74ebc66091e32e"
+      "digest_sha256": "b1b5e0c9fc7824021bf09ff9e11ca650fbf58847cf8ca19b6d96785a39d728f0"
     },
     "1185": {
       "frame": 2625,
       "pixels_n_a": 287351,
       "pixels_n_s": 288236,
       "pixels_a_s": 281286,
-      "digest_sha256": "67f43dc23f1c3f6e82010a5462970e59817e026ad7e9ec9397fcb54fbb82c4cd"
+      "digest_sha256": "9cd41e429c3559fa35a343745475aa9eb1bfe214780c29aa38faf264812f6694"
     },
     "1190": {
       "frame": 2635,
       "pixels_n_a": 289831,
       "pixels_n_s": 291193,
       "pixels_a_s": 287560,
-      "digest_sha256": "e7ff750e1dd192d50d695645b9586bb28b51c9258eddd3fcdfb6d6ee3f4607b9"
+      "digest_sha256": "d70fd7e1b1965d42a4a942e011882ff0471a608c8c211306ffdaac14e54796a8"
     },
     "1200": {
       "frame": 2655,
       "pixels_n_a": 293790,
       "pixels_n_s": 283842,
       "pixels_a_s": 291107,
-      "digest_sha256": "d25b0181944da05690bfc4dde6034ec5d72c0b45eff5a32a26af80efe7bbfc49"
+      "digest_sha256": "a37b906841a8f6821c9f5ca2c2546c077017c5166f2bca2cbdca704bc9639ed6"
     }
   }
 }

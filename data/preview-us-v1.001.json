@@ -2,7 +2,7 @@
   "build_id": "dreamcast-us",
   "product": "T36804N V1.001",
   "katana_recomp_commit": "ded8f8b9b6e783b43e2337fc9ee16ad482dafffe",
-  "toolkit_patch": "0001-Magical-Racing-Tour-two-more-sound-drivers-G2-sound-.patch",
+  "toolkit_patch": "0001..0003 (AICA/Manatee2, boundary resume, relative pitch + MVOL)",
   "cases": {
     "boot_title": [
       {
@@ -19,7 +19,7 @@
       },
       {
         "request": 3500,
-        "cycle": 13094966452,
+        "cycle": 13094967222,
         "frame": 3928,
         "width": 640,
         "height": 480,
@@ -27,19 +27,19 @@
         "nonblack": 301720,
         "rgb_fnv64": "ca6ff901c7216d23",
         "rgb_sha256": "1898040b06ffd211f97c911fb027c8008bdc4d52cb432aca7585de1904091f52",
-        "metadata_sha256": "8dcdca683c24f67f1c6d1ac6d17e068f7fad0d9a8d6f32b43c7255980ad32572"
+        "metadata_sha256": "0e066574366a82c81c56ad72546d737c296fe925d98d6305910ff20dccf4755c"
       },
       {
         "request": 4495,
-        "cycle": 22332369169,
+        "cycle": 22332360565,
         "frame": 6699,
         "width": 640,
         "height": 480,
-        "triangles": 1343,
+        "triangles": 1365,
         "nonblack": 305656,
-        "rgb_fnv64": "bc96f0a3d1b3206f",
-        "rgb_sha256": "89733a7cdd5312e65ed13766d0b658e8e0659d6d9423dfe54ff9b17226af9114",
-        "metadata_sha256": "71817ddeabfe165d30ce8d3c229f282fc1c1fac52520d2ff84e97da0b5285188"
+        "rgb_fnv64": "1e350734fd442a68",
+        "rgb_sha256": "05d504c5ca1c4459280e4b67c7711d06c6641dc44a0479b7b024b0106e8c8aab",
+        "metadata_sha256": "67912d609e74a62716f9c527f0c8f1004de2ef1a31af6324ff4680b175b123b9"
       }
     ],
     "menus_options": [
@@ -70,16 +70,16 @@
     ],
     "menus_demo": [
       {
-        "request": 1643,
-        "cycle": 11994990049,
+        "request": 1680,
+        "cycle": 11995860250,
         "frame": 3598,
         "width": 640,
         "height": 480,
-        "triangles": 1106,
-        "nonblack": 275117,
-        "rgb_fnv64": "edfbbd479fed1b04",
-        "rgb_sha256": "733d057daefd19c69343c22a4d42c1b9ac49020948c4ea3ef70b3dae1bc5695f",
-        "metadata_sha256": "b0c831e2abae2c628f06df2b372812fb3efd38f2959e057524baea98c36d4a9c"
+        "triangles": 1679,
+        "nonblack": 266550,
+        "rgb_fnv64": "e82d5d7f7c6b15f8",
+        "rgb_sha256": "3dcc15d832fa465ee71f6dabc6477f6569900698e94edb51053557d1b26cca80",
+        "metadata_sha256": "4131e601061fc0ae1dfcb72302bf221c89d10f8847c4dabc9bde1aa38c61f5e6"
       }
     ],
     "adventure_start": [
@@ -96,16 +96,16 @@
         "metadata_sha256": "709e697de4ba679769bc1f9e29e7e375908d46aea36cbd39326450790a44481e"
       },
       {
-        "request": 1564,
-        "cycle": 11196211659,
-        "frame": 3358,
+        "request": 1563,
+        "cycle": 11196898383,
+        "frame": 3359,
         "width": 640,
         "height": 480,
-        "triangles": 517,
-        "nonblack": 305325,
-        "rgb_fnv64": "21e5f487e37c372a",
-        "rgb_sha256": "96b2f52d84f579884e9d70ba52bc972081545670543ab2ee1ce52d6b5202c329",
-        "metadata_sha256": "6a96d4cf53314585e19a6740e55026c8bc1138d31eb6c791eb483b0656ceecf1"
+        "triangles": 520,
+        "nonblack": 305155,
+        "rgb_fnv64": "f4b9a12dba54e171",
+        "rgb_sha256": "2008459ab3c38d158729019ebbe7432496d34147bee33f9ecac5eec27508907d",
+        "metadata_sha256": "38323587ef02f8d8129a119b18c644046cb870fdfc9df2d061932338b8fc8d33"
       }
     ],
     "timetrial_blizzard": [
@@ -123,7 +123,7 @@
       },
       {
         "request": 1100,
-        "cycle": 8187138822,
+        "cycle": 8187139765,
         "frame": 2456,
         "width": 640,
         "height": 480,
@@ -131,25 +131,25 @@
         "nonblack": 250673,
         "rgb_fnv64": "0a655436ac1748f6",
         "rgb_sha256": "1c3556d4ea0f54dc3811261e1ab7004e549a56720e87d9596f6dc2f2bd53e763",
-        "metadata_sha256": "424ae3b4a5aa9248b9f1053af2df2e5de0f598d5558bb035139daca26e37571d"
+        "metadata_sha256": "1117e708f15bba9aaf4abfabbd240c1dbb1791542f575a4562ce43615f3afcd1"
       },
       {
-        "request": 3617,
-        "cycle": 25345288206,
-        "frame": 7603,
+        "request": 3595,
+        "cycle": 25348929634,
+        "frame": 7604,
         "width": 640,
         "height": 480,
-        "triangles": 1270,
-        "nonblack": 307109,
-        "rgb_fnv64": "d452aaaab8b49ec3",
-        "rgb_sha256": "0957eb7f584c81b0556d82503999c6e32d1c6a5f6d182d8dedd597361ac1c611",
-        "metadata_sha256": "c3cbee7a5ba6514a0b7af1743d13a4b0550a18a84f3d81509c8820272ee0c332"
+        "triangles": 1178,
+        "nonblack": 307088,
+        "rgb_fnv64": "fb9ede925779283c",
+        "rgb_sha256": "b9522edf747ace919c60a73dd2f060e74780d993b8d711210d01de52e040bc06",
+        "metadata_sha256": "c11472fe8ee669b85303bc7bf4977adb01bc95278d060ff11ec45a91ff59cfb4"
       }
     ],
     "timetrial_space": [
       {
         "request": 1633,
-        "cycle": 11496093196,
+        "cycle": 11496091219,
         "frame": 3448,
         "width": 640,
         "height": 480,
@@ -157,13 +157,13 @@
         "nonblack": 305851,
         "rgb_fnv64": "623c463193b5884d",
         "rgb_sha256": "e2a812b6fafd6deb6e9bbe904e4746730cf6bad7af9ab33b9721cb2f18011dd7",
-        "metadata_sha256": "13408b75589faa6e5c5fc2070e7c7c770b0214f546dfddc2bfe927a555ba2f95"
+        "metadata_sha256": "739a76cefeea0ba9bf992fdbeeb0e901a3065a1b47591e53f4669638859a94fc"
       }
     ],
     "timetrial_haunted": [
       {
         "request": 1652,
-        "cycle": 11495205723,
+        "cycle": 11495203446,
         "frame": 3448,
         "width": 640,
         "height": 480,
@@ -171,13 +171,13 @@
         "nonblack": 306464,
         "rgb_fnv64": "bccf4b47ea864bb3",
         "rgb_sha256": "192ce8464aba7a965124c4748b436948b5be6d53507100195d111fb7cd64a70e",
-        "metadata_sha256": "215553eab6d0d0e9ab22348c61dcf0fd0a81d5f11de95ae98a5332cfa49d87b7"
+        "metadata_sha256": "ecf733c0b8be4e5fe9a347586ac7246aa078419a0151a1af33dd1d7e25b24b5d"
       }
     ],
     "timetrial_dinosaur": [
       {
         "request": 1633,
-        "cycle": 11496043646,
+        "cycle": 11496045920,
         "frame": 3448,
         "width": 640,
         "height": 480,
@@ -185,27 +185,27 @@
         "nonblack": 208255,
         "rgb_fnv64": "cfec5fb7b05aef2a",
         "rgb_sha256": "b34caec8bffec26575866e868c4e2c38f94bc8d71859cce0974bc1111c064246",
-        "metadata_sha256": "739abe7438955e312da224098633a482b2bde4b2c45f089ab4cc0adc85661715"
+        "metadata_sha256": "d2adeef2b7a807454a3d2b93765df8cd235c535ae0423889644eb9b438ac6934"
       }
     ],
     "timetrial_pirates": [
       {
         "request": 1527,
-        "cycle": 10795209011,
+        "cycle": 10795197866,
         "frame": 3238,
         "width": 640,
         "height": 480,
-        "triangles": 1401,
-        "nonblack": 244526,
-        "rgb_fnv64": "97fdd726b10092ba",
-        "rgb_sha256": "9c98ed7bc37a07fb13d4de96de1fe51b920617800761d831b7b48eddd3082ede",
-        "metadata_sha256": "e5ef8252d841b215336b69a7c421191b458fdf8ec1fcc5584580f9c1178fb786"
+        "triangles": 1399,
+        "nonblack": 243709,
+        "rgb_fnv64": "9371a3bb64769e4a",
+        "rgb_sha256": "ddddb598415ba5c61a70ed9e0b170e73ce136ef7101aa479fa0e92c70880dac2",
+        "metadata_sha256": "b2987b3d04f22cad762dc2e7cb9833eb73549cc1f6a8f1249a5154eb5946ecbc"
       }
     ],
     "response_neutral": [
       {
         "request": 1372,
-        "cycle": 9999380186,
+        "cycle": 9999382432,
         "frame": 2999,
         "width": 640,
         "height": 480,
@@ -213,13 +213,13 @@
         "nonblack": 307118,
         "rgb_fnv64": "93f09fa643d344dd",
         "rgb_sha256": "542b60d49f3100b7f058d757b36f2383fa1934372a4e98e0cbd94278fac8dea5",
-        "metadata_sha256": "9f874c65047795ee71b15150821f486b64a09ea3b1fc2cb12ce212c9db7534bd"
+        "metadata_sha256": "8a21452b003a9844824a7437ee16a1892c68963cf968f3c4253b282bf75a57b3"
       }
     ],
     "response_accel": [
       {
         "request": 1367,
-        "cycle": 9998069215,
+        "cycle": 9998065391,
         "frame": 2999,
         "width": 640,
         "height": 480,
@@ -227,13 +227,13 @@
         "nonblack": 307121,
         "rgb_fnv64": "026967e64830e0cf",
         "rgb_sha256": "f8e59d38195c5dc919919dc44fdac62cc059fbcbb4a11249586df0a3d1923231",
-        "metadata_sha256": "9c4df5a3634416a0db5a98c21c43d139b829312e57b33e1295bc3f867a9b570f"
+        "metadata_sha256": "04ad0735428027a2a8408495b261b124fb0beb8bfcfa5782e0917a5ac83a0d6b"
       }
     ],
     "response_steer": [
       {
         "request": 1372,
-        "cycle": 9996723228,
+        "cycle": 9996724377,
         "frame": 2999,
         "width": 640,
         "height": 480,
@@ -241,13 +241,13 @@
         "nonblack": 307023,
         "rgb_fnv64": "2a33312ccc894fa6",
         "rgb_sha256": "5cc27c42e2304166e372337963df94fce699968cbb00a0e0059a169ac55605da",
-        "metadata_sha256": "fa2f61fa2e757b7149b9c1412a26a82ee7a527f24c4ba9244cb81d343e739230"
+        "metadata_sha256": "cdd2a81b38dd25e1d7d0a491163427762575e785bb70da810d9a40fe26da4066"
       }
     ],
     "multiplayer_2p": [
       {
         "request": 1641,
-        "cycle": 10497774847,
+        "cycle": 10497771158,
         "frame": 3149,
         "width": 640,
         "height": 480,
@@ -255,11 +255,11 @@
         "nonblack": 153597,
         "rgb_fnv64": "014470780fe4d8e7",
         "rgb_sha256": "1841e9a1d5604b581eb372801d96844589871bbd7a3bb76a71c97f0b813ffb71",
-        "metadata_sha256": "bb405fbc0347689f40edf7db29bcbc947a9d656e614a70ffac25fdf3e80e27a8"
+        "metadata_sha256": "1d662a97dc7f384548febe5b8971cacfa15f4097139176ce68254241da02d7fa"
       },
       {
         "request": 1642,
-        "cycle": 10499245949,
+        "cycle": 10499242260,
         "frame": 3149,
         "width": 640,
         "height": 480,
@@ -267,7 +267,7 @@
         "nonblack": 153596,
         "rgb_fnv64": "acb8f07073367a24",
         "rgb_sha256": "dc02233593229bdf9ce0b00f9aea50848995b3e3c0e3a8512f5d9da08e3be694",
-        "metadata_sha256": "1b877c918b7ae11133c1d664046519f0fd577de23e9421376ecfda1b01756191"
+        "metadata_sha256": "ed1e886dfedd36dd2ff0f936e28c7ae00a43d159f4f17dd6bc5c4d3919527d79"
       }
     ]
   }
