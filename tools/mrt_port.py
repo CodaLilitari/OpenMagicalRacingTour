@@ -66,6 +66,28 @@ GAME = port.Game(
     ),
     cases=cases,
     frame=0x8C0AF1C0,  # CKamui::BeginFrame, entered once per rendered frame
+    leftovers=(
+        # Shinobi interrupt stack (0x8C0420AC -> 0x8C047A0C: base 0x8C2245E4, 0x1000 longwords = 16 KB):
+        # holds saved registers/SPC of whatever an interrupt interrupted (docs/port.md).
+        (0x8C2245E4, 0x8C2285E4),
+    ),
+    unread={
+        # Band 6 void menu draw/item callbacks (called only via function pointers in menu_run / menu_dispatch_item)
+        0x8C0B5540: (), 0x8C0B5AA0: (), 0x8C0B5B40: (), 0x8C0B5BE0: (),
+        0x8C0B5C20: (), 0x8C0B5CC0: (), 0x8C0B5D00: (), 0x8C0B5E40: (),
+        0x8C0B5FE0: (), 0x8C0B61E0: (), 0x8C0B6240: (), 0x8C0B62C0: (),
+        0x8C0B6340: (), 0x8C0B63C0: (), 0x8C0B6440: (), 0x8C0B64C0: (),
+        0x8C0B6540: (), 0x8C0B65C0: (), 0x8C0B6640: (),
+        0x8C0B66C0: (), 0x8C0B6A40: (), 0x8C0B6C00: (), 0x8C0B6C80: (),
+        0x8C0B6CE0: (), 0x8C0B6D40: (), 0x8C0B6DA0: (), 0x8C0B6F00: (),
+        0x8C0B6F40: (), 0x8C0B6FA0: (), 0x8C0B7000: (), 0x8C0B7160: (),
+        0x8C0B7200: (), 0x8C0B7280: (), 0x8C0B7300: (), 0x8C0B7380: (),
+        0x8C0B7400: (), 0x8C0B7480: (), 0x8C0B7500: (), 0x8C0B7580: (),
+        0x8C0B7600: (), 0x8C0B7680: (), 0x8C0B7A60: (), 0x8C0B7B00: (),
+        0x8C0B7C80: (), 0x8C0B7E60: (), 0x8C0B7F00: (), 0x8C0B8060: (),
+        0x8C0B80E0: (), 0x8C0B81C0: (), 0x8C0B8200: (), 0x8C0B8960: (),
+        0x8C0B8B80: (), 0x8C0B8CA0: (), 0x8C0B8D20: (), 0x8C0B8D80: (),
+    },
 )
 
 
