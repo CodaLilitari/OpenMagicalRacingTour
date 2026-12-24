@@ -1,0 +1,669 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 23 Dec 2026 22:51:06 -0500
+Subject: [PATCH] Magical Racing Tour: two more sound drivers, G2 sound DMA,
+ GCC jump tables
+
+- AICA: AUDIO64 1.90b.1's layout, and MANATEE2.DRV 1999.06.16, which has another
+  interface than the 1999.03.18 driver.
+- Devices: G2 DMA channel 0 between main memory and sound memory, with its interrupt.
+- Scanner: follow a copied bound, and look further back from a relative branch for
+  its table, since GCC schedules common work between the two.
+
+Tests for each, none of them with game files. docs/aica.md has what was measured.
+---
+ docs/aica.md               |  17 +++
+ recomp/sh4/analysis.py     |   7 +-
+ runtime/src/kr_aica.c      | 268 ++++++++++++++++++++++++++++++++++++-
+ runtime/src/kr_dev.c       |  30 ++++-
+ tests/test_aica.c          |  82 ++++++++++++
+ tests/test_dev_dma.c       |  32 ++++-
+ tests/test_sh4_analysis.py |  24 ++++
+ 7 files changed, 454 insertions(+), 6 deletions(-)
+
+diff --git a/docs/aica.md b/docs/aica.md
+index cf011ad..9d0e956 100644
+--- a/docs/aica.md
++++ b/docs/aica.md
+@@ -119,3 +119,20 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
+   - Its header at `0xC4`–`0xD0` sets status block `0x13600`, doorbell `0x13400`, request ring `0x13200` and leaves `0xEC` zero. On reset release (`0x043C`, `0x0170`–`0x0184`), `kr_aica.c` zeroes `0x13000`–`0x17FFF`, sets `ram[0x13474] = 0xFF`, `*(0x13408) = 0x18000` and `*(0x00F8) = "SEGA"`.
+   - A nonzero byte write to doorbell `0x13400` drains all 32 ring slots at `0x13200`, clearing byte 0 of each consumed slot and then clearing `0x13400` (`0x4948`–`0x498C`). Modeled PCM stream commands are `0x21` (start, reading `{addr, bytes}` from bank table `0x14180 + bank * 8`, `0x5560`/`0x79BC`), `0x22` (stop, `0x5638`), `0x25` (volume, `0x567C`/`0x6E14`), `0x26` (pan, `0x56B0`/`0x6E9C`) and `0x2E` (parameter reset, `0x5890`/`0x80E0`).
+   - Sixteen 32-byte voice status structs sit at `0x13A00` (`0x13600 + 0x400`, 8 stereo ports left then right). Verified from `0x65D8`–`0x6684`: `+0x00` status (bit 0 playing), `+0x0C` loop count, `+0x14` total samples played (`loops * length + position`) and `+0x18` current sample index within the ring buffer (in samples). This corrects the earlier attribution of `0x13600` to AUDIO64 1.80c.2.
++
++## AUDIO64 1.90b.1 and MANATEE2.DRV (Walt Disney World Quest: Magical Racing Tour)
++
++The US disc (T36804N, V1.001) also switches between two drivers. Both were run over a filled sound memory in an ARM emulator, and what each request changes was read back from memory and from the chip's registers.
++
++- **`AUDIO64.DRV` v1.90b.1** (20,824 bytes, SHA-256 `af8f9044…a413`): the response ring is at `0x14A8`, as in 1.80c.2, and the channel positions are at `0x1530`. Requests `0x3E`, `0x95`, `0x96` and `0xAD` do what they do in 1.80c.2. The game also sends `0x98`, `0x9A` and `0x9B`, which are logged and not modelled.
++- **`MANATEE2.DRV` (1999.06.16)** (36,160 bytes, SHA-256 `11c89eaa…8de06`) plays the sound of the films. It is another interface than the 1999.03.18 driver:
++  - The header leaves the status area at `0x12600`, the doorbell at `0x12400`, the ring at `0x12200` and `0xEC` zero. When it is ready it writes `"EXEC"` to `0xF8`.
++  - `0x12418` is a clock in steps of 4 ms. The library waits for it to run before it goes on.
++  - Eight streams have a block of 64 bytes each from `0x13800`: status, loop count, position and total in samples, position in bytes, and the trims. The table of sample buffers is at `0x14180`, 16 entries of address and length.
++  - Requests `0x21` (start), `0x22` (stop), `0x25` (level), `0x26` (pan), `0x27` and `0x28` (pitch) and `0x2E` (trims back to the middle) are modelled. A start names a base note, where 60 is the sample's own rate, in place of the chip's pitch word. The level follows the cube of the request's value, within 2.3 dB of the driver's table except in the quietest sixteenth. Pan, send and pitch agree with the driver's tables at every value.
++  - With `0x12016` set, the driver interrupts the main processor after each pass over the ring.
++  - **Open:** requests `0x80`, `0x81` and `0x85`, sends to the effect unit and the filter. They are logged.
++
++The sound library moves its data with G2 DMA channel 0 (`0x005F7800`), 32 bytes and up, and waits for interrupt 15. `kr_dev.c` does the whole transfer at once, as it does for channel 2.
++
++`test_audio64_190b_layout` and `test_manatee2_stream` in `tests/test_aica.c` and `test_sound_dma` in `tests/test_dev_dma.c` cover these without game files.
+diff --git a/recomp/sh4/analysis.py b/recomp/sh4/analysis.py
+index 323b81a..cce2f06 100644
+--- a/recomp/sh4/analysis.py
++++ b/recomp/sh4/analysis.py
+@@ -343,7 +343,8 @@ def _jump_table(b: Binary, path: list[Instr], braf: Instr,
+     reg = braf.n
+     extension = None
+     load = None
+-    for ins in reversed(path[-12:]):
++    # GCC may schedule a dozen instructions of the cases' common work between load and jump.
++    for ins in reversed(path[-24:]):
+         if ins.has("branch") or ins.has("trap"):
+             return None
+         if _writes(ins, reg):
+@@ -459,6 +460,10 @@ def _resolve_small(path: list[Instr], reg: int) -> int | None:
+             if ins.mnem == "mov" and ins.entry.template.startswith("mov #"):
+                 v = ins.imm & 0xFF
+                 return v - 256 if v & 0x80 else v
++            if ins.entry.template == "mov r{m},r{n}":   # a copy of a limit made earlier
++                reg = ins.m
++                saved = 8 <= reg <= 14
++                continue
+             return None
+     return None
+ 
+diff --git a/runtime/src/kr_aica.c b/runtime/src/kr_aica.c
+index 95d3a22..336d9b9 100644
+--- a/runtime/src/kr_aica.c
++++ b/runtime/src/kr_aica.c
+@@ -31,6 +31,20 @@
+ #define MANATEE_WORK_START  0x13000u
+ #define MANATEE_WORK_SIZE   0x5000u
+ #define MANATEE_SEGA        0x41474553u
++/* MANATEE2.DRV, 1999.06.16: another interface, see below. */
++#define STREAM2_AREA        0x12600u
++#define STREAM2_DOORBELL    0x12400u
++#define STREAM2_RING        0x12200u
++#define STREAM2_NOTIFY      0x12016u
++#define STREAM2_CLOCK       0x12418u
++#define STREAM2_PORTS       0x13800u
++#define STREAM2_PORT_SIZE   0x40u
++#define STREAM2_PORT_COUNT  8u
++#define STREAM2_BANKS       0x14180u
++#define STREAM2_BANK_COUNT  16u
++#define STREAM2_WORK_START  0xB000u
++#define STREAM2_WORK_END    0x17000u
++#define STREAM2_READY       0x43455845u
+ #define RESPONSE_BYTES      64u
+ #define SOUND_IRQ           0x20u
+ #define RING_ENTRIES        32u
+@@ -63,6 +77,8 @@ static struct sound_interface {
+     int clear_on_doorbell;
+     int is_180c;
+     int is_manatee;
++    int is_stream2;
++    uint64_t stream2_started;
+     uint8_t cd_volume[2];
+     uint8_t cd_pan[2];
+     uint8_t manatee_vol[MANATEE_CHANNELS];
+@@ -176,7 +192,46 @@ static void publish_manatee_voice(unsigned ch) {
+     }
+ }
+ 
++/* What MANATEE2.DRV 1999.06.16 keeps of a playing stream in its 64-byte block, measured at
++ * driver 0xA4C-0xABC. It looks at one channel of the chip after another; here a block is
++ * brought up to date when the game reads it. */
++static void publish_stream2(unsigned port);
++
++/* The trims of one stream back to the middle, as at the start and on request 0x2E (driver
++ * 0x66C0): level, pan, sends and filter 0x80, the two pitch words 0x8000, no effect send. */
++static void reset_stream2(uint8_t *block) {
++    block[0x05] = block[0x07] = block[0x0A] = block[0x0C] = block[0x31] = 0x80;
++    block[0x08] = block[0x09] = 0xFF;
++    static const uint32_t middle = 0x8000u;
++    memcpy(block + 0x10, &middle, 4);
++    memcpy(block + 0x14, &middle, 4);
++    memcpy(block + 0x2C, &middle, 4);
++    wrote(block, STREAM2_PORT_SIZE);
++}
++
++static void publish_stream2(unsigned port) {
++    voice *v = &aica.voices[port];
++    uint8_t *block = aica.ram + STREAM2_PORTS + port * STREAM2_PORT_SIZE;
++    if (!(block[0] & 1u)) return;
++    advance(v);
++    store32(block + 0x18, v->loops);
++    store32(block + 0x1C, v->position);
++    store32(block + 0x20, v->loops * v->length + v->position);
++    unsigned format = block[0x3D] >> 2;
++    store32(block + 0x34, format == 0u ? v->position * 2u : format == 1u ? v->position : v->position / 2u);
++}
++
+ void kr_aica_before_read(uint32_t off, uint32_t size) {
++    if (aica.is_stream2) {
++        if (!aica.reset && size && size <= 4u && off >= STREAM2_PORTS &&
++            off < STREAM2_PORTS + STREAM2_PORT_COUNT * STREAM2_PORT_SIZE)
++            publish_stream2((off - STREAM2_PORTS) / STREAM2_PORT_SIZE);
++        /* The driver's clock, one step every 4 ms: a timer of 44 samples that leaves out one
++         * tick in 441, divided by four (driver 0x294-0x2F8). The game waits for it to run. */
++        if (!aica.reset && off <= STREAM2_CLOCK && off + size > STREAM2_CLOCK)
++            store32(aica.ram + STREAM2_CLOCK, (uint32_t)((audio_tick() - aica.stream2_started) * 5u / 882u));
++        return;
++    }
+     if (aica.is_manatee && !aica.reset && size && size <= 4u &&
+         off >= MANATEE_STRUCTS &&
+         off < MANATEE_STRUCTS + MANATEE_CHANNELS * MANATEE_STRUCT_SIZE) {
+@@ -235,6 +290,7 @@ static void invalidate_interface(void) {
+     aica.clear_on_doorbell = 1;
+     aica.is_180c = 0;
+     aica.is_manatee = 0;
++    aica.is_stream2 = 0;
+     memset(aica.voices, 0, sizeof aica.voices);
+ }
+ 
+@@ -249,8 +305,9 @@ uint32_t kr_aica_control_read(void) {
+  *
+  *   AUDIO64 1.90h.2 (19,180 bytes): response 0xBEC,  positions 0xC34
+  *   AUDIO64 1.80c.2 (20,732 bytes): response 0x14A8, positions 0x14F0
++ *   AUDIO64 1.90b.1 (20,824 bytes): response 0x14A8, positions 0x1530
+  *
+- * Both publish 0x30040 (1.80c.2: stores of the literal at driver
++ * All three publish 0x30040 (1.80c.2: stores of the literal at driver
+  * 0x144-0x154, to 0xEC and its own 0xB408) and drain the request ring on
+  * startup so reloading over dirty sound RAM (such as after MANATEE.DRV's
+  * sdMemClear "SEGA" fill) leaves every slot free.
+@@ -259,7 +316,36 @@ static const struct { uint32_t response, positions, first_free; }
+     audio64_layouts[] = {
+         { 0xBECu,  0xC34u,  0x30040u },
+         { 0x14A8u, 0x14F0u, 0x30040u },
++        { 0x14A8u, 0x1530u, 0x30040u },
++    };
++
++/* MANATEE2.DRV (1999.06.16, 36,128-byte ARM binary). It shares its name and its ring of
++ * sixteen-byte requests with the 1999.03.18 driver, and little else: status area 0x12600,
++ * doorbell 0x12400, ring 0x12200, "EXEC" at 0xF8 when it is ready, a block of 64 bytes for
++ * each of eight streams from 0x13800, and requests that carry a base note in place of the
++ * chip's pitch word. On release it clears its work area (0xB000-0x16FFF) and leaves these
++ * values in it. Measured by running the driver over a filled sound memory. */
++static void start_stream2(uint8_t *ram) {
++    memset(ram + STREAM2_WORK_START, 0, STREAM2_WORK_END - STREAM2_WORK_START);
++    static const struct { uint32_t at, value; } left[] = {
++        { 0x12060u, 0x00080830u }, { 0x12064u, 0x00801800u }, { 0x12068u, 0x00801C00u },
++        { 0x12408u, 0x00018000u }, { 0x12424u, 0x0000000Fu }, { 0x12474u, 0x0000FFFFu },
++        { 0x12480u, STREAM2_AREA }, { 0x12484u, 0x30u }, { 0x12488u, 0x12800u }, { 0x1248Cu, 8u },
++        { 0x12490u, STREAM2_PORTS }, { 0x12494u, STREAM2_PORT_COUNT },
+     };
++    for (unsigned i = 0; i < sizeof left / sizeof *left; i++) memcpy(ram + left[i].at, &left[i].value, 4);
++    memset(ram + 0x12440u, 0x40, 16);
++    memset(ram + 0x12450u, 0x80, 32);
++    wrote(ram + STREAM2_WORK_START, STREAM2_WORK_END - STREAM2_WORK_START);
++    for (unsigned port = 0; port < STREAM2_PORT_COUNT; port++) reset_stream2(ram + STREAM2_PORTS + port * STREAM2_PORT_SIZE);
++    store32(ram + IF_MANATEE_READY, STREAM2_READY);
++    aica.is_stream2 = 1;
++    aica.stream2_started = audio_tick();
++    aica.doorbell = STREAM2_DOORBELL;
++    aica.ring = STREAM2_RING;
++    aica.voice_area = STREAM2_AREA;
++    aica.interface_valid = 1;
++}
+ 
+ void kr_aica_control_write(uint32_t value) {
+     unsigned was_reset = aica.reset;
+@@ -303,6 +389,13 @@ void kr_aica_control_write(uint32_t value) {
+         memset(aica.manatee_atten, 0, sizeof aica.manatee_atten);
+         return;
+     }
++    if (load32(ram + IF_VOICE_AREA) == STREAM2_AREA &&
++        load32(ram + IF_DOORBELL) == STREAM2_DOORBELL &&
++        load32(ram + IF_REQUEST_RING) == STREAM2_RING &&
++        load32(ram + IF_FIRST_FREE) == 0) {
++        start_stream2(ram);
++        return;
++    }
+     if (load32(ram + IF_DOORBELL) != 0xB400u ||
+         load32(ram + IF_REQUEST_RING) != 0xB200u ||
+         load32(ram + IF_FIRST_FREE) != 0) return;
+@@ -723,6 +816,173 @@ static void complete_manatee_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+     }
+ }
+ 
++/* ---- Manatee 2 (MANATEE2.DRV 1999.06.16) streams ----------------------------------------- */
++
++/* log2 with 16 fraction bits, by squaring, so that it is the same on every host. */
++static uint32_t log2_q16(uint32_t x) {
++    uint32_t whole = 0;
++    while (x >> (whole + 1u)) whole++;
++    uint64_t m = (uint64_t)x << (32u - whole);       /* 1 to 2, 32 fraction bits */
++    uint32_t bits = 0;
++    for (int i = 0; i < 16; i++) {
++        m = (m >> 16) * (m >> 16);
++        bits <<= 1;
++        if (m >> 33) { m >>= 1; bits |= 1u; }
++    }
++    return whole << 16 | bits;
++}
++
++/* Level 0 to 255 plus twice the trim, to the chip's attenuation of 0.375 dB a step. The
++ * driver has a table (0x4ED8) that follows the cube of the level, to within 2.3 dB for all
++ * but the quietest sixteenth. This is the cube. */
++static unsigned stream2_tl(const uint8_t *block) {
++    int level = (int)block[0x04] + 2 * (int)block[0x05] - 0x100;
++    if (level < 0) level = 0;
++    if (level > 255) level = 255;
++    uint64_t down = (8u << 16) - log2_q16((uint32_t)level + 1u);
++    uint32_t tl = (uint32_t)((down * 48165u / 1000u + 0x8000u) >> 16);   /* 60 log10(2) / 0.375 */
++    return tl > 255u ? 255u : tl;
++}
++
++/* Pan 0 (left) through 64 (centre) to 127 (right) plus its trim. Of each half the inner
++ * quarter is the middle; then every step takes 3 dB off the other side (driver 0x5018). */
++static unsigned stream2_pan(const uint8_t *block) {
++    int pan = (int)block[0x06] + (int)block[0x07] - 0x80;
++    if (pan < 0) pan = 0;
++    if (pan > 127) pan = 127;
++    static const uint8_t from[15] = { 16, 24, 32, 40, 44, 48, 52, 54, 56, 58, 59, 60, 61, 62, 63 };
++    int away = pan >= 64 ? pan - 64 : 63 - pan;
++    unsigned steps = 0;
++    while (steps < 15u && away >= from[steps]) steps++;
++    return pan >= 64 || !steps ? steps : steps | 16u;
++}
++
++/* Direct send 0 to 127 plus its trim, to the chip's sixteen levels (driver 0x4FD8). */
++static unsigned stream2_send(const uint8_t *block) {
++    int send = (int)block[0x0B] + (int)block[0x0C] - 0x80;
++    if (send < 0) send = 0;
++    if (send > 127) send = 127;
++    static const uint8_t from[15] = { 1, 3, 5, 8, 11, 14, 17, 20, 24, 28, 33, 38, 43, 49, 56 };
++    unsigned level = 0;
++    while (level < 15u && (unsigned)send / 2u >= from[level]) level++;
++    return level;
++}
++
++/* The request's base note and fine tune with the two pitch words, in semitones with eight
++ * fraction bits; note 60 is the sample's own rate. The driver's table (0x42B0) is
++ * 1024 * (2^(n/1536) - 1) rounded down, which this works out in integers. */
++static unsigned stream2_pitch(const uint8_t *block) {
++    int32_t bend = (int32_t)(load32(block + 0x10) - 0x8000u) + (int32_t)(load32(block + 0x14) - 0x8000u) +
++                   (int8_t)block[0x0E];
++    int32_t note = (int32_t)(((uint32_t)bend >> 8) + 60u + 96u - (block[0x0D] & 0x7Fu)) & 0xFF;
++    if (note > 191) return 7u << 11;                              /* the table's top */
++    unsigned octave = ((unsigned)note / 12u + 8u) & 15u;
++    unsigned part = (unsigned)note % 12u * 128u + ((unsigned)bend & 0xFEu) / 2u;
++    uint64_t power = UINT64_C(1) << 40, step = UINT64_C(1100007913825);      /* 2^(1/1536), 40 fraction bits */
++    for (unsigned i = 0; i < part; i++) power = (power >> 10) * (step >> 10) >> 20;
++    return octave << 11 | ((unsigned)(power >> 30) & 1023u);
++}
++
++static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
++    if (kr_mixer_active()) kr_mixer_render(audio_tick());
++    unsigned port = packet[0] == 0x21u ? packet[2] & 15u : packet[2];
++    uint8_t *ports = aica.ram + STREAM2_PORTS;
++    if (packet[0] == 0x2Eu && packet[2] == 0xFFu) {
++        for (port = 0; port < STREAM2_PORT_COUNT; port++) reset_stream2(ports + port * STREAM2_PORT_SIZE);
++        return;
++    }
++    if (packet[0] == 0x8Du && packet[2] == 0x30u && packet[3] == 8u && packet[4] == 8u) return;
++    /* (0x82D0: 48 voices for sequences, 8 for effects, 8 streams, as they are at the start) */
++    if (packet[0] < 0x21u || packet[0] > 0x2Fu || port >= STREAM2_PORT_COUNT) {
++        if (aica.unknown_diagnostics < UNKNOWN_DIAG_LIMIT) {
++            aica.unknown_diagnostics++;
++            fprintf(stderr, "katana-recomp: unhandled Manatee 2 request %02x for %u\n", (unsigned)packet[0], port);
++        }
++        return;
++    }
++    uint8_t *block = ports + port * STREAM2_PORT_SIZE;
++    voice *v = &aica.voices[port];
++    switch (packet[0]) {
++    case 0x21: {                       /* start (driver 0x5DF4) */
++        unsigned bank = packet[3] & (STREAM2_BANK_COUNT - 1u);
++        uint32_t addr = load32(aica.ram + STREAM2_BANKS + 8u * bank);
++        uint32_t bytes = load32(aica.ram + STREAM2_BANKS + 8u * bank + 4u);
++        if (!addr || !bytes || addr >= AICA_RAM_SIZE) { block[3] |= 1u; block[0] |= 0x80u; break; }
++        if ((block[0] & 0xFFu) && block[1] && packet[11] < block[1]) { block[3] |= 2u; block[0] |= 0x80u; break; }
++        unsigned format = packet[2] >> 4 & 3u;
++        static const uint32_t most[4] = { 0xF800u, 0xF000u, 0xE000u, 0xE000u };
++        uint32_t samples = format == 0u ? bytes / 2u : format == 1u ? bytes : bytes * 2u;
++        if (samples > most[format]) samples = most[format];
++        block[0x01] = packet[11];
++        block[0x0F] = (uint8_t)bank;
++        block[0x0D] = packet[6];
++        block[0x0E] = packet[7];
++        block[0x3D] = (uint8_t)(format << 2);
++        block[0x04] = packet[4];
++        block[0x06] = packet[5] & 0x7Fu;
++        block[0x0B] = packet[10] & 0x7Fu;
++        store32(block + 0x24, samples);
++        store32(block + 0x28, load32(packet + 12) & 0xFFFFu);
++        block[0x30] = packet[14] & 0x1Fu;
++        block[0x3E] = packet[9];
++        block[0x3F] = packet[8];
++        block[0x00] |= 1u;
++        store32(block + 0x18, 0);
++        store32(block + 0x1C, 0);
++        store32(block + 0x20, 0);
++        store32(block + 0x34, 0);
++        unsigned pitch = stream2_pitch(block);
++        memset(v, 0, sizeof *v);
++        v->length = v->end = samples;
++        v->step = pitch_step(pitch >> 11, pitch);
++        v->loop = 1;
++        v->tick = audio_tick();
++        v->playing = samples != 0;
++        if (kr_mixer_active()) {
++            kr_mixer_open(port, addr, format == 0u ? samples * 2u : format == 1u ? samples : samples / 2u,
++                          format == 0u ? KR_MIXER_PCM16 : format == 1u ? KR_MIXER_PCM8 : KR_MIXER_ADPCM_STREAM, pitch);
++            kr_mixer_level(port, stream2_tl(block));
++            kr_mixer_pan(port, stream2_pan(block));
++            kr_mixer_send(port, stream2_send(block));
++            kr_mixer_key_on(port, 1);
++        }
++        break;
++    }
++    case 0x22:                         /* stop (0x6128) */
++        publish_stream2(port);
++        v->playing = 0;
++        block[0] = 0;
++        if (kr_mixer_active()) kr_mixer_key_off(port);
++        break;
++    case 0x25:                         /* level trim (0x61B0) */
++        block[0x05] = packet[3];
++        if (kr_mixer_active()) kr_mixer_level(port, stream2_tl(block));
++        break;
++    case 0x26:                         /* pan trim (0x623C) */
++        block[0x07] = packet[3];
++        if (kr_mixer_active()) kr_mixer_pan(port, stream2_pan(block));
++        break;
++    case 0x27: case 0x28: {            /* the two pitch words (0x62C4, 0x633C) */
++        advance(v);
++        store32(block + (packet[0] == 0x27 ? 0x14 : 0x10), load32(packet + 4) & 0xFFFFu);
++        unsigned pitch = stream2_pitch(block);
++        v->step = pitch_step(pitch >> 11, pitch);
++        if (kr_mixer_active()) kr_mixer_pitch(port, pitch >> 11, pitch & 1023u);
++        break;
++    }
++    case 0x2E:                         /* trims back to the middle (0x6680) */
++        reset_stream2(block);
++        break;
++    default:                           /* sends to the effect unit, filter: kept nowhere yet */
++        if (aica.unknown_diagnostics < UNKNOWN_DIAG_LIMIT) {
++            aica.unknown_diagnostics++;
++            fprintf(stderr, "katana-recomp: Manatee 2 request %02x changes nothing here\n", (unsigned)packet[0]);
++        }
++        break;
++    }
++    wrote(block, STREAM2_PORT_SIZE);
++}
++
+ static void consume_manatee_requests(void) {
+     /* Driver 0x4948-0x498C: scan all 32 slots from 0, clear byte 0 of each
+      * consumed slot, then clear doorbell byte at 0x13400. */
+@@ -736,10 +996,12 @@ static void consume_manatee_requests(void) {
+             for (unsigned i = 0; i < RING_ENTRY_SIZE; i += 4) fprintf(stderr, " %08x", load32(packet + i));
+             fputc('\n', stderr);
+         }
+-        complete_manatee_request(packet);
++        if (aica.is_stream2) complete_stream2_request(packet);
++        else complete_manatee_request(packet);
+         entry[0] = 0;
+         wrote(entry, 1);
+     }
++    if (aica.is_stream2 && aica.ram[STREAM2_NOTIFY]) aica.pending |= SOUND_IRQ;   /* driver 0x71E0 */
+     aica.ram[aica.doorbell] = 0;
+     wrote(aica.ram + aica.doorbell, 1);
+ }
+@@ -819,7 +1081,7 @@ int kr_aica_write(uint32_t off, uint32_t size, uint32_t v) {
+         invalidate_interface();
+         return 0;
+     }
+-    if (aica.is_manatee) {
++    if (aica.is_manatee || aica.is_stream2) {
+         if (off == aica.doorbell && (size == 1u || size == 4u) && (v & 0xFFu) != 0) {
+             consume_manatee_requests();
+             return 1;
+diff --git a/runtime/src/kr_dev.c b/runtime/src/kr_dev.c
+index 516fdfd..a880acb 100644
+--- a/runtime/src/kr_dev.c
++++ b/runtime/src/kr_dev.c
+@@ -117,6 +117,13 @@ uint32_t kr_vram64_to_32(uint32_t off);
+ #define SB_MDTSEL 0x005F6C10u
+ #define SB_MDEN 0x005F6C14u
+ #define SB_MDST 0x005F6C18u
++#define G2_DMA_FIRST 0x005F7800u         /* channel 0 is sound memory; each has eight registers */
++#define G2_AD_G2 0x00u                   /* address on the sound chip's side */
++#define G2_AD_ROOT 0x04u                 /* address in main memory */
++#define G2_AD_LEN 0x08u                  /* bytes; bit 31: switch the channel off at the end */
++#define G2_AD_DIR 0x0Cu                  /* 0: main memory to G2, 1: back */
++#define G2_AD_ENABLE 0x14u
++#define G2_AD_START 0x18u
+ #define PVR_ID 0x005F8000u
+ #define PVR_REVISION 0x005F8004u
+ #define PVR_STARTRENDER 0x005F8014u
+@@ -149,7 +156,7 @@ enum {
+     IST_RENDER_VIDEO = 0, IST_RENDER_ISP = 1, IST_RENDER_TSP = 2,
+     IST_VBLANK_IN = 3, IST_VBLANK_OUT = 4, IST_YUV = 6,
+     IST_TA_OPAQUE = 7, IST_TA_OPAQUE_MOD = 8, IST_TA_TRANS = 9, IST_TA_TRANS_MOD = 10,
+-    IST_MAPLE_DMA = 12, IST_CH2_DMA = 19, IST_TA_PUNCH = 21,
++    IST_MAPLE_DMA = 12, IST_G2_AICA_DMA = 15, IST_CH2_DMA = 19, IST_TA_PUNCH = 21,
+ };
+ 
+ static uint64_t next_vblank_in = CYCLES_PER_LINE * VBLANK_LINE;
+@@ -748,6 +755,23 @@ static void ch2_dma(kr_ctx *c) {
+     kr_holly_raise(IST_CH2_DMA);
+ }
+ 
++/* G2 channel 0, between main memory and sound memory. Shinobi's G2 library (syG2) uses it for
++ * the sound library's transfers from 32 bytes up and waits for the interrupt. The whole
++ * transfer happens at once, as with channel 2. */
++static void g2_sound_dma(kr_ctx *c) {
++    uint32_t sound = reg(G2_DMA_FIRST + G2_AD_G2) & 0x1FFFFFE0u;
++    uint32_t root = reg(G2_DMA_FIRST + G2_AD_ROOT) & 0x1FFFFFE0u;
++    uint32_t word = reg(G2_DMA_FIRST + G2_AD_LEN), len = word & 0x01FFFFE0u;
++    set_reg(G2_DMA_FIRST + G2_AD_START, 0);
++    if (!len || sound < 0x00800000u || sound >= 0x00A00000u || len > 0x00A00000u - sound ||
++        root < 0x0C000000u || root >= 0x10000000u) return;
++    int back = reg(G2_DMA_FIRST + G2_AD_DIR) & 1u;
++    uint32_t from = 0xA0000000u | (back ? sound : root), to = 0xA0000000u | (back ? root : sound);
++    for (uint32_t off = 0; off < len; off += 4) kr_write32(c, to + off, kr_read32(c, from + off));
++    if (word & 0x80000000u) set_reg(G2_DMA_FIRST + G2_AD_ENABLE, 0);
++    kr_holly_raise(IST_G2_AICA_DMA);
++}
++
+ /* Maple: walk the descriptor list; the helper answers each frame. Descriptor: control
+  * word (bit 31 last, bits 17-16 port, bits 10-8 pattern, bits 7-0 frame length in words),
+  * receive address, then the frame (header word + length words). Pattern 7 is a NOP, one
+@@ -885,6 +909,10 @@ int kr_dev_write(kr_ctx *c, uint32_t a, uint32_t size, uint32_t v) {
+         set_reg(p, v);
+         if ((v & 1u) && (reg(SB_MDEN) & 1u)) maple_dma(c);
+         return 1;
++    case G2_DMA_FIRST + G2_AD_START:
++        set_reg(p, v);
++        if ((v & 1u) && (reg(G2_DMA_FIRST + G2_AD_ENABLE) & 1u)) g2_sound_dma(c);
++        return 1;
+     case PVR_STARTRENDER:
+         COUNT_EVENT(render_requests);
+ #ifdef KR_TRACE
+diff --git a/tests/test_aica.c b/tests/test_aica.c
+index 29b88e5..ffdcd59 100644
+--- a/tests/test_aica.c
++++ b/tests/test_aica.c
+@@ -337,6 +337,86 @@ static void test_audio64_180c_mixer_send(void) {
+     kr_mixer_set_sink(NULL, NULL);
+ }
+ 
++/* AUDIO64 1.90b.1 (Magical Racing Tour) is 1.80c.2's layout with the playback positions
++ * 64 bytes further on. */
++static void test_audio64_190b_layout(void) {
++    fresh_ram(0);
++    kr_cycles = 0;
++    producer = 0;
++    kr_aica_control_write(1);
++    put32(IF_DOORBELL, 0xB400u);
++    put32(IF_REQUEST, 0xB200u);
++    put32(IF_RESPONSE, 0x14A8u);
++    put32(IF_POSITIONS, 0x1530u);
++    memset(ram + 0x1530u, 0xA5, 256);
++    kr_aica_control_write(0);
++    assert(get32(IF_FIRST_FREE) == 0x30040u);
++    for (unsigned i = 0; i < 64; i++) assert(get32(0x1530u + i * 4u) == 0);
++    send_packet(0x000CFF90u, 0x8B820u, 0x1000u, 0x00007803u);
++    send_packet(0x00FFFF9Cu, 0, 0x1000, 0);
++    kr_cycles = KR_CPU_HZ / 22050u * 1000u;
++    kr_aica_poll();
++    kr_aica_before_read(0x1530u + 12 * 4u, 4);
++    assert(get32(0x1530u + 12 * 4u) > 990 && get32(0x1530u + 12 * 4u) <= 1000);
++}
++
++/* MANATEE2.DRV (1999.06.16): ready word, cleared work area, a clock of 4 ms steps, a stream
++ * started at its own rate, its position block, trims, stop, and a start without a bank. */
++static void test_manatee2_stream(void) {
++    fresh_ram(0x53);
++    kr_cycles = 0;
++    kr_aica_control_write(1);
++    put32(0xC4u, 0x12600u);
++    put32(IF_DOORBELL, 0x12400u);
++    put32(IF_REQUEST, 0x12200u);
++    put32(IF_FIRST_FREE, 0);
++    kr_aica_control_write(0);
++    assert(get32(0xF8u) == 0x43455845u && ram[0x12400u] == 0 && get32(0x12490u) == 0x13800u);
++    assert(ram[0x13805u] == 0x80 && get32(0x13810u) == 0x8000u && ram[0x17000u] == 0x53);
++    kr_aica_before_read(0x12418u, 4);
++    assert(get32(0x12418u) == 0);
++    kr_cycles = KR_CPU_HZ;
++    kr_aica_before_read(0x12418u, 4);
++    assert(get32(0x12418u) >= 249 && get32(0x12418u) <= 250);
++
++    /* Bank 3: 64 samples of 16 bits. Request: stream 2, 16-bit, note 60 (its own rate). */
++    put32(0x14180u + 3 * 8u, 0x40000u);
++    put32(0x14180u + 3 * 8u + 4u, 128u);
++    for (unsigned i = 0; i < 64; i++) { ram[0x40000u + 2u * i] = 0x00; ram[0x40001u + 2u * i] = 0x20; }
++    kr_mixer_set_sink(hear, NULL);
++    listen(1);
++    put32(0x12200u, 0x03020021u);
++    put32(0x12204u, 0x003C40FFu);
++    put32(0x12208u, 0x007F0000u);
++    put32(0x1220Cu, 0);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x12200u] == 0 && ram[0x12400u] == 0 && ram[0x13880u] == 1);
++    listen(100);
++    assert(heard[0] == 0x2000 && heard[1] == 0x2000);
++    kr_aica_before_read(0x13880u + 0x1Cu, 4);
++    assert(get32(0x13880u + 0x18u) == 1 && get32(0x13880u + 0x1Cu) == 36);
++    assert(get32(0x13880u + 0x20u) == 100 && get32(0x13880u + 0x34u) == 72);
++    /* Level trim to nothing, then all trims back to the middle. */
++    put32(0x12200u, 0x00020025u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    listen(300);
++    assert(heard[2 * 299] > -64 && heard[2 * 299] < 64);
++    put32(0x12200u, 0x0002002Eu);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1 && ram[0x13885u] == 0x80);
++    /* The driver interrupts only if the host asked for it. */
++    assert(!kr_aica_pending());
++    ram[0x12016u] = 1;
++    put32(0x12200u, 0x00020022u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x13880u] == 0 && kr_aica_pending() == 0x20);
++    listen(200);                                      /* the release has run out */
++    /* No bank: the error bit, and nothing plays. */
++    put32(0x12200u, 0x09020021u);
++    assert(kr_aica_write(0x12400u, 1, 1) == 1);
++    assert(ram[0x13880u] == 0x80 && !kr_mixer_playing(2));
++    kr_mixer_set_sink(NULL, NULL);
++}
++
+ /* MANATEE.DRV (1999.03.18): reset release zeroes 0x13000..0x17FFF, sets
+  * 0x13474 = 0xFF, 0x13408 = 0x18000 and 0xF8 = "SEGA". Byte writes to
+  * doorbell 0x13400 drain the 32-slot ring at 0x13200; PCM streams read
+@@ -828,7 +908,9 @@ int main(void) {
+     test_reset_and_workspace();
+     test_audio64_180c_layout();
+     test_audio64_180c_mixer_send();
++    test_audio64_190b_layout();
+     test_manatee_pcm_stream();
++    test_manatee2_stream();
+     test_stereo_cursor();
+     test_pitch_and_loop();
+     test_invalid_channels_and_spans();
+diff --git a/tests/test_dev_dma.c b/tests/test_dev_dma.c
+index 3d4b5ed..432520f 100644
+--- a/tests/test_dev_dma.c
++++ b/tests/test_dev_dma.c
+@@ -215,6 +215,35 @@ static void test_maple_list(kr_ctx *c) {
+     remove("dma-unit.bin");
+ }
+ 
++/* G2 channel 0 copies between main memory and sound memory, raises its own interrupt and,
++ * with bit 31 of the length, switches itself off. Lengths and addresses outside do nothing. */
++static void test_sound_dma(kr_ctx *c) {
++    const uint32_t g2 = 0x005F7800u, done = 1u << 15;
++    for (uint32_t off = 0; off < 64; off += 4) kr_write32(c, 0x8C003000u + off, 0xC0DE0000u + off);
++    for (uint32_t off = 0; off < 96; off += 4) kr_write32(c, 0xA0880000u + off, 0);
++    for (unsigned back = 0; back < 2; back++) {
++        kr_write32(c, SB_ISTNRM, UINT32_MAX);
++        kr_write32(c, g2 + 0x00, 0x00880000u);
++        kr_write32(c, g2 + 0x04, back ? 0x0C004000u : 0x0C003000u);
++        kr_write32(c, g2 + 0x08, 0x80000040u);
++        kr_write32(c, g2 + 0x0C, back);
++        kr_write32(c, g2 + 0x18, 1);                       /* not enabled: nothing */
++        assert(!(kr_read32(c, SB_ISTNRM) & done));
++        kr_write32(c, g2 + 0x14, 1);
++        kr_write32(c, g2 + 0x18, 1);
++        assert(kr_read32(c, SB_ISTNRM) & done);
++        assert(kr_read32(c, g2 + 0x18) == 0 && kr_read32(c, g2 + 0x14) == 0);
++        for (uint32_t off = 0; off < 64; off += 4)
++            assert(kr_read32(c, (back ? 0x8C004000u : 0xA0880000u) + off) == 0xC0DE0000u + off);
++    }
++    assert(kr_read32(c, 0xA0880040u) == 0);
++    kr_write32(c, SB_ISTNRM, UINT32_MAX);
++    kr_write32(c, g2 + 0x00, 0x009FFFE0u);                 /* runs past the end of sound memory */
++    kr_write32(c, g2 + 0x14, 1);
++    kr_write32(c, g2 + 0x18, 1);
++    assert(!(kr_read32(c, SB_ISTNRM) & done));
++}
++
+ /* The production console's system bus, unless a front end says something else. The game cannot change it. */
+ static void test_bus_revision(kr_ctx *c) {
+     assert(kr_read32(c, 0xA05F689Cu) == 0x0Bu);
+@@ -235,7 +264,8 @@ int main(void) {
+     test_port_without_dma(&c);
+     test_sound_response_line(&c);
+     test_maple_list(&c);
++    test_sound_dma(&c);
+     test_bus_revision(&c);
+-    puts("Channel-2 DMA, YUV conversion and Maple list tests passed");
++    puts("Channel-2 and sound DMA, YUV conversion and Maple list tests passed");
+     return 0;
+ }
+diff --git a/tests/test_sh4_analysis.py b/tests/test_sh4_analysis.py
+index 9a72142..9d864fb 100644
+--- a/tests/test_sh4_analysis.py
++++ b/tests/test_sh4_analysis.py
+@@ -156,6 +156,30 @@ class JumpTables(unittest.TestCase):
+                 else:
+                     self.assertIsNone(table)
+ 
++    def test_copied_bound_and_common_work_before_the_branch(self):
++        # Magical Racing Tour (GCC): the bound sits in a saved register and is copied for the
++        # comparison, and work common to all cases is scheduled between the load and the braf.
++        # A second write to the copy's source must still kill the inference.
++        for source, resolved in ((0xE901, True), (0x6942, False)):  # mov #1,r9 or mov.l @r4,r9
++            with self.subTest(source=hex(source)):
++                ops = [
++                    source, 0x6193,          # mov r9,r1
++                    0x3216, 0x8919,          # cmp/hi r1,r2; bt default (0x103c)
++                    0xC709, 0x322C, 0x032D,  # mova table,r0; add r2,r2; mov.w @(r0,r2),r3
++                    *[0x7501] * 14,          # add #1,r5: a dozen instructions and more
++                    0x0323, 0x0009,          # braf r3; nop
++                    0x0009,
++                    6, 10,                   # table at 0x1030, counted from 0x102e
++                    0x000B, 0x0009, 0x000B, 0x0009, 0x000B, 0x0009,
++                ]
++                b = Binary(struct.pack("<" + "H" * len(ops), *ops), 0x1000)
++                path = [b.instr(0x1000 + 2 * i) for i in range(21)]
++                table = _jump_table(b, path, b.instr(0x102A))
++                if resolved:
++                    self.assertEqual(table, (0x1030, 2, 2, [0x1034, 0x1038]))
++                else:
++                    self.assertIsNone(table)
++
+     def test_unsigned_bound_comparisons(self):
+         base = 0x1000
+         for compare, expected_count in ((0x3012, 2), (0x3016, 3)):  # cmp/hs, cmp/hi

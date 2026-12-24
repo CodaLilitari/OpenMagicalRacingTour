@@ -1,0 +1,3 @@
+[submodule "katana-recomp"]
+	path = katana-recomp
+	url = ../katana-recomp.git
