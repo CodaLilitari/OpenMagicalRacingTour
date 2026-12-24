@@ -24,8 +24,10 @@ Windows textures could later become an optional pack made from a player's own Wi
 ## What is here
 
 - [docs/findings.md](docs/findings.md): the three discs, how their art compares, what is known about the code, and the file formats
+- [docs/formats.md](docs/formats.md): binary specifications for archives, levels, animations, splines, signals, textures, and sound formats
+- [docs/symbols.md](docs/symbols.md): evidence-backed symbol tables (`symbols/`) for Dreamcast, PlayStation, and Windows
 - [docs/handoff.md](docs/handoff.md): where the work stands, the plan, and what to do next
-- [tools/mrt.py](tools/mrt.py): identifies your files, unpacks the archives, and lists levels and textures
+- [tools/mrt.py](tools/mrt.py): identifies your files, unpacks the archives, and lists levels, textures, and sound files
 - [tools/build_dc.py](tools/build_dc.py): builds the recompiled Dreamcast program from your own disc image
 - [data/known-files.json](data/known-files.json): sizes and hashes of the discs that were studied
 - [patches/katana-recomp](patches/katana-recomp): what the toolkit needs for this game
