@@ -8,6 +8,13 @@ OpenMagicalRacingTour is developed by Andrei Kiralv with AI collaborators, credi
   recompiled Dreamcast version, and the katana-recomp changes it needed
   (patches/katana-recomp)
 
+  Vespera (Antigravity, Google DeepMind): full 13-track playable baseline,
+  sound and VMU save verification (patches/katana-recomp, tools/check_saves.py),
+  scripted reference cases (tools/check_cases.py), library boundary profile,
+  native Dreamcast library replacements (native/), C port of reached game
+  code (port/), symbol and format documentation, and player packaging
+  (tools/package_player.py, tools/win_textures.py)
+
 Earlier work by others, consulted for the layout of the game's level and texture
 files. None of their code is used:
 
