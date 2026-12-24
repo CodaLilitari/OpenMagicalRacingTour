@@ -1,0 +1,100 @@
+From 544011eaf7eab5947f265e3e402e374f6046ca9b Mon Sep 17 00:00:00 2001
+From: Coda Lilitari <328574047+CodaLilitari@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:00:30 -0500
+Subject: [PATCH] Boundary profile: resume cleanly across preemptive thread
+ switches
+
+A preemptive thread library (such as Shinobi's syThrd) can interrupt a
+worker thread running on a lower private stack and return from the
+exception directly onto the main thread's higher stack, then later
+destroy the worker thread so its interrupted (pc, sp) never resumes.
+
+Pop interrupted frames whose saved stack pointer lies below the resumed
+R15 in kr_boundary_resume (and unwind stale lower-stack call frames when
+interrupt nesting reaches zero), while keeping KR_ENTER's check exact so
+handlers running on another stack cannot end themselves prematurely.
+---
+ runtime/src/kr_boundary.c | 22 +++++++++++++++++++---
+ tests/test_trace.c        |  9 +++++++++
+ tools/test_runtime.py     |  3 ++-
+ 3 files changed, 30 insertions(+), 4 deletions(-)
+
+diff --git a/runtime/src/kr_boundary.c b/runtime/src/kr_boundary.c
+index be567de..4743656 100644
+--- a/runtime/src/kr_boundary.c
++++ b/runtime/src/kr_boundary.c
+@@ -138,13 +138,29 @@ void kr_boundary_interrupt(uint32_t pc, uint32_t sp) {
+     nested++;
+ }
+ 
+-/* Execution continues at target: is that the interrupted code going on? */
+-void kr_boundary_resume(uint32_t target, const kr_ctx *c) {
++/* Execution continues at target: is that the interrupted code going on?
++ * A preemptive thread library (such as Shinobi's syThrd) can switch from a
++ * lower worker-thread stack back to the main thread's higher stack before
++ * returning from an exception, and later destroy the worker so its saved
++ * (pc, sp) never resumes. Pop any interrupted frame below the resumed stack
++ * pointer here, while keeping KR_ENTER's check exact so handlers running on
++ * a different stack cannot end themselves prematurely. */
++static void resume_exact(uint32_t target, const kr_ctx *c) {
+     if (nested && target == interrupted[nested - 1].pc && c->r[15] == interrupted[nested - 1].sp) nested--;
+ }
+ 
++void kr_boundary_resume(uint32_t target, const kr_ctx *c) {
++    while (nested &&
++           ((target == interrupted[nested - 1].pc && c->r[15] == interrupted[nested - 1].sp) ||
++            c->r[15] > interrupted[nested - 1].sp))
++        nested--;
++    if (!nested) {
++        while (depth && c->r[15] > stack[depth - 1].sp) depth--;
++    }
++}
++
+ void kr_boundary_enter(uint32_t address, const kr_ctx *c) {
+-    kr_boundary_resume(address, c);                    /* a jump straight back to an interrupted entry */
++    resume_exact(address, c);                          /* a jump straight back to an interrupted entry */
+     if (nested) {
+         if (inside(address) && !inside(c->pr)) {       /* a handler reaches into the game */
+             entry *e = find(address, CALLBACK);
+diff --git a/tests/test_trace.c b/tests/test_trace.c
+index 731d70e..cabe557 100644
+--- a/tests/test_trace.c
++++ b/tests/test_trace.c
+@@ -354,6 +354,15 @@ static void boundary_fixture(kr_ctx *c) {
+     KR_ENTER(0x8C014000u);                      /* so entered twice: one call */
+     KR_BACK(0x8C020000u);
+ 
++    /* Preemptive thread switch: an interrupt arrives on a worker thread's
++     * lower stack and resumes back on the main thread's higher stack; the
++     * worker never returns, and subsequent game calls must still be profiled. */
++    kr_boundary_interrupt(0x8C015000u, 0x8C200000u);
++    kr_boundary_resume(0x8C020050u, c);
++    c->pr = 0x8C020060u;
++    KR_ENTER(0x8C014800u);
++    KR_BACK(0x8C020000u);
++
+     c->r[15] = 0x8CFFF000u;
+     KR_BACK(0x8C010000u);                       /* the game returns to the start-up code */
+ }
+diff --git a/tools/test_runtime.py b/tools/test_runtime.py
+index b08171b..90e19b2 100644
+--- a/tools/test_runtime.py
++++ b/tools/test_runtime.py
+@@ -315,12 +315,13 @@ def check_boundary(check):
+     game = "8c020000:8c030000"
+     none = "tail=00000000 via=00000000"
+     report = check(
+-        0, f"boundary range={game} entries=6 dropped=0 overflow=0 interrupts=2 unfinished=0",
++        0, f"boundary range={game} entries=7 dropped=0 overflow=0 interrupts=3 unfinished=0",
+         "boundary call 8c012000 calls=1 irq=0 callers=1 tail=8c012800 via=00000000 devices=-",
+         'boundary   sample 8c012000 pr=8c020010 r4=8c001000"FILE.BIN" r5=',
+         "boundary call 8c012800 calls=1 irq=0 callers=1 tail=00000000 via=8c012000 "
+         "devices=gdrom-call:1,gdrom-sectors:5,timer:1",
+         f"boundary call 8c014000 calls=1 irq=0 callers=1 {none} devices=-",
++        f"boundary call 8c014800 calls=1 irq=0 callers=1 {none} devices=-",
+         f"boundary callback 8c020000 calls=1 irq=0 callers=1 {none} devices=-",
+         f"boundary callback 8c021000 calls=1 irq=1 callers=1 {none} devices=-",
+         f"boundary direct 8c020000 calls=2 irq=0 callers=0 {none} devices=pvr:1,ta-poly:1",
+-- 
+2.53.0
+
