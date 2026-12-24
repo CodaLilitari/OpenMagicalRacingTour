@@ -1,0 +1,17 @@
+address,function
+8c049990,mrt_backup_start
+8c049a72,mrt_backup_stop
+8c049ae0,mrt_backup_serve
+8c049c02,kr_backup_on_complete
+8c049c08,kr_backup_on_progress
+8c049c1a,mrt_backup_is_ready
+8c049c9c,mrt_backup_unmount
+8c049cc4,mrt_backup_is_format
+8c049d84,kr_backup_info
+8c049db2,mrt_backup_free_blocks
+8c04a1ac,kr_backup_exists
+8c04a20c,kr_backup_stat
+8c04a29c,mrt_backup_file_size
+8c04a330,kr_backup_load
+8c04a388,kr_backup_save
+8c04a584,mrt_backup_mount

@@ -1,7 +1,7 @@
-From 544011eaf7eab5947f265e3e402e374f6046ca9b Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Coda Lilitari <328574047+CodaLilitari@users.noreply.github.com>
 Date: Thu, 24 Dec 2026 00:00:30 -0500
-Subject: [PATCH] Boundary profile: resume cleanly across preemptive thread
+Subject: [PATCH 2/3] Boundary profile: resume cleanly across preemptive thread
  switches
 
 A preemptive thread library (such as Shinobi's syThrd) can interrupt a
@@ -77,10 +77,10 @@ index 731d70e..cabe557 100644
      KR_BACK(0x8C010000u);                       /* the game returns to the start-up code */
  }
 diff --git a/tools/test_runtime.py b/tools/test_runtime.py
-index b08171b..90e19b2 100644
+index 94208c6..55d4ba3 100644
 --- a/tools/test_runtime.py
 +++ b/tools/test_runtime.py
-@@ -315,12 +315,13 @@ def check_boundary(check):
+@@ -317,12 +317,13 @@ def check_boundary(check):
      game = "8c020000:8c030000"
      none = "tail=00000000 via=00000000"
      report = check(
