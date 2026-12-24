@@ -568,19 +568,17 @@ PORT(8c05cfe0) {
     c->r[0] = (uint32_t)err;
 }
 
-/* 0x8C05D020: MAIN_VblankCallback */
-static uint32_t main_vblank_callback(kr_ctx *c) {
+/* 0x8C05D020: MAIN_VblankCallback (void syChain callback; r0 is unread) */
+static void main_vblank_callback(kr_ctx *c) {
     ENTER(0x8c05d020u);
     FRAME(8);
     uint32_t count = *VIEW(uint32_t, VBLANK_COUNT_ADDR) + 1u;
     *EDIT(uint32_t, VBLANK_COUNT_ADDR) = count;
     if ((count & 1u) != 0u) {
         CALL(0x8C0ADFE0u);
-        return c->r[0];
     }
-    return 0u;
 }
-PORT(8c05d020) { c->r[0] = main_vblank_callback(c); }
+PORT(8c05d020) { main_vblank_callback(c); }
 
 /* 0x8C05D060: install main 60 Hz VBLANK callback */
 static void boot_install_main_vblank(kr_ctx *c) {

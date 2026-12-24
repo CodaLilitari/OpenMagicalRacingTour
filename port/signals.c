@@ -1898,9 +1898,9 @@ static void call_signal_handle(kr_ctx *c, uint32_t inst, uint32_t sig) {
 /* 0x8C09C7C0: tick active print overlays, delayed signal timers, and optional variable watch */
 PORT(8c09c7c0) {
     ENTER(0x8c09c7c0u);
-    FRAME(368);
+    FRAME(428);
     uint32_t arg_area = c->r[15];
-    uint32_t dummy_inst = c->r[15] + 16u;
+    uint32_t dummy_inst = IN_FRAME(12u);    /* s_1A0, 352 bytes */
     c->r[4] = dummy_inst;
     c->r[5] = 0u;
     c->r[6] = 352u;
