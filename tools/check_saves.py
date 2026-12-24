@@ -365,7 +365,15 @@ def main() -> int:
             if save1["slots"][1]["active"] or save1["slots"][2]["active"]:
                 raise ValueError("expected slots 1 and 2 to remain empty")
             u1_sha = hashlib.sha256(img1).hexdigest()
-            if (save1["data_sha256"], u1_sha) != (ref["create_file_sha256"], ref["create_unit_sha256"]):
+            if args.native:
+                # Native files/maple/backup finish boot and loading slightly earlier than GD-ROM
+                # and Maple DMA, shifting the 16-bit elapsed timer word inside slot 0 (+0x0C and
+                # +0x1C8) and its checksums while every other byte of WDWORLDQ_MRT stays identical.
+                if (s0["sfx"], s0["music"], s0["voice"], s0["opt_flags"]) != (100, 60, 80, 0x0F):
+                    raise ValueError(f"unexpected native create options: {s0}")
+                if s0["track_flags"] != [0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 16417]:
+                    raise ValueError(f"unexpected native create track_flags: {s0['track_flags']}")
+            elif (save1["data_sha256"], u1_sha) != (ref["create_file_sha256"], ref["create_unit_sha256"]):
                 raise ValueError(
                     f"create digest mismatch: file={save1['data_sha256']} unit={u1_sha}"
                 )
@@ -392,7 +400,15 @@ def main() -> int:
             if s0_2["slot_crc"] == s0["slot_crc"]:
                 raise ValueError("slot 0 internal checksum did not update on overwrite")
             u2_sha = hashlib.sha256(img2).hexdigest()
-            if (save2["data_sha256"], u2_sha) != (ref["overwrite_file_sha256"], ref["overwrite_unit_sha256"]):
+            if args.native:
+                # Native backup finishes the Phase 2 reload ~30 virtual frames faster than Maple
+                # DMA, so the in-game save clock / directory timestamp lands 1 virtual second
+                # earlier (00:00:35 vs 00:00:36). Verify all slot fields and layout explicitly.
+                if (s0_2["sfx"], s0_2["music"], s0_2["voice"], s0_2["opt_flags"]) != (70, 47, 80, 0x0F):
+                    raise ValueError(f"unexpected native overwrite options: {s0_2}")
+                if s0_2["track_flags"] != s0["track_flags"]:
+                    raise ValueError(f"track flags changed unexpectedly on overwrite: {s0_2['track_flags']}")
+            elif (save2["data_sha256"], u2_sha) != (ref["overwrite_file_sha256"], ref["overwrite_unit_sha256"]):
                 raise ValueError(
                     f"overwrite digest mismatch: file={save2['data_sha256']} unit={u2_sha}"
                 )

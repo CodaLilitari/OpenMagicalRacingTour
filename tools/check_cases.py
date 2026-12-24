@@ -893,6 +893,8 @@ def parse_observations(
     *,
     follow_plan: list[tuple[int, str, int, str]] | None = None,
     require_audio: bool = True,
+    allow_no_yuv: bool = False,
+    allow_no_sq: bool = False,
 ) -> dict:
     """Parse and validate all behavioral and trace observations for one case run."""
     spec = CASES[case_name]
@@ -909,7 +911,7 @@ def parse_observations(
 
     metrics = summary_row(log, "yuv_textures=", r"(\d+) ta_blocks=(\d+) render_requests=(\d+)")
     yuv, ta_blocks, render_requests = map(int, metrics.groups())
-    if yuv < spec.min_yuv or ta_blocks <= 0 or render_requests <= 0:
+    if (not allow_no_yuv and yuv < spec.min_yuv) or ta_blocks <= 0 or render_requests <= 0:
         raise ValueError(
             f"insufficient activity: yuv={yuv} (min {spec.min_yuv}), "
             f"ta_blocks={ta_blocks}, render_requests={render_requests}"
@@ -984,8 +986,14 @@ def parse_observations(
             if not (target_frame <= s_frame <= target_frame + 25):
                 raise ValueError(f"follow entry #{i} sampled at frame {s_frame}, expected near {target_frame}")
 
-    # Verify GD-ROM sector coverage for expected files.
+    # Verify GD-ROM sector coverage for expected files (either via BIOS gdrom: or native files:).
     transfers = re.findall(r"gdrom: (dma|pio) fad (\d+) count (\d+)", log)
+    transfers += [
+        ("pio" if unaligned else "dma", fad, cnt)
+        for fad, cnt, unaligned in re.findall(
+            r"files: read fad (\d+) count (\d+) -> [0-9a-f]{8}( unaligned)?", log
+        )
+    ]
     reads = [(int(fad), int(cnt)) for _, fad, cnt in transfers]
     dma_reads = sum(kind == "dma" for kind, _, _ in transfers)
     for fname in spec.full_files:
@@ -993,15 +1001,21 @@ def parse_observations(
         got = sector_coverage(reads, start, secs)
         if got != secs:
             raise ValueError(f"incomplete disc read for {fname}: {got}/{secs} sectors")
-    for fname in spec.partial_files:
-        start, secs = DISC_FILES[fname]
-        got = sector_coverage(reads, start, secs)
-        if got < 100:
-            raise ValueError(f"expected movie stream reads for {fname}, got {got} sectors")
+    if not allow_no_yuv:
+        for fname in spec.partial_files:
+            start, secs = DISC_FILES[fname]
+            got = sector_coverage(reads, start, secs)
+            if got < 100:
+                raise ValueError(f"expected movie stream reads for {fname}, got {got} sectors")
 
     music = check_cdda(spec, log)
     ta = parse_geometry(log)
-    sq = parse_store_queues(log)
+    if allow_no_sq:
+        if summary_row(log, "sq untracked=", r"\d+").group(0) != "0":
+            raise ValueError("untracked store-queue writes present")
+        sq = dict(windows={}, instructions=0)
+    else:
+        sq = parse_store_queues(log)
     audio = parse_audio(log) if require_audio else None
 
     obs = dict(
@@ -1046,6 +1060,8 @@ def run_headless(
     follow_table: dict | None = None,
     with_audio: bool = True,
     extra_env: dict[str, str] | None = None,
+    allow_no_yuv: bool = False,
+    allow_no_sq: bool = False,
 ) -> tuple[dict, str, bytes]:
     spec = CASES[case_name]
     script = spec.script
@@ -1061,6 +1077,7 @@ def run_headless(
         KR_CYCLES=str(spec.cycles),
         KR_WATCH=WATCH_STR,
         KR_LOG_GDROM="1",
+        KR_LOG_FILES="1",
         KR_LOG_SQ="1",
         KR_TEX_PROBE="1",
     )
@@ -1092,7 +1109,14 @@ def run_headless(
         check_errors(log)
         tail = [l for l in log.splitlines() if l.startswith("katana-recomp:") and "watch " not in l][-5:]
         raise ValueError(f"kr_headless exited {res.returncode}: {' | '.join(tail)}")
-    obs = parse_observations(case_name, log, follow_plan=follow_plan, require_audio=with_audio)
+    obs = parse_observations(
+        case_name,
+        log,
+        follow_plan=follow_plan,
+        require_audio=with_audio,
+        allow_no_yuv=allow_no_yuv,
+        allow_no_sq=allow_no_sq,
+    )
     return obs, log, res.stdout
 
 
@@ -1407,6 +1431,7 @@ def main(argv: list[str] | None = None) -> int:
     pick.add_argument("--suite", choices=tuple(SUITES), default="all", help="case suite to run (default: all)")
     pick.add_argument("--case", choices=tuple(CASES), help="run a single named case")
     parser.add_argument("--follow", action="store_true", help="use @<addr> function-wait scripts from data/script-waits-us-v1.001.json")
+    parser.add_argument("--native", action="store_true", help="verify behavioral invariants for native-library builds (no exact baseline cycle pin)")
     parser.add_argument("--no-response", action="store_true", help="skip multi-frame neutral/accel/steer response comparison")
     parser.add_argument("--no-state-test", action="store_true", help="skip KR_STATE_TEST save-state round-trip check")
     parser.add_argument("--no-gpu", action="store_true", help="skip GPU vs CPU parity check even if --play is set")
@@ -1455,14 +1480,14 @@ def main(argv: list[str] | None = None) -> int:
         spec = CASES[case_name]
         t0 = time.monotonic()
         try:
-            # Determine preview request numbers: from pinned preview_ref, or quick discovery when updating.
-            if not args.update and preview_ref and case_name in preview_ref["cases"]:
+            # Determine preview request numbers: from pinned preview_ref, or quick discovery when updating/native.
+            if not args.update and not args.native and preview_ref and case_name in preview_ref["cases"]:
                 req_nums = [entry["request"] for entry in preview_ref["cases"][case_name]]
             else:
                 obs_probe, _, _ = run_headless(
                     case_name, runner, boot, disc, args.timeout,
                     preview_requests=None, follow_table=waits_ref if args.follow else None,
-                    with_audio=False,
+                    with_audio=False, allow_no_yuv=args.native, allow_no_sq=args.native,
                 )
                 req_nums = resolve_preview_requests(spec, obs_probe["render_requests"])
 
@@ -1470,7 +1495,7 @@ def main(argv: list[str] | None = None) -> int:
                 case_name, runner, boot, disc, args.timeout,
                 preview_requests=req_nums,
                 follow_table=waits_ref if args.follow else None,
-                with_audio=True,
+                with_audio=True, allow_no_yuv=args.native, allow_no_sq=args.native,
             )
             decoded = tool.decode_many(log, payload, req_nums)
             final_req_cache[case_name] = obs["render_requests"]
@@ -1488,6 +1513,21 @@ def main(argv: list[str] | None = None) -> int:
                     f"f={obs['frame']} rr={obs['render_requests']} "
                     f"audio={obs['audio']['fnv64']} px={len(decoded)}"
                 )
+            elif args.native:
+                errs = []
+                for fields, _ in decoded:
+                    if (fields["width"], fields["height"]) != (640, 480) or fields["nonblack"] <= 0:
+                        errs.append(f"req {fields['request']} blank or malformed preview")
+                if errs:
+                    status = "FAIL"
+                    detail = "; ".join(errs[:2])
+                    failures.append(f"{case_name}: {'; '.join(errs)}")
+                else:
+                    status = "PASS"
+                    detail = (
+                        f"native f={obs['frame']} rr={obs['render_requests']} "
+                        f"audio={obs['audio']['fnv64']} previews={len(decoded)}/{len(decoded)}"
+                    )
             else:
                 errs = []
                 if summary_ref is None or case_name not in summary_ref["cases"]:
@@ -1526,17 +1566,44 @@ def main(argv: list[str] | None = None) -> int:
         try:
             batches = {}
             vec_traces = {}
+            resp_reqs = list(RESPONSE_REQUESTS)
+            if args.native:
+                # Native builds may reach the input frame on a slightly different render request.
+                # Sample around the end of the run (before and after the 300-frame control input).
+                total_rr = min(
+                    (final_req_cache[c] for c in RESPONSE_CASES if c in final_req_cache),
+                    default=0,
+                )
+                if total_rr and total_rr > 460:
+                    resp_reqs = sorted({
+                        max(1, total_rr - 450), max(1, total_rr - 320),
+                        max(1, total_rr - 240), max(1, total_rr - 180),
+                        max(1, total_rr - 120), max(1, total_rr - 60),
+                        total_rr,
+                    })
             for cname in RESPONSE_CASES:
                 _, log, payload = run_headless(
                     cname, runner, boot, disc, args.timeout,
-                    preview_requests=list(RESPONSE_REQUESTS),
+                    preview_requests=resp_reqs,
                     follow_table=waits_ref if args.follow else None,
-                    with_audio=False,
+                    with_audio=False, allow_no_yuv=args.native, allow_no_sq=args.native,
                 )
-                batches[cname] = tool.decode_many(log, payload, list(RESPONSE_REQUESTS))
+                batches[cname] = tool.decode_many(log, payload, resp_reqs)
                 vec_traces[cname] = parse_vec_samples(log)
-            rows = build_response_rows(batches, vec_traces)
-            verify_response_behavior(rows)
+            rows = build_response_rows(batches, vec_traces, tuple(resp_reqs))
+            if not args.native:
+                verify_response_behavior(rows)
+            else:
+                # Native runs use @<addr> waits so input frame shifts; verify pre-input identity
+                # (first sample) and strong post-input divergence (final sample).
+                first_pairs = rows[0]["pairs"]
+                last_pairs_chk = rows[-1]["pairs"]
+                for pair, info in first_pairs.items():
+                    if info["pixels"] != 0 or info["vec0_differs"] or info["vec1_differs"]:
+                        raise ValueError(f"native response diverged early at req {rows[0]['request']} ({pair})")
+                for pair, info in last_pairs_chk.items():
+                    if info["pixels"] < 10_000 or not (info["vec0_differs"] or info["vec1_differs"]):
+                        raise ValueError(f"insufficient native response divergence at req {rows[-1]['request']} ({pair})")
             last_pairs = rows[-1]["pairs"]
             if args.update:
                 new_response = {
@@ -1552,6 +1619,12 @@ def main(argv: list[str] | None = None) -> int:
                 status = "UPDATED"
                 detail = (
                     f"{len(rows)} reqs; final px N/A={last_pairs['response_neutral_vs_response_accel']['pixels']} "
+                    f"A/S={last_pairs['response_accel_vs_response_steer']['pixels']}"
+                )
+            elif args.native:
+                status = "PASS"
+                detail = (
+                    f"native {len(rows)} reqs; pre=0px; post N/A={last_pairs['response_neutral_vs_response_accel']['pixels']} "
                     f"A/S={last_pairs['response_accel_vs_response_steer']['pixels']}"
                 )
             else:

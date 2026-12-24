@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Wed, 23 Dec 2026 22:51:06 -0500
-Subject: [PATCH] Magical Racing Tour: two more sound drivers, G2 sound DMA,
- GCC jump tables
+Date: Thu, 24 Dec 2026 00:40:33 -0500
+Subject: [PATCH 1/3] Magical Racing Tour: two more sound drivers, G2 sound
+ DMA, GCC jump tables
 
 - AICA: AUDIO64 1.90b.1's layout, and MANATEE2.DRV 1999.06.16, which has another
   interface than the 1999.03.18 driver.
@@ -14,18 +14,18 @@ Tests for each, none of them with game files. docs/aica.md has what was measured
 ---
  docs/aica.md               |  17 +++
  recomp/sh4/analysis.py     |   7 +-
- runtime/src/kr_aica.c      | 268 ++++++++++++++++++++++++++++++++++++-
+ runtime/src/kr_aica.c      | 253 ++++++++++++++++++++++++++++++++++++-
  runtime/src/kr_dev.c       |  30 ++++-
  tests/test_aica.c          |  82 ++++++++++++
  tests/test_dev_dma.c       |  32 ++++-
  tests/test_sh4_analysis.py |  24 ++++
- 7 files changed, 454 insertions(+), 6 deletions(-)
+ 7 files changed, 439 insertions(+), 6 deletions(-)
 
 diff --git a/docs/aica.md b/docs/aica.md
-index cf011ad..9d0e956 100644
+index 2068bae..b4ddd0a 100644
 --- a/docs/aica.md
 +++ b/docs/aica.md
-@@ -119,3 +119,20 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
+@@ -125,3 +125,20 @@ Mortal Kombat Gold (US V1.006) switches dynamically between two ARM sound driver
    - Its header at `0xC4`–`0xD0` sets status block `0x13600`, doorbell `0x13400`, request ring `0x13200` and leaves `0xEC` zero. On reset release (`0x043C`, `0x0170`–`0x0184`), `kr_aica.c` zeroes `0x13000`–`0x17FFF`, sets `ram[0x13474] = 0xFF`, `*(0x13408) = 0x18000` and `*(0x00F8) = "SEGA"`.
    - A nonzero byte write to doorbell `0x13400` drains all 32 ring slots at `0x13200`, clearing byte 0 of each consumed slot and then clearing `0x13400` (`0x4948`–`0x498C`). Modeled PCM stream commands are `0x21` (start, reading `{addr, bytes}` from bank table `0x14180 + bank * 8`, `0x5560`/`0x79BC`), `0x22` (stop, `0x5638`), `0x25` (volume, `0x567C`/`0x6E14`), `0x26` (pan, `0x56B0`/`0x6E9C`) and `0x2E` (parameter reset, `0x5890`/`0x80E0`).
    - Sixteen 32-byte voice status structs sit at `0x13A00` (`0x13600 + 0x400`, 8 stereo ports left then right). Verified from `0x65D8`–`0x6684`: `+0x00` status (bit 0 playing), `+0x0C` loop count, `+0x14` total samples played (`loops * length + position`) and `+0x18` current sample index within the ring buffer (in samples). This corrects the earlier attribution of `0x13600` to AUDIO64 1.80c.2.
@@ -72,10 +72,10 @@ index 323b81a..cce2f06 100644
      return None
  
 diff --git a/runtime/src/kr_aica.c b/runtime/src/kr_aica.c
-index 95d3a22..336d9b9 100644
+index 6dbf780..9aa6284 100644
 --- a/runtime/src/kr_aica.c
 +++ b/runtime/src/kr_aica.c
-@@ -31,6 +31,20 @@
+@@ -32,6 +32,20 @@
  #define MANATEE_WORK_START  0x13000u
  #define MANATEE_WORK_SIZE   0x5000u
  #define MANATEE_SEGA        0x41474553u
@@ -96,7 +96,7 @@ index 95d3a22..336d9b9 100644
  #define RESPONSE_BYTES      64u
  #define SOUND_IRQ           0x20u
  #define RING_ENTRIES        32u
-@@ -63,6 +77,8 @@ static struct sound_interface {
+@@ -55,6 +69,8 @@ static struct sound_interface {
      int clear_on_doorbell;
      int is_180c;
      int is_manatee;
@@ -105,17 +105,13 @@ index 95d3a22..336d9b9 100644
      uint8_t cd_volume[2];
      uint8_t cd_pan[2];
      uint8_t manatee_vol[MANATEE_CHANNELS];
-@@ -176,7 +192,46 @@ static void publish_manatee_voice(unsigned ch) {
+@@ -123,7 +139,42 @@ static void publish_manatee_voice(unsigned ch) {
      }
  }
  
 +/* What MANATEE2.DRV 1999.06.16 keeps of a playing stream in its 64-byte block, measured at
 + * driver 0xA4C-0xABC. It looks at one channel of the chip after another; here a block is
 + * brought up to date when the game reads it. */
-+static void publish_stream2(unsigned port);
-+
-+/* The trims of one stream back to the middle, as at the start and on request 0x2E (driver
-+ * 0x66C0): level, pan, sends and filter 0x80, the two pitch words 0x8000, no effect send. */
 +static void reset_stream2(uint8_t *block) {
 +    block[0x05] = block[0x07] = block[0x0A] = block[0x0C] = block[0x31] = 0x80;
 +    block[0x08] = block[0x09] = 0xFF;
@@ -127,15 +123,15 @@ index 95d3a22..336d9b9 100644
 +}
 +
 +static void publish_stream2(unsigned port) {
-+    voice *v = &aica.voices[port];
 +    uint8_t *block = aica.ram + STREAM2_PORTS + port * STREAM2_PORT_SIZE;
 +    if (!(block[0] & 1u)) return;
-+    advance(v);
-+    store32(block + 0x18, v->loops);
-+    store32(block + 0x1C, v->position);
-+    store32(block + 0x20, v->loops * v->length + v->position);
++    struct kr_voice_now v;
++    kr_voice_look(port, &v);
++    store32(block + 0x18, v.loops);
++    store32(block + 0x1C, v.position);
++    store32(block + 0x20, v.loops * v.length + v.position);
 +    unsigned format = block[0x3D] >> 2;
-+    store32(block + 0x34, format == 0u ? v->position * 2u : format == 1u ? v->position : v->position / 2u);
++    store32(block + 0x34, format == 0u ? v.position * 2u : format == 1u ? v.position : v.position / 2u);
 +}
 +
  void kr_aica_before_read(uint32_t off, uint32_t size) {
@@ -146,21 +142,21 @@ index 95d3a22..336d9b9 100644
 +        /* The driver's clock, one step every 4 ms: a timer of 44 samples that leaves out one
 +         * tick in 441, divided by four (driver 0x294-0x2F8). The game waits for it to run. */
 +        if (!aica.reset && off <= STREAM2_CLOCK && off + size > STREAM2_CLOCK)
-+            store32(aica.ram + STREAM2_CLOCK, (uint32_t)((audio_tick() - aica.stream2_started) * 5u / 882u));
++            store32(aica.ram + STREAM2_CLOCK, (uint32_t)((kr_audio_tick() - aica.stream2_started) * 5u / 882u));
 +        return;
 +    }
      if (aica.is_manatee && !aica.reset && size && size <= 4u &&
          off >= MANATEE_STRUCTS &&
          off < MANATEE_STRUCTS + MANATEE_CHANNELS * MANATEE_STRUCT_SIZE) {
-@@ -235,6 +290,7 @@ static void invalidate_interface(void) {
+@@ -172,6 +223,7 @@ static void invalidate_interface(void) {
      aica.clear_on_doorbell = 1;
      aica.is_180c = 0;
      aica.is_manatee = 0;
 +    aica.is_stream2 = 0;
-     memset(aica.voices, 0, sizeof aica.voices);
+     kr_voice_forget();
  }
  
-@@ -249,8 +305,9 @@ uint32_t kr_aica_control_read(void) {
+@@ -186,8 +238,9 @@ uint32_t kr_aica_control_read(void) {
   *
   *   AUDIO64 1.90h.2 (19,180 bytes): response 0xBEC,  positions 0xC34
   *   AUDIO64 1.80c.2 (20,732 bytes): response 0x14A8, positions 0x14F0
@@ -171,7 +167,7 @@ index 95d3a22..336d9b9 100644
   * 0x144-0x154, to 0xEC and its own 0xB408) and drain the request ring on
   * startup so reloading over dirty sound RAM (such as after MANATEE.DRV's
   * sdMemClear "SEGA" fill) leaves every slot free.
-@@ -259,7 +316,36 @@ static const struct { uint32_t response, positions, first_free; }
+@@ -196,7 +249,36 @@ static const struct { uint32_t response, positions, first_free; }
      audio64_layouts[] = {
          { 0xBECu,  0xC34u,  0x30040u },
          { 0x14A8u, 0x14F0u, 0x30040u },
@@ -199,7 +195,7 @@ index 95d3a22..336d9b9 100644
 +    for (unsigned port = 0; port < STREAM2_PORT_COUNT; port++) reset_stream2(ram + STREAM2_PORTS + port * STREAM2_PORT_SIZE);
 +    store32(ram + IF_MANATEE_READY, STREAM2_READY);
 +    aica.is_stream2 = 1;
-+    aica.stream2_started = audio_tick();
++    aica.stream2_started = kr_audio_tick();
 +    aica.doorbell = STREAM2_DOORBELL;
 +    aica.ring = STREAM2_RING;
 +    aica.voice_area = STREAM2_AREA;
@@ -208,7 +204,7 @@ index 95d3a22..336d9b9 100644
  
  void kr_aica_control_write(uint32_t value) {
      unsigned was_reset = aica.reset;
-@@ -303,6 +389,13 @@ void kr_aica_control_write(uint32_t value) {
+@@ -234,6 +316,13 @@ void kr_aica_control_write(uint32_t value) {
          memset(aica.manatee_atten, 0, sizeof aica.manatee_atten);
          return;
      }
@@ -222,7 +218,7 @@ index 95d3a22..336d9b9 100644
      if (load32(ram + IF_DOORBELL) != 0xB400u ||
          load32(ram + IF_REQUEST_RING) != 0xB200u ||
          load32(ram + IF_FIRST_FREE) != 0) return;
-@@ -723,6 +816,173 @@ static void complete_manatee_request(const uint8_t packet[RING_ENTRY_SIZE]) {
+@@ -484,6 +573,162 @@ static void complete_manatee_request(const uint8_t packet[RING_ENTRY_SIZE]) {
      }
  }
  
@@ -294,7 +290,7 @@ index 95d3a22..336d9b9 100644
 +}
 +
 +static void complete_stream2_request(const uint8_t packet[RING_ENTRY_SIZE]) {
-+    if (kr_mixer_active()) kr_mixer_render(audio_tick());
++    if (kr_mixer_active()) kr_mixer_render(kr_audio_tick());
 +    unsigned port = packet[0] == 0x21u ? packet[2] & 15u : packet[2];
 +    uint8_t *ports = aica.ram + STREAM2_PORTS;
 +    if (packet[0] == 0x2Eu && packet[2] == 0xFFu) {
@@ -311,7 +307,6 @@ index 95d3a22..336d9b9 100644
 +        return;
 +    }
 +    uint8_t *block = ports + port * STREAM2_PORT_SIZE;
-+    voice *v = &aica.voices[port];
 +    switch (packet[0]) {
 +    case 0x21: {                       /* start (driver 0x5DF4) */
 +        unsigned bank = packet[3] & (STREAM2_BANK_COUNT - 1u);
@@ -342,42 +337,32 @@ index 95d3a22..336d9b9 100644
 +        store32(block + 0x20, 0);
 +        store32(block + 0x34, 0);
 +        unsigned pitch = stream2_pitch(block);
-+        memset(v, 0, sizeof *v);
-+        v->length = v->end = samples;
-+        v->step = pitch_step(pitch >> 11, pitch);
-+        v->loop = 1;
-+        v->tick = audio_tick();
-+        v->playing = samples != 0;
-+        if (kr_mixer_active()) {
-+            kr_mixer_open(port, addr, format == 0u ? samples * 2u : format == 1u ? samples : samples / 2u,
-+                          format == 0u ? KR_MIXER_PCM16 : format == 1u ? KR_MIXER_PCM8 : KR_MIXER_ADPCM_STREAM, pitch);
-+            kr_mixer_level(port, stream2_tl(block));
-+            kr_mixer_pan(port, stream2_pan(block));
-+            kr_mixer_send(port, stream2_send(block));
-+            kr_mixer_key_on(port, 1);
-+        }
++        unsigned mix_fmt = format == 0u ? KR_MIXER_PCM16 : format == 1u ? KR_MIXER_PCM8 : KR_MIXER_ADPCM_STREAM;
++        uint32_t sample_bytes = format == 0u ? samples * 2u : format == 1u ? samples : samples / 2u;
++        kr_voice_open(port, addr, sample_bytes, mix_fmt, (int)(pitch >> 11), pitch);
++        kr_voice_level(port, stream2_tl(block));
++        kr_voice_pan(port, stream2_pan(block));
++        kr_voice_send(port, stream2_send(block));
++        kr_voice_start(port, 1, 0, 0);
 +        break;
 +    }
 +    case 0x22:                         /* stop (0x6128) */
 +        publish_stream2(port);
-+        v->playing = 0;
++        kr_voice_stop(port);
 +        block[0] = 0;
-+        if (kr_mixer_active()) kr_mixer_key_off(port);
 +        break;
 +    case 0x25:                         /* level trim (0x61B0) */
 +        block[0x05] = packet[3];
-+        if (kr_mixer_active()) kr_mixer_level(port, stream2_tl(block));
++        kr_voice_level(port, stream2_tl(block));
 +        break;
 +    case 0x26:                         /* pan trim (0x623C) */
 +        block[0x07] = packet[3];
-+        if (kr_mixer_active()) kr_mixer_pan(port, stream2_pan(block));
++        kr_voice_pan(port, stream2_pan(block));
 +        break;
 +    case 0x27: case 0x28: {            /* the two pitch words (0x62C4, 0x633C) */
-+        advance(v);
 +        store32(block + (packet[0] == 0x27 ? 0x14 : 0x10), load32(packet + 4) & 0xFFFFu);
 +        unsigned pitch = stream2_pitch(block);
-+        v->step = pitch_step(pitch >> 11, pitch);
-+        if (kr_mixer_active()) kr_mixer_pitch(port, pitch >> 11, pitch & 1023u);
++        kr_voice_pitch(port, (int)(pitch >> 11), pitch & 1023u);
 +        break;
 +    }
 +    case 0x2E:                         /* trims back to the middle (0x6680) */
@@ -396,7 +381,7 @@ index 95d3a22..336d9b9 100644
  static void consume_manatee_requests(void) {
      /* Driver 0x4948-0x498C: scan all 32 slots from 0, clear byte 0 of each
       * consumed slot, then clear doorbell byte at 0x13400. */
-@@ -736,10 +996,12 @@ static void consume_manatee_requests(void) {
+@@ -497,10 +742,12 @@ static void consume_manatee_requests(void) {
              for (unsigned i = 0; i < RING_ENTRY_SIZE; i += 4) fprintf(stderr, " %08x", load32(packet + i));
              fputc('\n', stderr);
          }
@@ -410,7 +395,7 @@ index 95d3a22..336d9b9 100644
      aica.ram[aica.doorbell] = 0;
      wrote(aica.ram + aica.doorbell, 1);
  }
-@@ -819,7 +1081,7 @@ int kr_aica_write(uint32_t off, uint32_t size, uint32_t v) {
+@@ -580,7 +827,7 @@ int kr_aica_write(uint32_t off, uint32_t size, uint32_t v) {
          invalidate_interface();
          return 0;
      }
@@ -420,10 +405,10 @@ index 95d3a22..336d9b9 100644
              consume_manatee_requests();
              return 1;
 diff --git a/runtime/src/kr_dev.c b/runtime/src/kr_dev.c
-index 516fdfd..a880acb 100644
+index 14613e2..8e6dbc0 100644
 --- a/runtime/src/kr_dev.c
 +++ b/runtime/src/kr_dev.c
-@@ -117,6 +117,13 @@ uint32_t kr_vram64_to_32(uint32_t off);
+@@ -139,6 +139,13 @@ uint32_t kr_vram64_to_32(uint32_t off);
  #define SB_MDTSEL 0x005F6C10u
  #define SB_MDEN 0x005F6C14u
  #define SB_MDST 0x005F6C18u
@@ -437,7 +422,7 @@ index 516fdfd..a880acb 100644
  #define PVR_ID 0x005F8000u
  #define PVR_REVISION 0x005F8004u
  #define PVR_STARTRENDER 0x005F8014u
-@@ -149,7 +156,7 @@ enum {
+@@ -171,7 +178,7 @@ enum {
      IST_RENDER_VIDEO = 0, IST_RENDER_ISP = 1, IST_RENDER_TSP = 2,
      IST_VBLANK_IN = 3, IST_VBLANK_OUT = 4, IST_YUV = 6,
      IST_TA_OPAQUE = 7, IST_TA_OPAQUE_MOD = 8, IST_TA_TRANS = 9, IST_TA_TRANS_MOD = 10,
@@ -446,7 +431,7 @@ index 516fdfd..a880acb 100644
  };
  
  static uint64_t next_vblank_in = CYCLES_PER_LINE * VBLANK_LINE;
-@@ -748,6 +755,23 @@ static void ch2_dma(kr_ctx *c) {
+@@ -800,6 +807,23 @@ static void ch2_dma(kr_ctx *c) {
      kr_holly_raise(IST_CH2_DMA);
  }
  
@@ -470,7 +455,7 @@ index 516fdfd..a880acb 100644
  /* Maple: walk the descriptor list; the helper answers each frame. Descriptor: control
   * word (bit 31 last, bits 17-16 port, bits 10-8 pattern, bits 7-0 frame length in words),
   * receive address, then the frame (header word + length words). Pattern 7 is a NOP, one
-@@ -885,6 +909,10 @@ int kr_dev_write(kr_ctx *c, uint32_t a, uint32_t size, uint32_t v) {
+@@ -974,6 +998,10 @@ int kr_dev_write(kr_ctx *c, uint32_t a, uint32_t size, uint32_t v) {
          set_reg(p, v);
          if ((v & 1u) && (reg(SB_MDEN) & 1u)) maple_dma(c);
          return 1;
@@ -479,8 +464,8 @@ index 516fdfd..a880acb 100644
 +        if ((v & 1u) && (reg(G2_DMA_FIRST + G2_AD_ENABLE) & 1u)) g2_sound_dma(c);
 +        return 1;
      case PVR_STARTRENDER:
-         COUNT_EVENT(render_requests);
- #ifdef KR_TRACE
+         kr_dev_render();
+         return 1;
 diff --git a/tests/test_aica.c b/tests/test_aica.c
 index 29b88e5..ffdcd59 100644
 --- a/tests/test_aica.c
@@ -667,3 +652,6 @@ index 9a72142..9d864fb 100644
      def test_unsigned_bound_comparisons(self):
          base = 0x1000
          for compare, expected_count in ((0x3012, 2), (0x3016, 3)):  # cmp/hs, cmp/hi
+-- 
+2.53.0
+
