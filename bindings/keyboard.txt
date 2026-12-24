@@ -1,0 +1,55 @@
+# OpenMagicalRacingTour: 1-player keyboard and gamepad bindings.
+# For Walt Disney World Quest: Magical Racing Tour (Dreamcast US V1.001).
+#
+# Use with:
+#   kr_play game.gdi --bindings bindings/keyboard.txt
+# Validate without building the player:
+#   python3 -B katana-recomp/tools/bindings.py bindings/keyboard.txt
+#
+# Verified Dreamcast controls (1ST_READ.BIN standard controller table 0x8C13BCD8):
+#   A                     Accelerate; confirm in menus
+#   B                     Brake (stop only); back/cancel in menus
+#   D-pad Down / Stick Dn Reverse; move down in menus
+#   D-pad / Stick L & R   Steer (left stick gives proportional analog steering)
+#   D-pad Up / Stick Up   Move up in menus
+#   Right Trigger         Hop / powerslide
+#   X / Left Trigger      Use magic / item / drift modifier
+#   Y                     Camera / rear view
+#   Start                 Pause; skip logos and intro flythrough
+#
+# Supports both WASD + Space/J/K/U/I/Q/E and Arrow keys + Z/X/C/Shift/Space.
+# Every connected gamepad also drives Player 1 (Port A).
+# Window keys (fixed): Esc quit, F5/F9 quick save/load, F11 fullscreen, F12 shot.
+
+a             = key:Space key:J key:Z pad:south
+b             = key:LShift key:K key:X pad:east
+x             = key:LCtrl key:U key:C pad:west
+y             = key:LAlt key:I key:V pad:north
+start         = key:Enter pad:start
+
+up            = key:Up key:W pad:dpad-up
+down          = key:Down key:S pad:dpad-down
+left          = key:Left key:A pad:dpad-left
+right         = key:Right key:D pad:dpad-right
+
+stick-left    = pad:lstick-left
+stick-right   = pad:lstick-right
+stick-up      = pad:lstick-up
+stick-down    = pad:lstick-down
+
+left-trigger  = key:Q pad:left-trigger pad:left-shoulder
+right-trigger = key:E key:RShift pad:right-trigger pad:right-shoulder
+
+fast          = key:Tab
+
+pad-deadzone  = 0.15
+mouse-steer   = off
+
+# Optional mouse steering (uncomment to steer with mouse wheel-style; F10 releases cursor):
+# mouse-steer  = wheel
+# mouse-wheel  = 240
+# mouse-centre = 0.08
+
+players       = 1
+keyboard      = A
+pads          = auto
