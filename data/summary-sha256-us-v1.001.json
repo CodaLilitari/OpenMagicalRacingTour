@@ -2,18 +2,18 @@
   "build_id": "dreamcast-us",
   "product": "T36804N V1.001",
   "katana_recomp_commit": "ded8f8b9b6e783b43e2337fc9ee16ad482dafffe",
-  "toolkit_patch": "0001-Magical-Racing-Tour-two-more-sound-drivers-G2-sound-.patch",
+  "toolkit_patch": "0001..0003 (AICA/Manatee2, boundary resume, relative pitch + MVOL)",
   "cases": {
     "boot_title": {
-      "cycles": 22334000542,
+      "cycles": 22334000592,
       "frame": 6700,
       "render_requests": 4495,
       "yuv_textures": 1712,
-      "polygons": 1602380,
+      "polygons": 1601966,
       "audio_frames": 4924647,
-      "audio_peak": 32768,
-      "audio_fnv64": "4903ff9f0e6fa492",
-      "summary_sha256": "86757628cddea101f5ffe390125f5ff1a8aceee3647e393d82fb640173c312ad"
+      "audio_peak": 11627,
+      "audio_fnv64": "e84e4ae478eea46c",
+      "summary_sha256": "5c633bc9587593b640030509a94d3998b40389518c3494e1bc7c52f74316cb2b"
     },
     "menus_options": {
       "cycles": 4500005979,
@@ -22,130 +22,130 @@
       "yuv_textures": 62,
       "polygons": 346397,
       "audio_frames": 992251,
-      "audio_peak": 11278,
-      "audio_fnv64": "253b41eca4f77db7",
-      "summary_sha256": "1ad0d9a0b671c4a19caaa47a03886b6812da725b342762b03660eb601ffe914f"
+      "audio_peak": 6885,
+      "audio_fnv64": "d667ca6c5e677469",
+      "summary_sha256": "6a700ba0bdcf33a03c1806eda0ca34073105ac6db7f3cb05f8457fdbc51b7a16"
     },
     "menus_demo": {
-      "cycles": 12000006111,
+      "cycles": 12000006273,
       "frame": 3600,
-      "render_requests": 1643,
+      "render_requests": 1680,
       "yuv_textures": 62,
-      "polygons": 1091274,
+      "polygons": 1018654,
       "audio_frames": 2646001,
       "audio_peak": 32767,
-      "audio_fnv64": "68559677b3d5de35",
-      "summary_sha256": "8e21945cbe3623083293ca6e325a873b549cfbb6f6b2e4778d3d4a1a5540ae99"
+      "audio_fnv64": "c1a6e20965eeb803",
+      "summary_sha256": "759c2fc27b8e327109d1cc867a677b66b4253f23517ddad1526b39d93a5696bf"
     },
     "adventure_start": {
-      "cycles": 11200005427,
+      "cycles": 11200005243,
       "frame": 3360,
-      "render_requests": 1564,
+      "render_requests": 1563,
       "yuv_textures": 150,
-      "polygons": 787607,
+      "polygons": 789890,
       "audio_frames": 2469601,
-      "audio_peak": 24580,
-      "audio_fnv64": "8259ee371b52e330",
-      "summary_sha256": "29797562e8603aad20c94b01cd44c73f616578f8b02da441bb890b28046fb9c2"
+      "audio_peak": 26405,
+      "audio_fnv64": "b7dc5053437edc66",
+      "summary_sha256": "703282aeed18391eda0ce630a57c44a6415479d158c41ad6e3c0c6b3f00456aa"
     },
     "timetrial_blizzard": {
-      "cycles": 25350004374,
+      "cycles": 25350004476,
       "frame": 7605,
-      "render_requests": 3617,
+      "render_requests": 3595,
       "yuv_textures": 62,
-      "polygons": 2043613,
+      "polygons": 2007308,
       "audio_frames": 5589675,
-      "audio_peak": 22896,
-      "audio_fnv64": "d76278af8f504faf",
-      "summary_sha256": "bbb6854157b4fa08ebb23696efbed1140b95e3ffd4e75a247ab3675ee83d4773"
+      "audio_peak": 22078,
+      "audio_fnv64": "23e8cd61df9bf2d0",
+      "summary_sha256": "817381227b6fb0356098cd011f33071370953a66a4c23767abde081049b78d3a"
     },
     "timetrial_space": {
-      "cycles": 11500007058,
+      "cycles": 11500005725,
       "frame": 3450,
       "render_requests": 1633,
       "yuv_textures": 62,
       "polygons": 630466,
       "audio_frames": 2535751,
-      "audio_peak": 22006,
-      "audio_fnv64": "98c9177e1a751cca",
-      "summary_sha256": "84119e9bb7ce6ab71e8d4eb34a48e67f9406a969292ef49cfb30e693678137ff"
+      "audio_peak": 22236,
+      "audio_fnv64": "b28853a16f28c731",
+      "summary_sha256": "c4b87c2c742fadd6e37d140695b66e6ff4623c15172f5d8ab4529d2342a38f53"
     },
     "timetrial_haunted": {
-      "cycles": 11500005383,
+      "cycles": 11500005344,
       "frame": 3450,
       "render_requests": 1652,
       "yuv_textures": 62,
-      "polygons": 761547,
+      "polygons": 761536,
       "audio_frames": 2535751,
-      "audio_peak": 16081,
-      "audio_fnv64": "d91862990f094372",
-      "summary_sha256": "48d256ba9f3ea3862ce43b3a88b66a47ef98f2f4bd30cba1b9d03220f390bc94"
+      "audio_peak": 15974,
+      "audio_fnv64": "77df3f93ab19d583",
+      "summary_sha256": "b459444e26e987aa39bd0956b0c1e1c9da962c9a3c8f857ce66421a8364bba53"
     },
     "timetrial_dinosaur": {
-      "cycles": 11500005561,
+      "cycles": 11500005414,
       "frame": 3450,
       "render_requests": 1633,
       "yuv_textures": 62,
       "polygons": 613221,
       "audio_frames": 2535751,
-      "audio_peak": 22069,
-      "audio_fnv64": "a87bc291f5892502",
-      "summary_sha256": "652c81e592f5ba0b0bf2ffb604212b31e9770e9eb3fdfb383fdc7d95d7c976b9"
+      "audio_peak": 19693,
+      "audio_fnv64": "30f900d179a039fd",
+      "summary_sha256": "c062813921e590e1fbb330901ef223e61d9d6a147ba35ecdf82feffe3c4ff86b"
     },
     "timetrial_pirates": {
-      "cycles": 10800006496,
+      "cycles": 10800005581,
       "frame": 3240,
       "render_requests": 1527,
       "yuv_textures": 62,
-      "polygons": 683795,
+      "polygons": 683780,
       "audio_frames": 2381401,
-      "audio_peak": 18426,
-      "audio_fnv64": "af6631de5408b17d",
-      "summary_sha256": "acccaf7e3dcf3ba59242c7a59f09c7384ff8a6e3ba47f49a7d6180ccc49e45a4"
+      "audio_peak": 17757,
+      "audio_fnv64": "a538e499b4eed066",
+      "summary_sha256": "09a26c7b61887e6ff083b05c67f414f5240a7cde5a5e0df83bf820287c6d2da3"
     },
     "response_neutral": {
-      "cycles": 10000005451,
+      "cycles": 10000006064,
       "frame": 3000,
       "render_requests": 1372,
       "yuv_textures": 62,
       "polygons": 761818,
       "audio_frames": 2205001,
-      "audio_peak": 20137,
-      "audio_fnv64": "d7f62883b8c8429a",
-      "summary_sha256": "ba8b701344c3123b1eed24a53945379bf24a8c8ff40899665bfcc9df96cf3ea0"
+      "audio_peak": 17663,
+      "audio_fnv64": "10a4c39df113bc7f",
+      "summary_sha256": "ce2721702302528dfa5d18d0e219f37fac40e181a2526fcabfecaea372f4a1d0"
     },
     "response_accel": {
-      "cycles": 10000000043,
+      "cycles": 10000005699,
       "frame": 3000,
       "render_requests": 1367,
       "yuv_textures": 62,
       "polygons": 743045,
-      "audio_frames": 2205000,
-      "audio_peak": 19642,
-      "audio_fnv64": "b6372dfa8549be50",
-      "summary_sha256": "9d9856393e1bb1499b17765863ee1018146a238d7db0b50f7320a3c2ef7747de"
+      "audio_frames": 2205001,
+      "audio_peak": 17769,
+      "audio_fnv64": "b33eb9cc2ea8f211",
+      "summary_sha256": "57ec65f0c5f1b1ec812644e50c1eb76a22e787f999df53d64de586d36ca477f5"
     },
     "response_steer": {
-      "cycles": 10000005356,
+      "cycles": 10000005353,
       "frame": 3000,
       "render_requests": 1372,
       "yuv_textures": 62,
       "polygons": 683763,
       "audio_frames": 2205001,
-      "audio_peak": 20747,
-      "audio_fnv64": "746d33dedb5e4da4",
-      "summary_sha256": "3d0daeab6d17f1935b127e467a7a6e3240c913827fc763525fe7d1bfecc9caf5"
+      "audio_peak": 19406,
+      "audio_fnv64": "9c189b5d59134b68",
+      "summary_sha256": "82cca09bc243f53b95952558fb4286c4e19d5334aacfa782d6e373fc2690bd68"
     },
     "multiplayer_2p": {
-      "cycles": 10500007111,
+      "cycles": 10500006158,
       "frame": 3150,
       "render_requests": 1642,
       "yuv_textures": 62,
       "polygons": 715464,
       "audio_frames": 2315251,
-      "audio_peak": 25169,
-      "audio_fnv64": "726571cde13e6d92",
-      "summary_sha256": "dd41b7e5a7aead1ae949d8b01d1d7b1fc1e08e65773b5f9b8fdb21babe5379da"
+      "audio_peak": 22842,
+      "audio_fnv64": "3cbe1f8135879eb4",
+      "summary_sha256": "8f073c435e0c1e22af04b2173114b53aefee302bf3f1200d8befcee322e03001"
     }
   }
 }

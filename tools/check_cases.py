@@ -43,7 +43,7 @@ PREVIEW_TOOL = ROOT / "katana-recomp" / "tools" / "preview.py"
 
 FRAME_CYCLES = 200_000_000 // 60  # KR_FRAME_CYCLES in katana-recomp runtime
 TOOLKIT_COMMIT = "ded8f8b9b6e783b43e2337fc9ee16ad482dafffe"
-PATCH_REVISION = "0001-Magical-Racing-Tour-two-more-sound-drivers-G2-sound-.patch"
+PATCH_REVISION = "0001..0003 (AICA/Manatee2, boundary resume, relative pitch + MVOL)"
 
 # Verified US V1.001 (T36804N) data-track SHA-256 digests and 19-track disc.toc layout.
 DATA_TRACK_SHA256 = {
