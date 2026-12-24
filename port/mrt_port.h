@@ -47,4 +47,57 @@ typedef struct {
     int32_t left;
 } mrt_bitstream;
 
+/* SH-4 dynamic shifts (matching shad / shld semantics for any signed shift count) */
+static inline int32_t mrt_shad(int32_t v, int32_t n) {
+    if (n >= 0) return (int32_t)((uint32_t)v << (n & 31));
+    if ((n & 31) == 0) return v < 0 ? -1 : 0;
+    return v >> ((-n) & 31);
+}
+
+static inline uint32_t mrt_shld(uint32_t v, int32_t n) {
+    if (n >= 0) return v << (n & 31);
+    if ((n & 31) == 0) return 0u;
+    return v >> ((-n) & 31);
+}
+
+/* GCC SH-4 __sdivsi3 (0x8C0E840E): takes r4/r5 and returns signed quotient in fpul */
+static inline int32_t mrt_sdiv(kr_ctx *c, int32_t a, int32_t b) {
+    c->r[4] = (uint32_t)a;
+    c->r[5] = (uint32_t)b;
+    CALL(0x8c0e840eu);
+    return (int32_t)c->fpul;
+}
+
+/* GCC SH-4 __udivsi3 (0x8C0E8448): takes r4/r5 and returns unsigned quotient in fpul */
+static inline uint32_t mrt_udiv(kr_ctx *c, uint32_t a, uint32_t b) {
+    c->r[4] = a;
+    c->r[5] = b;
+    CALL(0x8c0e8448u);
+    return c->fpul;
+}
+
+/* Fixed-point quarter-wave sine table at 0x8C1A8D50 (4096 units = 2*pi, 4096 = 1.0) */
+#define MRT_SIN_TABLE_ADDR 0x8C1A8D50u
+
+static inline int32_t mrt_rcos(kr_ctx *c, int32_t angle) {
+    (void)c;
+    uint32_t m = (uint32_t)(angle < 0 ? -angle : angle) & 4095u;
+    if (m <= 1023u) return (int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((1024u - m) << 1));
+    if (m <= 2047u) return -(int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((m - 1024u) << 1));
+    if (m <= 3071u) return -(int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((3072u - m) << 1));
+    return (int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((m - 3072u) << 1));
+}
+
+static inline int32_t mrt_rsin(kr_ctx *c, int32_t angle) {
+    (void)c;
+    int neg = angle < 0;
+    uint32_t m = (uint32_t)(neg ? -angle : angle) & 4095u;
+    int32_t v;
+    if (m <= 1023u)      v = (int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + (m << 1));
+    else if (m <= 2047u) v = (int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((2048u - m) << 1));
+    else if (m <= 3071u) v = -(int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((m - 2048u) << 1));
+    else                 v = -(int32_t)*VIEW(int16_t, MRT_SIN_TABLE_ADDR + ((4096u - m) << 1));
+    return neg ? -v : v;
+}
+
 #endif /* MRT_PORT_H */
