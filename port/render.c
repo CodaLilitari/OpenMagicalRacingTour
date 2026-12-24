@@ -29,6 +29,7 @@
 #define MRT_REN_SIMPLE_OT_ADDR      0x8C1789DCu
 #define MRT_REN_NEED_INIT_ADDR      0x8C1789E0u
 #define MRT_REN_FRAME_FLAG_ADDR     0x8C1789E4u
+#define MRT_REN_IN_DR_ENV_ADDR      0x8C1789E8u
 #define MRT_REN_SUB_SRC_BLEND_ADDR  0x8C1789ECu
 #define MRT_REN_SUB_DST_BLEND_ADDR  0x8C1789F0u
 #define MRT_REN_DEPTH_CMP_ADDR      0x8C1789F4u
@@ -39,6 +40,7 @@
 #define MRT_REN_MIPMAP_ADJ_ADDR     0x8C178A08u
 #define MRT_REN_COLOR_CLAMP_ADDR    0x8C178A0Cu
 #define MRT_REN_STRIP_LIST_ADDR     0x8C178A10u /* NULL-terminated uint32_t[] */
+#define MRT_REN_U_LUT_PTR_ADDR      0x8C178A4Cu
 #define MRT_REN_UV_BASE_PTR_ADDR    0x8C178A50u
 #define MRT_REN_Z_BASE_ADDR         0x8C178A54u
 #define MRT_REN_Z_STEP_ADDR         0x8C178A58u
@@ -86,6 +88,7 @@
 #define MRT_REN_LAST_TEX_ID_ADDR    0x8C1987F0u
 #define MRT_REN_RT_USED_ADDR        0x8C1987F4u
 #define MRT_REN_RT_NEXT_VBL_ADDR    0x8C1987F8u
+#define MRT_REN_BAD_PRIM_OP_ADDR    0x8C1987FCu
 
 /* Collision & GTE scratch globals */
 #define MRT_COL_SPHERE_WORK_ADDR    0x8C1A812Cu
@@ -102,6 +105,7 @@
 /* Rodata strings */
 #define STR_ERROR_PVR               0x8C11C764u
 #define STR_TEX_FMT                 0x8C11C770u
+#define STR_UNKNOWN_TEX             0x8C11C774u
 
 /* ---- External Kamui2 / libc / game routine addresses ----------------------------------------- */
 
@@ -124,6 +128,7 @@
 #define FN_SIGNAL_HANDLE            0x8C09C6A0u
 #define FN_LOAD_PVR_SURFACE         0x8C0AE960u
 #define FN_KAMUI_BEGIN_FRAME        0x8C0AF1C0u
+#define FN_KAMUI_FLUSH_FRAME        0x8C0AF3E0u
 #define FN_KAMUI_END_FRAME          0x8C0AF780u
 #define FN_KAMUI_DEBUG_TEX          0x8C0AF920u
 #define FN_COL_POINT_IN_TRI         0x8C0BEE20u
@@ -132,7 +137,6 @@
 #define FN_COL_INTERSECT_PLANE      0x8C0BF1A0u
 #define FN_COL_SEGMENT_BOX          0x8C0BF5A0u
 #define FN_COL_CHECK_INSTANCE_MESH  0x8C0BFEA0u
-#define FN_RENDER_CONVERT_PACKET    0x8C0C2740u
 
 /* ---- Private helpers ------------------------------------------------------------------------- */
 
@@ -1244,6 +1248,641 @@ PORT(8c0c25a0) {
                           kr_f(c, 7), kr_f(c, 8), kr_f(c, 9));
 }
 
+/* ---- PS1-to-Kamui2 packet converter (0x8C0C2740) --------------------------------------------- */
+
+static void render_set_clip_rect(kr_ctx *c, int32_t x, int32_t y, int32_t w, int32_t h);
+
+static inline int ren_ps1_cull_bbox(int32_t min_x, int32_t max_x, int32_t min_y, int32_t max_y) {
+    int32_t dx = max_x - min_x;
+    if (dx < 0) dx = -dx;
+    if (dx > 1023) return 1;
+    int32_t dy = max_y - min_y;
+    if (dy < 0) dy = -dy;
+    if (dy > 510) return 1;
+    if (min_x < -1023 || min_x > 1023) return 1;
+    if (min_y < -1023 || min_y > 1023) return 1;
+    if (max_x < -1023 || max_x > 1023) return 1;
+    if (max_y < -1023 || max_y > 1023) return 1;
+    return 0;
+}
+
+static inline int ren_ps1_cull_tri(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                                   int32_t x2, int32_t y2) {
+    int32_t min_x = x0, max_x = x0, min_y = y0, max_y = y0;
+    if (x1 < min_x) min_x = x1;
+    if (x2 < min_x) min_x = x2;
+    if (x1 > max_x) max_x = x1;
+    if (x2 > max_x) max_x = x2;
+    if (y1 < min_y) min_y = y1;
+    if (y2 < min_y) min_y = y2;
+    if (y1 > max_y) max_y = y1;
+    if (y2 > max_y) max_y = y2;
+    return ren_ps1_cull_bbox(min_x, max_x, min_y, max_y);
+}
+
+static inline int ren_ps1_cull_quad(int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                                    int32_t x2, int32_t y2, int32_t x3, int32_t y3) {
+    int32_t min_x = x0, max_x = x0, min_y = y0, max_y = y0;
+    if (x1 < min_x) min_x = x1;
+    if (x2 < min_x) min_x = x2;
+    if (x3 < min_x) min_x = x3;
+    if (x1 > max_x) max_x = x1;
+    if (x2 > max_x) max_x = x2;
+    if (x3 > max_x) max_x = x3;
+    if (y1 < min_y) min_y = y1;
+    if (y2 < min_y) min_y = y2;
+    if (y3 < min_y) min_y = y3;
+    if (y1 > max_y) max_y = y1;
+    if (y2 > max_y) max_y = y2;
+    if (y3 > max_y) max_y = y3;
+    return ren_ps1_cull_bbox(min_x, max_x, min_y, max_y);
+}
+
+static inline uint8_t ren_double_ch(int8_t v) {
+    return (v >= 0) ? (uint8_t)(v + v) : 0xFFu;
+}
+
+static inline void ren_write_v00_rgb(kr_ctx *c, uint32_t vaddr, uint32_t pkt, uint32_t off,
+                                     uint32_t raw, int set_alpha) {
+    (void)c;
+    if (raw == 0u) {
+        *EDIT(uint8_t, vaddr + 0x18u) = *VIEW(uint8_t, pkt + off + 2u);
+        *EDIT(uint8_t, vaddr + 0x19u) = *VIEW(uint8_t, pkt + off + 1u);
+        *EDIT(uint8_t, vaddr + 0x1Au) = *VIEW(uint8_t, pkt + off + 0u);
+    } else {
+        *EDIT(uint32_t, vaddr + 0x18u) = 0xFFFFFFFFu;
+    }
+    if (set_alpha) {
+        *EDIT(uint8_t, vaddr + 0x1Bu) = *VIEW(uint8_t, MRT_REN_ALPHA_BYTE_ADDR);
+    }
+}
+
+static inline void ren_write_doubled_rgb(kr_ctx *c, uint32_t vaddr, uint32_t pkt, uint32_t off,
+                                         uint32_t raw, int set_alpha) {
+    (void)c;
+    if (raw == 0u) {
+        *EDIT(uint8_t, vaddr + 0x18u) = ren_double_ch(*VIEW(int8_t, pkt + off + 2u));
+        *EDIT(uint8_t, vaddr + 0x19u) = ren_double_ch(*VIEW(int8_t, pkt + off + 1u));
+        *EDIT(uint8_t, vaddr + 0x1Au) = ren_double_ch(*VIEW(int8_t, pkt + off + 0u));
+    } else {
+        *EDIT(uint32_t, vaddr + 0x18u) = 0xFFFFFFFFu;
+    }
+    if (set_alpha) {
+        *EDIT(uint8_t, vaddr + 0x1Bu) = *VIEW(uint8_t, MRT_REN_ALPHA_BYTE_ADDR);
+    }
+}
+
+static inline uint32_t ren_lut_u(kr_ctx *c, uint32_t pkt, uint32_t off) {
+    (void)c;
+    uint32_t base = *VIEW(uint32_t, MRT_REN_U_LUT_PTR_ADDR);
+    return *VIEW(uint32_t, base + ((uint32_t)*VIEW(uint8_t, pkt + off) << 2));
+}
+
+static inline uint32_t ren_lut_v(kr_ctx *c, uint32_t pkt, uint32_t off) {
+    (void)c;
+    uint32_t base = *VIEW(uint32_t, MRT_REN_UV_BASE_PTR_ADDR);
+    return *VIEW(uint32_t, base + ((uint32_t)*VIEW(uint8_t, pkt + off) << 2));
+}
+
+/* 0x8C0C2740: convert and submit a legacy PS1 GPU ordering-table packet to Kamui2 */
+static void render_convert_packet(kr_ctx *c, uint32_t pkt) {
+    ENTER(0x8c0c2740u);
+    FRAME(244);
+
+    if (*VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR) == 0u) {
+        render_init_strip_heads(c);
+    }
+
+    uint8_t code = *VIEW(uint8_t, pkt + 0x0Bu);
+    if (code == 0xE1u) {
+        *EDIT(uint32_t, MRT_REN_BLEND_MODE_ADDR) =
+            ((*VIEW(uint32_t, pkt + 8u) & 2559u) >> 5) & 3u;
+        pkt += 4u;
+        code = *VIEW(uint8_t, pkt + 0x0Bu);
+    }
+
+    uint32_t op = (uint32_t)code & 0xFCu;
+    uint32_t semi = (uint32_t)code & 2u;
+    uint32_t raw = (uint32_t)code & 1u;
+
+    switch (op) {
+    case 0x00u:
+        break;
+
+    case 0xACu: {
+        uint32_t vptr = *VIEW(uint32_t, pkt + 0x0Cu);
+        int32_t vcnt = (int32_t)*VIEW(uint8_t, pkt + 0x0Au);
+        render_submit_strip_head(c, *VIEW(uint32_t, pkt + 0x14u), *VIEW(uint32_t, pkt + 0x10u));
+        if (vcnt > 0) {
+            for (int32_t rem = vcnt - 1; ; rem--) {
+                ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), vptr,
+                                  *VIEW(uint8_t, pkt + 8u), *VIEW(uint8_t, pkt + 9u));
+                vptr += 32u;
+                if (rem <= 0) break;
+                SPEND(15);
+            }
+        }
+        if (*VIEW(uint32_t, MRT_REN_DEBUG_TEX_ADDR) != 0u) {
+            uint32_t surf = *VIEW(uint32_t, pkt + 0x10u);
+            if (surf != 0u) {
+                c->r[4] = MRT_KAMUI_CTX_ADDR;
+                c->r[5] = surf;
+                c->r[6] = STR_UNKNOWN_TEX;
+                CALL(FN_KAMUI_DEBUG_TEX);
+            }
+        }
+        break;
+    }
+
+    case 0x20u: { /* POLY_F3 */
+        render_select_untextured_strip(c, semi);
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x10u), y1 = *VIEW(int16_t, pkt + 0x12u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x14u), y2 = *VIEW(int16_t, pkt + 0x16u);
+        if (ren_ps1_cull_tri(x0, y0, x1, y1, x2, y2)) break;
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x08u) = (float)y1;
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x08u) = (float)y2;
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 8u, raw, 1);
+        uint32_t col = *VIEW(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x18u);
+        *EDIT(uint32_t, MRT_REN_V00_BUF2_ADDR + 0x18u) = col;
+        *EDIT(uint32_t, MRT_REN_V00_BUF1_ADDR + 0x18u) = col;
+
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF1_ADDR, 0u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF2_ADDR, 0u, 32u);
+        break;
+    }
+
+    case 0x28u: { /* POLY_F4 */
+        render_select_untextured_strip(c, semi);
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x10u), y1 = *VIEW(int16_t, pkt + 0x12u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x14u), y2 = *VIEW(int16_t, pkt + 0x16u);
+        int32_t x3 = *VIEW(int16_t, pkt + 0x18u), y3 = *VIEW(int16_t, pkt + 0x1Au);
+        if (ren_ps1_cull_quad(x0, y0, x1, y1, x2, y2, x3, y3)) break;
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 8u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y1;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y2;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x3;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y3;
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0x30u: { /* POLY_G3 */
+        render_select_untextured_strip(c, semi);
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x14u), y1 = *VIEW(int16_t, pkt + 0x16u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x1Cu), y2 = *VIEW(int16_t, pkt + 0x1Eu);
+        if (ren_ps1_cull_tri(x0, y0, x1, y1, x2, y2)) break;
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x08u) = (float)y1;
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x08u) = (float)y2;
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR) + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z;
+        *EDIT(float, MRT_REN_V00_BUF2_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V00_BUF1_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x0Cu) = z;
+
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 0x08u, raw, 1);
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF1_ADDR, pkt, 0x10u, raw, 1);
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF2_ADDR, pkt, 0x18u, raw, 1);
+
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF1_ADDR, 0u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF2_ADDR, 0u, 32u);
+        break;
+    }
+
+    case 0x38u: { /* POLY_G4 */
+        render_select_untextured_strip(c, semi);
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x14u), y1 = *VIEW(int16_t, pkt + 0x16u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x1Cu), y2 = *VIEW(int16_t, pkt + 0x1Eu);
+        int32_t x3 = *VIEW(int16_t, pkt + 0x24u), y3 = *VIEW(int16_t, pkt + 0x26u);
+        if (ren_ps1_cull_quad(x0, y0, x1, y1, x2, y2, x3, y3)) break;
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 0x08u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y1;
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 0x10u, raw, 0);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y2;
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 0x18u, raw, 0);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = (float)x3;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = (float)y3;
+        ren_write_v00_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 0x20u, raw, 0);
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0x24u: { /* POLY_FT3 */
+        if (render_select_textured_strip(c, *VIEW(uint16_t, pkt + 0x1Au), semi) == 0u) break;
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x14u), y1 = *VIEW(int16_t, pkt + 0x16u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x1Cu), y2 = *VIEW(int16_t, pkt + 0x1Eu);
+        if (ren_ps1_cull_tri(x0, y0, x1, y1, x2, y2)) break;
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x10u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x11u);
+        *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x08u) = (float)y1;
+        *EDIT(uint32_t, MRT_REN_V03_BUF1_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x18u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF1_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x19u);
+        *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x08u) = (float)y2;
+        *EDIT(uint32_t, MRT_REN_V03_BUF2_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x20u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF2_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x21u);
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 8u, raw, 1);
+        uint32_t col = *VIEW(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x18u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF2_ADDR + 0x18u) = col;
+        *EDIT(uint32_t, MRT_REN_V03_BUF1_ADDR + 0x18u) = col;
+
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF1_ADDR, 3u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF2_ADDR, 3u, 32u);
+        break;
+    }
+
+    case 0x2Cu: { /* POLY_FT4 */
+        if (render_select_textured_strip(c, *VIEW(uint16_t, pkt + 0x1Au), semi) == 0u) break;
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x14u), y1 = *VIEW(int16_t, pkt + 0x16u);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x1Cu), y2 = *VIEW(int16_t, pkt + 0x1Eu);
+        int32_t x3 = *VIEW(int16_t, pkt + 0x24u), y3 = *VIEW(int16_t, pkt + 0x26u);
+        if (ren_ps1_cull_quad(x0, y0, x1, y1, x2, y2, x3, y3)) break;
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x10u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x11u);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 8u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y1;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x18u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x19u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y2;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x20u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x21u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x3;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y3;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x28u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x29u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0x34u: /* POLY_GT3 */
+    case 0x9Cu: /* alpha-override GT3 */
+    case 0xB4u: { /* per-vertex-Z GT3 */
+        uint32_t use_semi = (op == 0x9Cu) ? 1u : semi;
+        if (render_select_textured_strip(c, *VIEW(uint16_t, pkt + 0x1Eu), use_semi) == 0u) break;
+        if (op == 0x9Cu) {
+            *EDIT(uint8_t, MRT_REN_ALPHA_BYTE_ADDR) = *VIEW(uint8_t, pkt + 0x12u);
+        }
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x18u), y1 = *VIEW(int16_t, pkt + 0x1Au);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x24u), y2 = *VIEW(int16_t, pkt + 0x26u);
+        if (ren_ps1_cull_tri(x0, y0, x1, y1, x2, y2)) break;
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x10u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x11u);
+        *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x08u) = (float)y1;
+        *EDIT(uint32_t, MRT_REN_V03_BUF1_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x1Cu);
+        *EDIT(uint32_t, MRT_REN_V03_BUF1_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x1Du);
+        *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x08u) = (float)y2;
+        *EDIT(uint32_t, MRT_REN_V03_BUF2_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x28u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF2_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x29u);
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        if (op == 0xB4u && *VIEW(uint32_t, MRT_REN_SIMPLE_OT_ADDR) == 0u) {
+            *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = 1.0f / (float)*VIEW(int16_t, pkt + 0x2Cu);
+            *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x0Cu) = 1.0f / (float)*VIEW(int16_t, pkt + 0x2Eu);
+            *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x0Cu) = 1.0f / (float)*VIEW(int16_t, pkt + 0x30u);
+        } else {
+            *EDIT(float, MRT_REN_V03_BUF2_ADDR + 0x0Cu) = z;
+            *EDIT(float, MRT_REN_V03_BUF1_ADDR + 0x0Cu) = z;
+            *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = z;
+        }
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 0x08u, raw, 1);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF1_ADDR, pkt, 0x14u, raw, 1);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF2_ADDR, pkt, 0x20u, raw, 1);
+
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF1_ADDR, 3u, 32u);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF2_ADDR, 3u, 32u);
+        break;
+    }
+
+    case 0x3Cu: { /* POLY_GT4 */
+        if (render_select_textured_strip(c, *VIEW(uint16_t, pkt + 0x1Eu), semi) == 0u) break;
+        int32_t x0 = *VIEW(int16_t, pkt + 0x0Cu), y0 = *VIEW(int16_t, pkt + 0x0Eu);
+        int32_t x1 = *VIEW(int16_t, pkt + 0x18u), y1 = *VIEW(int16_t, pkt + 0x1Au);
+        int32_t x2 = *VIEW(int16_t, pkt + 0x24u), y2 = *VIEW(int16_t, pkt + 0x26u);
+        int32_t x3 = *VIEW(int16_t, pkt + 0x30u), y3 = *VIEW(int16_t, pkt + 0x32u);
+        if (ren_ps1_cull_quad(x0, y0, x1, y1, x2, y2, x3, y3)) break;
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x10u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x11u);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 0x08u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y1;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x1Cu);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x1Du);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 0x14u, raw, 0);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x2;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y2;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x28u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x29u);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 0x20u, raw, 0);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = (float)x3;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = (float)y3;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x10u) = ren_lut_u(c, pkt, 0x34u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x14u) = ren_lut_v(c, pkt, 0x35u);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 0x2Cu, raw, 0);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0x40u: { /* LINE_F2 */
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, *VIEW(uint8_t, pkt + 8u), *VIEW(uint8_t, pkt + 9u),
+                              *VIEW(uint8_t, pkt + 0x0Au),
+                              (float)*VIEW(int16_t, pkt + 0x0Cu), (float)*VIEW(int16_t, pkt + 0x0Eu), z,
+                              (float)*VIEW(int16_t, pkt + 0x10u), (float)*VIEW(int16_t, pkt + 0x12u), z);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = *VIEW(float, MRT_REN_CUR_Z_ADDR) + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        break;
+    }
+
+    case 0x48u: { /* closed 3-segment LINE_F3 */
+        uint32_t r = *VIEW(uint8_t, pkt + 8u);
+        uint32_t g = *VIEW(uint8_t, pkt + 9u);
+        uint32_t b = *VIEW(uint8_t, pkt + 0x0Au);
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x0Cu), (float)*VIEW(int16_t, pkt + 0x0Eu), z,
+                              (float)*VIEW(int16_t, pkt + 0x10u), (float)*VIEW(int16_t, pkt + 0x12u), z);
+        z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x10u), (float)*VIEW(int16_t, pkt + 0x12u), z,
+                              (float)*VIEW(int16_t, pkt + 0x14u), (float)*VIEW(int16_t, pkt + 0x16u), z);
+        z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x14u), (float)*VIEW(int16_t, pkt + 0x16u), z,
+                              (float)*VIEW(int16_t, pkt + 0x0Cu), (float)*VIEW(int16_t, pkt + 0x0Eu), z);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = *VIEW(float, MRT_REN_CUR_Z_ADDR) + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        break;
+    }
+
+    case 0x4Cu: { /* closed 4-segment LINE_F4 */
+        uint32_t r = *VIEW(uint8_t, pkt + 8u);
+        uint32_t g = *VIEW(uint8_t, pkt + 9u);
+        uint32_t b = *VIEW(uint8_t, pkt + 0x0Au);
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x0Cu), (float)*VIEW(int16_t, pkt + 0x0Eu), z,
+                              (float)*VIEW(int16_t, pkt + 0x10u), (float)*VIEW(int16_t, pkt + 0x12u), z);
+        z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x10u), (float)*VIEW(int16_t, pkt + 0x12u), z,
+                              (float)*VIEW(int16_t, pkt + 0x14u), (float)*VIEW(int16_t, pkt + 0x16u), z);
+        z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x14u), (float)*VIEW(int16_t, pkt + 0x16u), z,
+                              (float)*VIEW(int16_t, pkt + 0x18u), (float)*VIEW(int16_t, pkt + 0x1Au), z);
+        z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        render_draw_line_quad(c, r, g, b,
+                              (float)*VIEW(int16_t, pkt + 0x18u), (float)*VIEW(int16_t, pkt + 0x1Au), z,
+                              (float)*VIEW(int16_t, pkt + 0x0Cu), (float)*VIEW(int16_t, pkt + 0x0Eu), z);
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = *VIEW(float, MRT_REN_CUR_Z_ADDR) + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        break;
+    }
+
+    case 0x64u: { /* SPRT */
+        if (render_select_textured_strip(c, *VIEW(uint16_t, pkt + 0x12u), semi) == 0u) {
+            SPEND(35);
+            break;
+        }
+        const float sx = 1.25f;
+        const float uv_scale = 1.0f / 256.0f;
+
+        float x0 = (float)(int16_t)kr_ftrc_f((float)*VIEW(int16_t, pkt + 0x0Cu) * sx);
+        uint32_t tex_tbl = *VIEW(uint32_t, MRT_TEX_TABLE_PTR_ADDR);
+        uint32_t surf = *VIEW(uint32_t, tex_tbl + (*VIEW(uint32_t, MRT_REN_LAST_TEX_ID_ADDR) << 2));
+        float x1 = (float)(int16_t)kr_ftrc_f((float)*VIEW(int16_t, surf + 0x20u) * sx) + x0;
+
+        int32_t sy0 = *VIEW(int16_t, pkt + 0x0Eu);
+        float y0 = (float)(sy0 + sy0);
+        int32_t sh = *VIEW(int16_t, surf + 0x22u);
+        float y1 = (float)(sh + sh) + y0;
+
+        float u0 = (float)*VIEW(uint8_t, pkt + 0x10u) * uv_scale;
+        float u1 = (float)*VIEW(int16_t, pkt + 0x14u) * uv_scale + u0;
+        float v0 = (float)*VIEW(uint8_t, pkt + 0x11u) * uv_scale;
+        float v1 = (float)*VIEW(int16_t, pkt + 0x16u) * uv_scale + v0;
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = y0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x10u) = u0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x14u) = v0;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_doubled_rgb(c, MRT_REN_V03_BUF0_ADDR, pkt, 8u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = x1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = y0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x10u) = u1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x14u) = v0;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = x0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = y1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x10u) = u0;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x14u) = v1;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x04u) = x1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x08u) = y1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x10u) = u1;
+        *EDIT(float, MRT_REN_V03_BUF0_ADDR + 0x14u) = v1;
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V03_BUF0_ADDR, 3u, 32u);
+        *EDIT(uint32_t, MRT_REN_V03_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0x60u: { /* TILE */
+        render_select_untextured_strip(c, semi);
+        const float sx = 1.25f;
+
+        float x0 = (float)(int16_t)kr_ftrc_f((float)*VIEW(int16_t, pkt + 0x0Cu) * sx);
+        int32_t sy0 = *VIEW(int16_t, pkt + 0x0Eu);
+        float y0 = (float)(sy0 + sy0);
+        float w = (float)(int16_t)kr_ftrc_f((float)*VIEW(int16_t, pkt + 0x10u) * sx);
+        int32_t sh = *VIEW(int16_t, pkt + 0x12u);
+        float h = (float)(sh + sh);
+
+        float z = *VIEW(float, MRT_REN_CUR_Z_ADDR);
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = y0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x0Cu) = z;
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = z + *VIEW(float, MRT_REN_Z_STEP_ADDR);
+        ren_write_doubled_rgb(c, MRT_REN_V00_BUF0_ADDR, pkt, 8u, raw, 1);
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = x0 + w;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = x0;
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x08u) = y0 + h;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+
+        *EDIT(float, MRT_REN_V00_BUF0_ADDR + 0x04u) = x0 + w;
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xF0000000u;
+        ren_km_set_vertex(c, *VIEW(uint32_t, MRT_REN_VBUF_PTR_ADDR), MRT_REN_V00_BUF0_ADDR, 0u, 32u);
+        *EDIT(uint32_t, MRT_REN_V00_BUF0_ADDR + 0x00u) = 0xE0000000u;
+        break;
+    }
+
+    case 0xE4u: { /* DR_ENV / split-screen viewport switch */
+        if (*VIEW(uint32_t, MRT_REN_IN_DR_ENV_ADDR) != 0u) break;
+        *EDIT(uint32_t, MRT_REN_IN_DR_ENV_ADDR) = 1u;
+
+        if (*VIEW(uint32_t, MRT_REN_FRAME_FLAG_ADDR) != 0u) {
+            *EDIT(float, MRT_REN_Z_STEP_ADDR) = ren_bits_to_float(0x38D1B717u); /* 1e-4f */
+            float z_floor = ren_bits_to_float(0x3F8CCCCDu); /* 1.1f */
+            if (z_floor > *VIEW(float, MRT_REN_CUR_Z_ADDR)) {
+                *EDIT(float, MRT_REN_CUR_Z_ADDR) = z_floor;
+            }
+            uint32_t cur = *VIEW(uint32_t, MRT_REN_OT_SPLIT_ADDR);
+            while (cur != 0xFFFFFFFFu && cur != 0u) {
+                if (*VIEW(uint32_t, cur) != 0u) {
+                    render_convert_packet(c, cur);
+                }
+                cur = *VIEW(uint32_t, cur + 4u);
+                if (cur != 0xFFFFFFFFu && cur != 0u) SPEND(14);
+            }
+            c->r[4] = MRT_KAMUI_CTX_ADDR;
+            c->r[5] = 0u;
+            CALL(FN_KAMUI_FLUSH_FRAME);
+            c->r[4] = MRT_KAMUI_CTX_ADDR;
+            CALL(FN_KAMUI_BEGIN_FRAME);
+            render_reset_frame_state(c);
+        }
+
+        *EDIT(float, MRT_REN_CUR_Z_ADDR) = *VIEW(float, MRT_REN_Z_BASE_ADDR);
+        render_set_clip_rect(c,
+                             (int32_t)*VIEW(uint16_t, pkt + 0x10u),
+                             (int32_t)*VIEW(uint16_t, pkt + 0x0Cu),
+                             (int32_t)*VIEW(uint16_t, pkt + 0x12u),
+                             (int32_t)*VIEW(uint16_t, pkt + 0x0Eu));
+        *EDIT(uint32_t, MRT_REN_FRAME_FLAG_ADDR) = 1u;
+        *EDIT(uint8_t, pkt + 0x0Bu) = 0u;
+        *EDIT(uint32_t, MRT_REN_IN_DR_ENV_ADDR) = 0u;
+        break;
+    }
+
+    default:
+        *EDIT(uint8_t, MRT_REN_BAD_PRIM_OP_ADDR) = (uint8_t)op;
+        break;
+    }
+
+    if (*VIEW(uint32_t, MRT_REN_DEBUG_TEX_ADDR) != 0u) {
+        c->r[4] = MRT_KAMUI_CTX_ADDR;
+        c->r[5] = 1u;
+        CALL(FN_KAMUI_FLUSH_FRAME);
+        c->r[4] = MRT_KAMUI_CTX_ADDR;
+        CALL(FN_KAMUI_BEGIN_FRAME);
+    }
+}
+PORT(8c0c2740) { render_convert_packet(c, c->r[4]); }
+
 /* ---- Pre-built Kamui packets, OT submission, fades, and clip rects (0x8C0C5EE0..0x8C0C6E80) -- */
 
 /* 0x8C0C5EE0: populate header of a pre-built textured Kamui OT packet (tag 0xAC) */
@@ -1398,8 +2037,7 @@ static void render_submit_ot(kr_ctx *c, uint32_t ot_head) {
                     }
                 }
             } else {
-                c->r[4] = pkt;
-                CALL(FN_RENDER_CONVERT_PACKET);
+                render_convert_packet(c, pkt);
             }
             pkt = *VIEW(uint32_t, pkt + 4u);
             if (pkt != 0xFFFFFFFFu && pkt != 0u) SPEND(105);
@@ -1437,8 +2075,7 @@ static void render_submit_ot(kr_ctx *c, uint32_t ot_head) {
                 }
             }
         } else {
-            c->r[4] = pkt;
-            CALL(FN_RENDER_CONVERT_PACKET);
+            render_convert_packet(c, pkt);
         }
         pkt = *VIEW(uint32_t, pkt + 4u);
         if (pkt != 0xFFFFFFFFu && pkt != 0u) SPEND(98);
