@@ -3,7 +3,7 @@
 **Walt Disney World Quest: Magical Racing Tour** (Crystal Dynamics and Eidos, 2000) came out for PlayStation, Dreamcast and Windows. This project studies all three and aims for a native PC port of the best one, the Dreamcast version. It follows [OpenDemolition](https://github.com/CodaLilitari/OpenDemolition) and [OpenMKGold](https://github.com/CodaLilitari/OpenMKGold): the game's own code, native replacements for the console's libraries, and your own disc for the data.
 
 > [!NOTE]
-> **Playable on Linux from your own Dreamcast US V1.001 disc.** All seven Dreamcast SDK / CRI / Audio64 library families ([`native/`](native/)) and **100% of reached Dreamcast game code** (1,425 / 1,425 reached routines + 16 runtime-entered routines in [`port/`](port/)) are ported in C and run in an SDL3/OpenGL window with sound, all 16 CD-DA music tracks, VMU saves, higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 player split-screen, keyboard/gamepad bindings, and an optional uncompressed Windows texture pack. All 13/13 playable tracks (10 circuits and 3 arenas) have been driven to completion on Linux; native Windows host builds, hardware GPU pacing, physical gamepads, and human speaker listening have not been tested yet. See [docs/play.md](docs/play.md) for the full guide.
+> **Playable on Linux (and packageable for Android `arm64-v8a`) from your own Dreamcast US V1.001 disc.** All seven Dreamcast SDK / CRI / Audio64 library families ([`native/`](native/)) and **100% of reached Dreamcast game code** (1,425 / 1,425 reached routines + 16 runtime-entered routines in [`port/`](port/)) are ported in C and run in an SDL3/OpenGL (or OpenGL ES 3.0 on Android) window with sound, all 16 CD-DA music tracks, VMU saves, higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 player split-screen, keyboard/gamepad bindings, multi-touch controls on Android, and an optional uncompressed Windows texture pack. All 13/13 playable tracks (10 circuits and 3 arenas) have been driven to completion on Linux; native Windows host builds, physical Android hardware runs, hardware GPU pacing, physical gamepads, and human speaker listening have not been tested yet. See [docs/play.md](docs/play.md) and [docs/android.md](docs/android.md).
 
 ## Quick start (build and play)
 
@@ -54,6 +54,7 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 ## What is here
 
 - [docs/play.md](docs/play.md): player guide — one-command packaging, widescreen/resolution/MSAA, controls, 2–4 player split-screen, and optional Windows textures
+- [docs/android.md](docs/android.md): Android (`arm64-v8a`) OpenGL ES 3.0 port, multi-touch controls, `.chd` setup, and one-command APK build ([tools/package_android.py](tools/package_android.py), [`android/`](android/))
 - [docs/baseline.md](docs/baseline.md): full playable baseline verification across all 13/13 tracks and Adventure Mode
 - [docs/sound.md](docs/sound.md) & [docs/saves.md](docs/saves.md): CD-DA + sound driver model (`0001`–`0003`) and Dreamcast VMU save verification
 - [docs/reference-cases.md](docs/reference-cases.md): deterministic scripted reference cases (`tools/check_cases.py`)
