@@ -1,0 +1,1590 @@
+From b3ec0a5e4eded3f3fe0a61a64eec21687ad97b89 Mon Sep 17 00:00:00 2001
+From: Coda Lilitari <328574047+CodaLilitari@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 04:33:31 -0500
+Subject: [PATCH] Android support: OpenGL ES 3.0, SAF content:// CHD URIs, and
+ touch controls
+
+---
+ runtime/include/kr/kr_disc.h |   3 +
+ runtime/play/kr_gl.c         | 269 ++++++++++++++++-
+ runtime/play/kr_gl.h         |   9 +
+ runtime/play/kr_play.c       | 290 ++++++++++++++++--
+ runtime/play/kr_touch.c      | 565 +++++++++++++++++++++++++++++++++++
+ runtime/play/kr_touch.h      |  45 +++
+ runtime/src/kr_disc.c        |  24 +-
+ 7 files changed, 1174 insertions(+), 31 deletions(-)
+ create mode 100644 runtime/play/kr_touch.c
+ create mode 100644 runtime/play/kr_touch.h
+
+diff --git a/runtime/include/kr/kr_disc.h b/runtime/include/kr/kr_disc.h
+index 165e199..ff2a5fc 100644
+--- a/runtime/include/kr/kr_disc.h
++++ b/runtime/include/kr/kr_disc.h
+@@ -23,6 +23,9 @@ extern "C" {
+  * disc; an image holds its own. */
+ int kr_disc_open(const char *path);
+ void kr_disc_cdda(const char *dir);
++/* Optional host file opener for platform URIs (e.g. Android content:// CHD handles).
++ * Returning a stdio FILE* transfers ownership to the disc layer. */
++void kr_disc_set_open_hook(void *(*hook)(const char *path));
+ /* A file in the root directory of the disc's ISO 9660 file system: 1, with its first
+  * sector and its size in bytes. Case does not matter, nor a version (";1"). */
+ int kr_disc_find(const char *name, uint32_t *lba, uint32_t *size);
+diff --git a/runtime/play/kr_gl.c b/runtime/play/kr_gl.c
+index e03dedb..7c22d5a 100644
+--- a/runtime/play/kr_gl.c
++++ b/runtime/play/kr_gl.c
+@@ -45,7 +45,48 @@
+ #include "kr_sprite.h"
+ #include "kr_texpack.h"
+ 
++#if defined(__ANDROID__) && !defined(KR_GLES)
++#define KR_GLES 1
++#endif
++
++#ifdef KR_GLES
++#include <SDL3/SDL_opengles2.h>
++#ifndef APIENTRY
++#define APIENTRY GL_APIENTRY
++#endif
++#ifndef GL_RGBA8
++#define GL_RGBA8 0x8058
++#endif
++#ifndef GL_RG8
++#define GL_RG8 0x822B
++#endif
++#ifndef GL_RG
++#define GL_RG 0x8227
++#endif
++#ifndef GL_DEPTH_COMPONENT32F
++#define GL_DEPTH_COMPONENT32F 0x8CAC
++#endif
++#ifndef GL_READ_FRAMEBUFFER
++#define GL_READ_FRAMEBUFFER 0x8CA8
++#endif
++#ifndef GL_DRAW_FRAMEBUFFER
++#define GL_DRAW_FRAMEBUFFER 0x8CA9
++#endif
++#ifndef GL_TEXTURE_SWIZZLE_R
++#define GL_TEXTURE_SWIZZLE_R 0x8E42
++#endif
++#ifndef GL_TEXTURE_SWIZZLE_B
++#define GL_TEXTURE_SWIZZLE_B 0x8E44
++#endif
++#ifndef GL_RED
++#define GL_RED 0x1903
++#endif
++#ifndef GL_BLUE
++#define GL_BLUE 0x1905
++#endif
++#else
+ #include <SDL3/SDL_opengl.h>
++#endif
+ 
+ #include <math.h>
+ #include <stddef.h>
+@@ -61,6 +102,12 @@ uint8_t *kr_vram_ptr(void);
+  * Everything is resolved through the loader, including the OpenGL 1.1 calls, so the
+  * program links against no OpenGL library. */
+ 
++#ifdef KR_GLES
++#define GL_API_DEPTH(X) X(void, ClearDepthf, (GLfloat))
++#else
++#define GL_API_DEPTH(X) X(void, ClearDepth, (GLdouble))
++#endif
++
+ #define GL_API(X) \
+     X(void, ActiveTexture, (GLenum)) \
+     X(void, AttachShader, (GLuint, GLuint)) \
+@@ -76,7 +123,7 @@ uint8_t *kr_vram_ptr(void);
+     X(GLenum, CheckFramebufferStatus, (GLenum)) \
+     X(void, Clear, (GLbitfield)) \
+     X(void, ClearColor, (GLfloat, GLfloat, GLfloat, GLfloat)) \
+-    X(void, ClearDepth, (GLdouble)) \
++    GL_API_DEPTH(X) \
+     X(void, ColorMask, (GLboolean, GLboolean, GLboolean, GLboolean)) \
+     X(void, CompileShader, (GLuint)) \
+     X(GLuint, CreateProgram, (void)) \
+@@ -134,8 +181,16 @@ static struct {
+ 
+ /* ---- shaders -------------------------------------------------------------------------------------- */
+ 
++#ifdef KR_GLES
++#define KR_GLSL_VERT "#version 300 es\nprecision highp float;\nprecision highp int;\n"
++#define KR_GLSL_FRAG "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
++#else
++#define KR_GLSL_VERT "#version 330 core\n"
++#define KR_GLSL_FRAG "#version 330 core\n"
++#endif
++
+ static const char vertex_source[] =
+-    "#version 330 core\n"
++    KR_GLSL_VERT
+     "layout(location = 0) in vec3 a_position;\n"   /* x, y in pixels, q = 1/w */
+     "layout(location = 1) in vec2 a_uv;\n"
+     "layout(location = 2) in vec4 a_base;\n"       /* bytes B, G, R, A */
+@@ -164,7 +219,7 @@ static const char vertex_source[] =
+  * v_rect, when its low u is not above its high u, is the texture rectangle of a sprite
+  * drawn above scale 1 (see add_sprite): its samples are kept half a texel inside it. */
+ static const char fragment_source[] =
+-    "#version 330 core\n"
++    KR_GLSL_FRAG
+     "in vec2 v_uv;\n"
+     "in vec4 v_base;\n"
+     "in vec4 v_offset;\n"
+@@ -352,6 +407,11 @@ static struct {
+     GLuint ov_backup_fbo, ov_backup_tex;
+     unsigned ov_backup_w, ov_backup_h;
+     int ov_has_backup;
++
++    /* Lazy screen-space SDF pipeline (for touch controls drawn on default framebuffer 0). */
++    GLuint sdf_prog, sdf_vao, sdf_vbo;
++    GLint sdf_u_half, sdf_u_radius, sdf_u_border, sdf_u_fill, sdf_u_stroke;
++    int screen_w, screen_h;
+ } g;
+ 
+ static uint32_t reg(uint32_t offset) { return *kr_holly_ptr(0x005F8000u + offset); }
+@@ -410,12 +470,13 @@ static GLuint compile(GLenum type, const char *source) {
+ }
+ 
+ static GLuint target(GLuint id, GLenum internal, GLenum format, GLenum type, unsigned w, unsigned h) {
++    GLint filter = (format == GL_DEPTH_COMPONENT) ? GL_NEAREST : GL_LINEAR;
+     if (!id) gl.GenTextures(1, &id);
+     gl.ActiveTexture(GL_TEXTURE0);
+     gl.BindTexture(GL_TEXTURE_2D, id);
+     gl.TexImage2D(GL_TEXTURE_2D, 0, (GLint)internal, (GLsizei)w, (GLsizei)h, 0, format, type, NULL);
+-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+-    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
++    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
++    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
+     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+     gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+     return id;
+@@ -493,7 +554,10 @@ int kr_gl_init(void *(*load)(const char *name), unsigned scale) {
+     if (!load || scale < 1 || scale > 8) return 0;
+ #define X(ret, name, args) \
+     gl.name = (ret (APIENTRY *) args)load("gl" #name); \
+-    if (!gl.name) { fprintf(stderr, "katana-recomp: OpenGL 3.3 is required (gl" #name " is missing)\n"); return 0; }
++    if (!gl.name) { fprintf(stderr, "katana-recomp: " \
++                            /* message */ \
++                            "OpenGL" \
++                            " entry point gl" #name " is missing\n"); return 0; }
+     GL_API(X)
+ #undef X
+ 
+@@ -554,8 +618,8 @@ int kr_gl_init(void *(*load)(const char *name), unsigned scale) {
+ 
+     g.fog_table = target(0, GL_RG8, GL_RG, GL_UNSIGNED_BYTE, 128, 1);
+     static const uint32_t white = 0xFFFFFFFFu;
+-    g.white = target(0, GL_RGBA8, GL_BGRA, GL_UNSIGNED_BYTE, 1, 1);
+-    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_BGRA, GL_UNSIGNED_BYTE, &white);
++    g.white = target(0, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, 1, 1);
++    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &white);
+ 
+     /* A pack's images have mipmaps: shrunk on screen they are filtered between levels. Seen at a
+      * glancing angle (the ground ahead), filtering between levels alone blurs them far more
+@@ -689,7 +753,13 @@ static void upload(texture *t, const uint32_t *image, unsigned w, unsigned h, in
+     if (!t->id) gl.GenTextures(1, &t->id);
+     gl.ActiveTexture(GL_TEXTURE0);
+     gl.BindTexture(GL_TEXTURE_2D, t->id);
++#ifdef KR_GLES
++    gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_RGBA, GL_UNSIGNED_BYTE, image);
++    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
++    gl.TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
++#else
+     gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)w, (GLsizei)h, 0, GL_BGRA, GL_UNSIGNED_BYTE, image);
++#endif
+     if (replaced) {
+         gl.GenerateMipmap(GL_TEXTURE_2D);
+         g.stats.texture_replacements++;
+@@ -1320,14 +1390,20 @@ static void render(int incomplete, int seen) {
+ 
+     /* Draw. */
+     gl.BindFramebuffer(GL_FRAMEBUFFER, g.samples > 1 ? g.msaa_fbo : g.fbo);
++#ifndef KR_GLES
+     if (g.samples > 1) gl.Enable(0x809D /* GL_MULTISAMPLE */);
++#endif
+     gl.Viewport(0, 0, (GLsizei)g.width, (GLsizei)g.height);
+     gl.Disable(GL_SCISSOR_TEST);
+     gl.Disable(GL_CULL_FACE);
+     gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+     gl.DepthMask(GL_TRUE);
+     gl.ClearColor(0, 0, 0, 1);
++#ifdef KR_GLES
++    gl.ClearDepthf((GLfloat)(background_q / (1.0 + background_q)));
++#else
+     gl.ClearDepth(background_q / (1.0 + background_q));
++#endif
+     if (all || is_new || g.samples > 1) {
+         gl.Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+     } else {
+@@ -1692,7 +1768,7 @@ int kr_gl_read_rgb(uint8_t *out, int shown) {
+ /* ---- 2D overlay rendering (kr_overlay.h) ---------------------------------------------------------- */
+ 
+ static const char ov_vert_src[] =
+-    "#version 330 core\n"
++    KR_GLSL_VERT
+     "layout(location = 0) in vec2 a_pos;\n"
+     "layout(location = 1) in vec2 a_uv;\n"
+     "out vec2 v_uv;\n"
+@@ -1702,7 +1778,7 @@ static const char ov_vert_src[] =
+     "}\n";
+ 
+ static const char ov_frag_src[] =
+-    "#version 330 core\n"
++    KR_GLSL_FRAG
+     "in vec2 v_uv;\n"
+     "uniform sampler2D u_tex;\n"
+     "uniform vec4 u_tint;\n"
+@@ -1909,3 +1985,176 @@ void kr_gl_window_to_virtual(int win_w, int win_h, float mx, float my, float *vx
+     if (vx) *vx = nx * (float)g.view_width - g.pad_x;
+     if (vy) *vy = ny * (float)g.grid_height;
+ }
++
++/* ---- full-window screen-space 2D primitives (for touch controls) ---------------------------------- */
++
++static const char sdf_vert_src[] =
++    KR_GLSL_VERT
++    "layout(location = 0) in vec2 a_pos;\n"
++    "layout(location = 1) in vec2 a_local;\n"
++    "out vec2 v_local;\n"
++    "void main() {\n"
++    "    gl_Position = vec4(a_pos, 0.0, 1.0);\n"
++    "    v_local = a_local;\n"
++    "}\n";
++
++static const char sdf_frag_src[] =
++    KR_GLSL_FRAG
++    "in vec2 v_local;\n"
++    "uniform vec2 u_half;\n"
++    "uniform float u_radius;\n"
++    "uniform float u_border;\n"
++    "uniform vec4 u_fill;\n"
++    "uniform vec4 u_stroke;\n"
++    "out vec4 o_color;\n"
++    "void main() {\n"
++    "    vec2 q = abs(v_local) - max(u_half - vec2(u_radius), vec2(0.0));\n"
++    "    float d = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - u_radius;\n"
++    "    float aa = 1.0;\n"
++    "    float outer = 1.0 - smoothstep(-aa, aa, d);\n"
++    "    if (outer <= 0.001) discard;\n"
++    "    if (u_border > 0.0) {\n"
++    "        float inner = 1.0 - smoothstep(-aa, aa, d + u_border);\n"
++    "        vec4 col = mix(u_stroke, u_fill, inner);\n"
++    "        o_color = vec4(col.rgb, col.a * outer);\n"
++    "    } else {\n"
++    "        o_color = vec4(u_fill.rgb, u_fill.a * outer);\n"
++    "    }\n"
++    "}\n";
++
++static int sdf_ensure_pipeline(void) {
++    if (!g.ready) return 0;
++    if (g.sdf_prog) return 1;
++    GLuint vs = compile(GL_VERTEX_SHADER, sdf_vert_src);
++    GLuint fs = compile(GL_FRAGMENT_SHADER, sdf_frag_src);
++    if (!vs || !fs) return 0;
++    g.sdf_prog = gl.CreateProgram();
++    gl.AttachShader(g.sdf_prog, vs);
++    gl.AttachShader(g.sdf_prog, fs);
++    gl.LinkProgram(g.sdf_prog);
++    GLint ok = 0;
++    gl.GetProgramiv(g.sdf_prog, GL_LINK_STATUS, &ok);
++    if (!ok) {
++        g.sdf_prog = 0;
++        return 0;
++    }
++    g.sdf_u_half = gl.GetUniformLocation(g.sdf_prog, "u_half");
++    g.sdf_u_radius = gl.GetUniformLocation(g.sdf_prog, "u_radius");
++    g.sdf_u_border = gl.GetUniformLocation(g.sdf_prog, "u_border");
++    g.sdf_u_fill = gl.GetUniformLocation(g.sdf_prog, "u_fill");
++    g.sdf_u_stroke = gl.GetUniformLocation(g.sdf_prog, "u_stroke");
++    gl.GenVertexArrays(1, &g.sdf_vao);
++    gl.GenBuffers(1, &g.sdf_vbo);
++    gl.BindVertexArray(g.sdf_vao);
++    gl.BindBuffer(GL_ARRAY_BUFFER, g.sdf_vbo);
++    gl.EnableVertexAttribArray(0);
++    gl.VertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)0);
++    gl.EnableVertexAttribArray(1);
++    gl.VertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (const void *)(2 * sizeof(float)));
++    gl.BindVertexArray(g.vao);
++    return 1;
++}
++
++void kr_gl_screen_begin(int win_w, int win_h) {
++    if (!g.ready || win_w <= 0 || win_h <= 0) return;
++    g.screen_w = win_w;
++    g.screen_h = win_h;
++    gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
++    gl.Viewport(0, 0, win_w, win_h);
++    gl.Disable(GL_DEPTH_TEST);
++    gl.Disable(GL_SCISSOR_TEST);
++    gl.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    gl.Enable(GL_BLEND);
++    gl.BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++}
++
++void kr_gl_screen_end(void) {
++    if (!g.ready) return;
++    gl.BindVertexArray(g.vao);
++    gl.UseProgram(g.program);
++    gl.BindFramebuffer(GL_FRAMEBUFFER, g.fbo);
++}
++
++static void rgba_uniform(GLint loc, uint32_t rgba) {
++    gl.Uniform4f(loc,
++                 (float)((rgba >> 24) & 255u) / 255.0f,
++                 (float)((rgba >> 16) & 255u) / 255.0f,
++                 (float)((rgba >> 8) & 255u) / 255.0f,
++                 (float)(rgba & 255u) / 255.0f);
++}
++
++void kr_gl_screen_sdf(float cx, float cy, float half_w, float half_h, float radius, float border_px,
++                      uint32_t fill_rgba, uint32_t border_rgba) {
++    if (!sdf_ensure_pipeline() || g.screen_w <= 0 || g.screen_h <= 0) return;
++    float pad = 2.0f;
++    float hw = half_w + pad, hh = half_h + pad;
++    float x0 = ((cx - hw) / (float)g.screen_w) * 2.0f - 1.0f;
++    float x1 = ((cx + hw) / (float)g.screen_w) * 2.0f - 1.0f;
++    float y0 = 1.0f - ((cy - hh) / (float)g.screen_h) * 2.0f;
++    float y1 = 1.0f - ((cy + hh) / (float)g.screen_h) * 2.0f;
++    float verts[24] = {
++        x0, y0, -hw, -hh,
++        x1, y0,  hw, -hh,
++        x0, y1, -hw,  hh,
++        x0, y1, -hw,  hh,
++        x1, y0,  hw, -hh,
++        x1, y1,  hw,  hh,
++    };
++    gl.UseProgram(g.sdf_prog);
++    gl.Uniform2f(g.sdf_u_half, half_w, half_h);
++    gl.Uniform1f(g.sdf_u_radius, radius);
++    gl.Uniform1f(g.sdf_u_border, border_px);
++    rgba_uniform(g.sdf_u_fill, fill_rgba);
++    rgba_uniform(g.sdf_u_stroke, border_rgba);
++    gl.BindVertexArray(g.sdf_vao);
++    gl.BindBuffer(GL_ARRAY_BUFFER, g.sdf_vbo);
++    gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof verts, verts, GL_STREAM_DRAW);
++    gl.DrawArrays(GL_TRIANGLES, 0, 6);
++}
++
++void kr_gl_screen_blit(unsigned tex_id, float x, float y, float w, float h, uint32_t tint_rgba) {
++    if (!ov_ensure_pipeline() || g.screen_w <= 0 || g.screen_h <= 0) return;
++    float x0 = (x / (float)g.screen_w) * 2.0f - 1.0f;
++    float x1 = ((x + w) / (float)g.screen_w) * 2.0f - 1.0f;
++    float y0 = 1.0f - (y / (float)g.screen_h) * 2.0f;
++    float y1 = 1.0f - ((y + h) / (float)g.screen_h) * 2.0f;
++    float verts[24] = {
++        x0, y0, 0.0f, 0.0f,
++        x1, y0, 1.0f, 0.0f,
++        x0, y1, 0.0f, 1.0f,
++        x0, y1, 0.0f, 1.0f,
++        x1, y0, 1.0f, 0.0f,
++        x1, y1, 1.0f, 1.0f,
++    };
++    gl.UseProgram(g.ov_prog);
++    gl.ActiveTexture(GL_TEXTURE0);
++    gl.BindSampler(0, 0);
++    gl.BindTexture(GL_TEXTURE_2D, tex_id ? (GLuint)tex_id : g.ov_white);
++    gl.Uniform1i(g.ov_u_tex, 0);
++    rgba_uniform(g.ov_u_tint, tint_rgba);
++    gl.BindVertexArray(g.ov_vao);
++    gl.BindBuffer(GL_ARRAY_BUFFER, g.ov_vbo);
++    gl.BufferData(GL_ARRAY_BUFFER, (GLsizeiptr)sizeof verts, verts, GL_STREAM_DRAW);
++    gl.DrawArrays(GL_TRIANGLES, 0, 6);
++}
++
++int kr_gl_read_screen_rgb(int win_w, int win_h, uint8_t *out) {
++    if (!g.ready || !out || win_w <= 0 || win_h <= 0) return 0;
++    size_t row = (size_t)win_w * 4u;
++    uint8_t *rgba = malloc(row * (size_t)win_h);
++    if (!rgba) return 0;
++    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++    gl.PixelStorei(GL_PACK_ALIGNMENT, 1);
++    gl.ReadPixels(0, 0, win_w, win_h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
++    gl.BindFramebuffer(GL_FRAMEBUFFER, g.fbo);
++    for (int y = 0; y < win_h; y++) {
++        const uint8_t *src = rgba + (size_t)(win_h - 1 - y) * row;
++        for (int x = 0; x < win_w; x++) {
++            *out++ = src[4 * x];
++            *out++ = src[4 * x + 1];
++            *out++ = src[4 * x + 2];
++        }
++    }
++    free(rgba);
++    return 1;
++}
+diff --git a/runtime/play/kr_gl.h b/runtime/play/kr_gl.h
+index 4a22c27..21e2e7b 100644
+--- a/runtime/play/kr_gl.h
++++ b/runtime/play/kr_gl.h
+@@ -112,4 +112,13 @@ void kr_gl_overlay_blit_uv(unsigned tex_id, float x, float y, float w, float h,
+                            float u0, float v0, float u1, float v1, uint32_t tint_rgba);
+ void kr_gl_window_to_virtual(int win_w, int win_h, float mx, float my, float *vx, float *vy);
+ 
++/* Full-window screen-space 2D drawing onto the default framebuffer (for touch controls).
++ * Coordinates are in window pixels with origin at top-left. */
++void kr_gl_screen_begin(int win_w, int win_h);
++void kr_gl_screen_end(void);
++void kr_gl_screen_sdf(float cx, float cy, float half_w, float half_h, float radius, float border_px,
++                      uint32_t fill_rgba, uint32_t border_rgba);
++void kr_gl_screen_blit(unsigned tex_id, float x, float y, float w, float h, uint32_t tint_rgba);
++int kr_gl_read_screen_rgb(int win_w, int win_h, uint8_t *rgb);
++
+ #endif
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+index cd3e1b6..792e515 100644
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -75,6 +75,11 @@
+ #include "kr_pace.h"
+ #include "kr_host.h"
+ #include "kr_texpack.h"
++#include "kr_touch.h"
++
++#if defined(__ANDROID__) && !defined(KR_GLES)
++#define KR_GLES 1
++#endif
+ 
+ #include <stdarg.h>
+ #include <stdio.h>
+@@ -86,6 +91,10 @@
+ #else
+ #include <unistd.h>
+ #endif
++#ifdef __ANDROID__
++#include <android/log.h>
++#include <jni.h>
++#endif
+ 
+ int kr_overlay_has_callbacks(void);
+ int kr_overlay_is_modal(void);
+@@ -168,6 +177,15 @@ static struct {
+ } shots[MAX_SHOTS];
+ static unsigned shot_count, shots_done, manual_shots;
+ static int probe_x = -1, probe_y = -1;
++static uint64_t screen_shot_req;
++static char screen_shot_path[1024];
++static int touch_mode =
++#ifdef __ANDROID__
++    1;
++#else
++    0;
++#endif
++static int mouse_touch_down;
+ 
+ /* ---- player mode (docs/play.md#player-mode) ------------------------------------------------------------
+  * Started without a boot executable, the program is a game to play. It finds the disc: named on the
+@@ -191,10 +209,51 @@ static void tell(const char *format, ...) {
+     vsnprintf(text, sizeof text, format, args);
+     va_end(args);
+     fprintf(stderr, "katana-recomp: %s\n", text);
++#ifdef __ANDROID__
++    __android_log_print(ANDROID_LOG_ERROR, "OpenMRT", "%s", text);
++#endif
+     if (player_mode && !agent_stdio && !getenv("KR_PLAY_NO_BOXES"))
+         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, kr_play_name, text, window);
+ }
+ 
++#ifdef __ANDROID__
++static void *android_open_content_file(const char *uri) {
++    if (!uri || strncmp(uri, "content://", 10) != 0) return NULL;
++    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
++    jobject act = (jobject)SDL_GetAndroidActivity();
++    if (!env || !act) {
++        if (env && act) (*env)->DeleteLocalRef(env, act);
++        return NULL;
++    }
++    jclass cls = (*env)->GetObjectClass(env, act);
++    if (!cls) {
++        (*env)->ExceptionClear(env);
++        (*env)->DeleteLocalRef(env, act);
++        return NULL;
++    }
++    jmethodID mid = (*env)->GetStaticMethodID(env, cls, "openFileDescriptor",
++                                              "(Ljava/lang/String;Ljava/lang/String;)I");
++    if (!mid) {
++        (*env)->ExceptionClear(env);
++        (*env)->DeleteLocalRef(env, cls);
++        (*env)->DeleteLocalRef(env, act);
++        return NULL;
++    }
++    jstring juri = (*env)->NewStringUTF(env, uri);
++    jstring jmode = (*env)->NewStringUTF(env, "r");
++    jint fd = (juri && jmode) ? (*env)->CallStaticIntMethod(env, cls, mid, juri, jmode) : -1;
++    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); fd = -1; }
++    if (juri) (*env)->DeleteLocalRef(env, juri);
++    if (jmode) (*env)->DeleteLocalRef(env, jmode);
++    (*env)->DeleteLocalRef(env, cls);
++    (*env)->DeleteLocalRef(env, act);
++    if (fd < 0) return NULL;
++    FILE *f = fdopen((int)fd, "rb");
++    if (!f) close((int)fd);
++    return (void *)f;
++}
++#endif
++
+ /* Options that take a value, for finding the arguments that are not options; and those whose
+  * value is a path, which options.txt gives relative to the program's folder. */
+ static int takes_value(const char *a) {
+@@ -216,6 +275,14 @@ static int takes_path(const char *a) {
+ }
+ 
+ static int exists(const char *path, SDL_PathType type) {
++#ifdef __ANDROID__
++    if (type == SDL_PATHTYPE_FILE && path && !strncmp(path, "content://", 10)) {
++        FILE *f = (FILE *)android_open_content_file(path);
++        if (!f) return 0;
++        fclose(f);
++        return 1;
++    }
++#endif
+     SDL_PathInfo info;
+     return SDL_GetPathInfo(path, &info) && info.type == type;
+ }
+@@ -223,7 +290,8 @@ static int exists(const char *path, SDL_PathType type) {
+ /* A disc rather than a boot executable: an image, or a folder of tracks. */
+ static int is_disc(const char *path) {
+     size_t n = strlen(path);
+-    return (n > 4 && (!SDL_strcasecmp(path + n - 4, ".chd") || !SDL_strcasecmp(path + n - 4, ".gdi"))) ||
++    return !strncmp(path, "content://", 10) ||
++           (n > 4 && (!SDL_strcasecmp(path + n - 4, ".chd") || !SDL_strcasecmp(path + n - 4, ".gdi"))) ||
+            exists(path, SDL_PATHTYPE_DIRECTORY);
+ }
+ 
+@@ -297,6 +365,29 @@ static int images_in(const char *dir, char *found, size_t size) {
+     return total;
+ }
+ 
++static int pick_disc_dialog(char *disc, size_t size) {
++#ifdef __ANDROID__
++    /* Android MimeTypeMap does not recognize .chd, so pass "*" to keep .chd files selectable. */
++    static const SDL_DialogFileFilter filters[] = {{"Dreamcast CHD disc image", "*"}};
++#else
++    static const SDL_DialogFileFilter filters[] = {{"Dreamcast disc images (CHD, GDI)", "chd;gdi"}};
++#endif
++    SDL_SetAtomicInt(&picked.done, 0);
++    picked.failed = 1;
++    picked.path[0] = 0;
++    if (!getenv("KR_PLAY_NO_BOXES")) {                  /* checks: no dialog to wait on */
++        SDL_ShowOpenFileDialog(on_picked, NULL, window, filters, 1, home, false);
++        while (!SDL_GetAtomicInt(&picked.done)) {
++            SDL_PumpEvents();
++            SDL_Delay(20);
++        }
++    }
++    if (picked.failed) return -1;
++    if (!picked.path[0]) return 0;                      /* the dialog was closed */
++    SDL_strlcpy(disc, picked.path, size);
++    return 1;
++}
++
+ /* Where the disc is, in player mode (above). Empty if there is none. */
+ static void find_disc(char *disc, size_t size) {
+     char path[2400];
+@@ -322,23 +413,13 @@ static void find_disc(char *disc, size_t size) {
+         SDL_strlcpy(disc, here ? one : other, size);
+         return;
+     }
+-    static const SDL_DialogFileFilter filters[] = {{"Dreamcast disc images (CHD, GDI)", "chd;gdi"}};
+-    SDL_SetAtomicInt(&picked.done, 0);
+-    picked.failed = 1;
+-    if (!getenv("KR_PLAY_NO_BOXES")) {                  /* checks: no dialog to wait on */
+-        SDL_ShowOpenFileDialog(on_picked, NULL, NULL, filters, 1, home, false);
+-        while (!SDL_GetAtomicInt(&picked.done)) {
+-            SDL_PumpEvents();
+-            SDL_Delay(20);
+-        }
+-    }
+-    if (picked.failed) {
++    int r = pick_disc_dialog(disc, size);
++    if (r < 0) {
+         tell("Where is the disc? Put your image of %s (a .chd file, or a .gdi file with its tracks) in "
+-             "the disc folder beside %s, or drop it on the program.", kr_play_disc, kr_play_name);
++             "the disc folder beside %s, or select it when prompted.", kr_play_disc, kr_play_name);
+         return;
+     }
+-    if (!picked.path[0]) return;                         /* the dialog was closed */
+-    SDL_strlcpy(disc, picked.path, size);
++    if (r == 0) return;
+     if (!SDL_SaveFile(path, disc, strlen(disc)))
+         fprintf(stderr, "katana-recomp: cannot keep the disc's place in %s: %s\n", path, SDL_GetError());
+ }
+@@ -1302,6 +1383,7 @@ static void poll_pad(int i, int modal, int entering) {
+     }
+     kr_input_pad_axis(i, KR_PAD_LEFT_X, modal_stick[i] ? 0 : x);
+     kr_input_pad_axis(i, KR_PAD_LEFT_Y, modal_stick[i] ? 0 : y);
++    if (abs(x) >= 12000 || abs(y) >= 12000) kr_touch_note_gamepad();
+     for (int a = KR_PAD_RIGHT_X; a < KR_PAD_AXES; a++)
+         kr_input_pad_axis(i, (unsigned)a, SDL_GetGamepadAxis(pads[i], (SDL_GamepadAxis)a));
+ }
+@@ -1406,10 +1488,37 @@ static void read_input(void) {
+         }
+         switch (e.type) {
+         case SDL_EVENT_QUIT:
++        case SDL_EVENT_TERMINATING:
+             finish(0);
+             break;
++        case SDL_EVENT_WILL_ENTER_BACKGROUND:
++        case SDL_EVENT_DID_ENTER_FOREGROUND:
++            kr_touch_release_all();
++            kr_input_release_all();
++            if (audio) SDL_ClearAudioStream(audio);
++            pace.deadline = 0;
++            break;
++        case SDL_EVENT_FINGER_DOWN: {
++            int pw = 0, ph = 0;
++            SDL_GetWindowSizeInPixels(window, &pw, &ph);
++            kr_touch_finger_down((int64_t)e.tfinger.fingerID, e.tfinger.x, e.tfinger.y, pw, ph);
++            break;
++        }
++        case SDL_EVENT_FINGER_MOTION: {
++            int pw = 0, ph = 0;
++            SDL_GetWindowSizeInPixels(window, &pw, &ph);
++            kr_touch_finger_motion((int64_t)e.tfinger.fingerID, e.tfinger.x, e.tfinger.y, pw, ph);
++            break;
++        }
++        case SDL_EVENT_FINGER_UP:
++        case SDL_EVENT_FINGER_CANCELED:
++            kr_touch_finger_up((int64_t)e.tfinger.fingerID);
++            break;
+         case SDL_EVENT_KEY_DOWN:
+             if (e.key.repeat) break;
++#ifdef __ANDROID__
++            if (e.key.scancode == SDL_SCANCODE_AC_BACK) break;
++#endif
+             if (e.key.scancode == SDL_SCANCODE_ESCAPE) {
+                 finish(0);
+             } else if (e.key.scancode == SDL_SCANCODE_F5) {
+@@ -1433,14 +1542,43 @@ static void read_input(void) {
+             kr_input_key((unsigned)e.key.scancode, 0);
+             break;
+         case SDL_EVENT_MOUSE_MOTION:
++#ifndef __ANDROID__
++            if (touch_mode && mouse_touch_down) {
++                int ww = 0, wh = 0, pw = 0, ph = 0;
++                SDL_GetWindowSize(window, &ww, &wh);
++                SDL_GetWindowSizeInPixels(window, &pw, &ph);
++                if (ww > 0 && wh > 0)
++                    kr_touch_finger_motion(1, e.motion.x / (float)ww, e.motion.y / (float)wh, pw, ph);
++                break;
++            }
++#endif
+             if (mouse_held) kr_input_mouse_motion(e.motion.xrel, e.motion.yrel);
+             break;
+         case SDL_EVENT_MOUSE_BUTTON_DOWN:
++#ifndef __ANDROID__
++            if (touch_mode && e.button.button == SDL_BUTTON_LEFT) {
++                int ww = 0, wh = 0, pw = 0, ph = 0;
++                SDL_GetWindowSize(window, &ww, &wh);
++                SDL_GetWindowSizeInPixels(window, &pw, &ph);
++                if (ww > 0 && wh > 0) {
++                    mouse_touch_down = 1;
++                    kr_touch_finger_down(1, e.button.x / (float)ww, e.button.y / (float)wh, pw, ph);
++                }
++                break;
++            }
++#endif
+             /* A click on a window that let the pointer go takes it back, and is not a press. */
+             if (mouse_held) kr_input_mouse_button(e.button.button, 1);
+             else hold_mouse(1);
+             break;
+         case SDL_EVENT_MOUSE_BUTTON_UP:
++#ifndef __ANDROID__
++            if (touch_mode && e.button.button == SDL_BUTTON_LEFT && mouse_touch_down) {
++                mouse_touch_down = 0;
++                kr_touch_finger_up(1);
++                break;
++            }
++#endif
+             kr_input_mouse_button(e.button.button, 0);
+             break;
+         case SDL_EVENT_MOUSE_WHEEL:
+@@ -1450,7 +1588,10 @@ static void read_input(void) {
+         case SDL_EVENT_WINDOW_FOCUS_LOST:
+             /* No key-up comes for a key let go elsewhere. A staged run loses the keyboard only
+              * where its script says so, whatever somebody does with the windows meanwhile. */
+-            if (!staged || e.window.data1) kr_input_release_all();
++            if (!staged || e.window.data1) {
++                kr_input_release_all();
++                kr_touch_release_all();
++            }
+             break;
+         case SDL_EVENT_GAMEPAD_ADDED:
+             add_pad(e.gdevice.which);
+@@ -1465,6 +1606,7 @@ static void read_input(void) {
+             if (slot >= 0 && e.gbutton.button < KR_PAD_BUTTONS) {
+                 modal_buttons[slot] &= ~(1u << e.gbutton.button);
+                 kr_input_pad_button(slot, e.gbutton.button, 1);
++                kr_touch_note_gamepad();
+             }
+             break;
+         }
+@@ -1476,6 +1618,20 @@ static void read_input(void) {
+ 
+     kr_input_state now[KR_INPUT_PORTS];
+     kr_input_ports(now);
++    if (!modal) kr_touch_merge(&now[0]);
++    unsigned touch_act = kr_touch_take_actions();
++    if (touch_act & KR_TOUCH_ACT_SAVE) save_wanted = 1;
++    if (touch_act & KR_TOUCH_ACT_LOAD) load_wanted = !net;
++    if ((touch_act & KR_TOUCH_ACT_DISC) && player_mode) {
++        char chosen[2400] = "";
++        if (pick_disc_dialog(chosen, sizeof chosen) > 0 && chosen[0]) {
++            char disc_file[2400];
++            SDL_snprintf(disc_file, sizeof disc_file, "%sdisc.txt", home);
++            SDL_SaveFile(disc_file, chosen, strlen(chosen));
++            notice_for("disc updated (restart app)", 4);
++        }
++        pace.deadline = 0;
++    }
+     if (modal && !net) {
+         /* While modal overlay is open, keep game pads neutral so the menu behind stays still. */
+         for (int port = 0; port < players; port++)
+@@ -1957,6 +2113,13 @@ static void on_vblank(kr_ctx *c) {
+     int w = 0, h = 0;
+     SDL_GetWindowSizeInPixels(window, &w, &h);
+     kr_gl_present(w, h);
++    if (kr_touch_enabled() && !kr_overlay_is_modal()) kr_touch_draw(w, h);
++    if (screen_shot_req && requests >= screen_shot_req && w > 0 && h > 0) {
++        uint8_t *rgb = malloc((size_t)w * (size_t)h * 3u);
++        if (rgb && kr_gl_read_screen_rgb(w, h, rgb)) write_ppm(screen_shot_path, rgb, (unsigned)w, (unsigned)h);
++        free(rgb);
++        screen_shot_req = 0;
++    }
+     if (log_shown)
+         fprintf(stderr, "katana-recomp: shown: frame %llu render %llu\n", (unsigned long long)frame, (unsigned long long)kr_gl_shown());
+     if (plays_again) wait_for(kr_pace_even(&pace, SDL_GetTicksNS()));
+@@ -2216,6 +2379,36 @@ int main(int argc, char **argv) {
+     }
+     char **args = argv;
+     int count = argc, from_file = 0;
++#ifdef __ANDROID__
++    static char android_saves[2400], android_states[2400];
++    wide = 1;
++    fullscreen = 1;
++    {
++        const char *ext = SDL_GetAndroidExternalStoragePath();
++        if (!ext || !*ext) ext = SDL_GetAndroidInternalStoragePath();
++        SDL_snprintf(home, sizeof home, "%s/", ext ? ext : "");
++        SDL_CreateDirectory(home);
++        char disc_dir[2400];
++        SDL_snprintf(disc_dir, sizeof disc_dir, "%sdisc", home);
++        SDL_CreateDirectory(disc_dir);
++        SDL_snprintf(android_saves, sizeof android_saves, "%ssaves", home);
++        SDL_snprintf(android_states, sizeof android_states, "%sstates", home);
++        SDL_CreateDirectory(android_saves);
++        SDL_CreateDirectory(android_states);
++        memory = android_saves;
++        state_folder = android_states;
++    }
++    if (player_mode) {
++        if (!agent_stdio) read_options();
++        from_file = file_option_count;
++        args = malloc(((size_t)argc + (size_t)file_option_count + 1u) * sizeof *args);
++        if (!args) return 1;
++        args[0] = argv[0];
++        memcpy(args + 1, file_options, (size_t)file_option_count * sizeof *args);
++        memcpy(args + 1 + file_option_count, argv + 1, (size_t)argc * sizeof *args);
++        count = argc + file_option_count;
++    }
++#else
+     if (player_mode) {
+         const char *base_path = SDL_GetBasePath();
+         SDL_strlcpy(home, base_path ? base_path : "", sizeof home);
+@@ -2228,6 +2421,7 @@ int main(int argc, char **argv) {
+         memcpy(args + 1 + file_option_count, argv + 1, (size_t)argc * sizeof *args);   /* and its NULL */
+         count = argc + file_option_count;
+     }
++#endif
+     for (int i = 1; i < count; i++) {
+         const char *a = args[i], *value = i + 1 < count ? args[i + 1] : NULL;
+         int in_file = i <= from_file;
+@@ -2244,6 +2438,8 @@ int main(int argc, char **argv) {
+         if (!strcmp(a, "--agent-stdio") && !in_file) continue;
+         if (!strcmp(a, "--fullscreen")) fullscreen = 1;
+         else if (!strcmp(a, "--wide")) wide = 1;
++        else if (!strcmp(a, "--touch")) touch_mode = 1;
++        else if (!strcmp(a, "--no-touch")) touch_mode = 0;
+         else if (!strcmp(a, "--classic")) classic_mode = 1;
+         else if (!strcmp(a, "--no-port")) kr_port_off = no_port = 1;
+         else if (!strcmp(a, "--relay-host")) relay_host = 1;
+@@ -2389,6 +2585,15 @@ int main(int argc, char **argv) {
+     log_input = getenv("KR_LOG_INPUT") != NULL;
+     log_time = getenv("KR_LOG_TIME") != NULL;
+     log_shown = getenv("KR_LOG_SHOWN") != NULL;
++    if (getenv("KR_TOUCH") && getenv("KR_TOUCH")[0] != '0') touch_mode = 1;
++    const char *sshot = getenv("KR_SCREEN_SHOT");
++    if (sshot) {
++        char *eq = strchr(sshot, '=');
++        if (eq && eq > sshot && eq[1]) {
++            screen_shot_req = strtoull(sshot, NULL, 10);
++            SDL_strlcpy(screen_shot_path, eq + 1, sizeof screen_shot_path);
++        }
++    }
+     double slow = getenv("KR_PLAY_SLOW") ? SDL_atof(getenv("KR_PLAY_SLOW")) : 0;
+     if (slow > 0 && slow <= 1000) slow_ns = (uint64_t)(slow * 1e6);
+     staged = getenv("KR_PLAY_INPUT");
+@@ -2401,6 +2606,13 @@ int main(int argc, char **argv) {
+     for (int port = 0; port < KR_INPUT_PORTS; port++)
+         last_input[port] = (kr_input_state){0, 128, 128, 0, 0, 0};
+ 
++#ifdef __ANDROID__
++    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
++    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
++    SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "1");
++    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
++    kr_disc_set_open_hook(android_open_content_file);
++#endif
+     SDL_SetMainReady();
+     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+         tell("SDL cannot start: %s", SDL_GetError());
+@@ -2418,31 +2630,73 @@ int main(int argc, char **argv) {
+             disc = found;
+         }
+         if (!kr_disc_open(disc)) {
++#ifdef __ANDROID__
++            char bad_disc_txt[2400];
++            SDL_snprintf(bad_disc_txt, sizeof bad_disc_txt, "%sdisc.txt", home);
++            SDL_RemovePath(bad_disc_txt);
++#endif
+             tell("%s cannot be read as a disc. The log, last-run.log beside %s, says why.", disc, kr_play_name);
+             SDL_Quit();
+             return 1;
+         }
+         if (!read_boot_file(disc)) {
++#ifdef __ANDROID__
++            char bad_disc_txt[2400];
++            SDL_snprintf(bad_disc_txt, sizeof bad_disc_txt, "%sdisc.txt", home);
++            SDL_RemovePath(bad_disc_txt);
++#endif
+             SDL_Quit();
+             return 1;
+         }
+     }
++#ifdef KR_GLES
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
++    SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
++    SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
++#ifdef __ANDROID__
++    SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, 0);
++#endif
++#else
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 3);
+     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
++#endif
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+     SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+     if (agent_stdio) flags |= SDL_WINDOW_HIDDEN;
+     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+-    window = SDL_CreateWindow(kr_play_name, (int)((wide ? 854u : 640u) * (scale > 2 ? 2 : scale)),
+-                              (int)(480u * (scale > 2 ? 2 : scale)), flags);
++    int init_w = (int)((wide ? 854u : 640u) * (scale > 2 ? 2 : scale));
++    int init_h = (int)(480u * (scale > 2 ? 2 : scale));
++    const char *wsz = getenv("KR_WINDOW_SIZE");
++    if (wsz) {
++        int cw = 0, ch = 0;
++        if (sscanf(wsz, "%dx%d", &cw, &ch) == 2 && cw >= 320 && ch >= 240) {
++            init_w = cw;
++            init_h = ch;
++        }
++    }
++    window = SDL_CreateWindow(kr_play_name, init_w, init_h, flags);
+     context = window ? SDL_GL_CreateContext(window) : NULL;
+     if (!context) {
++#ifdef KR_GLES
++        tell("cannot create an OpenGL ES 3.0 window: %s", SDL_GetError());
++#else
+         tell("cannot create an OpenGL 3.3 window: %s", SDL_GetError());
++#endif
+         close_window();
+         return 1;
+     }
++    kr_touch_init(touch_mode && !agent_stdio,
++#ifdef __ANDROID__
++                  1
++#else
++                  player_mode
++#endif
++    );
+     /* Pacing follows the virtual clock. Waiting for the display as well only removes
+      * tearing; the deadline below already accounts for the time a swap takes. */
+     follow_display(0);
+diff --git a/runtime/play/kr_touch.c b/runtime/play/kr_touch.c
+new file mode 100644
+index 0000000..168562d
+--- /dev/null
++++ b/runtime/play/kr_touch.c
+@@ -0,0 +1,565 @@
++/* Multi-touch virtual Dreamcast controller overlay for Android phones/tablets (e.g. Galaxy S24 Ultra).
++ *
++ * Ergonomic kart-racer layout sized in height-normalized coordinates anchored to left/right safe
++ * margins so controls stay circular and reachable across 16:9, 19.5:9, and 20:9 displays:
++ *   - Left lower zone: floating/anchored proportional analog thumbstick (drives both smooth kart
++ *     steering and MRT's built-in analog-to-4-way menu navigation).
++ *   - Right lower arc: large A (Gas/Confirm), B (Brake/Back), X (Item/Magic), Y (Camera).
++ *   - Upper shoulders: wide R (Hop/Powerslide) and L (Left Trigger) pills.
++ *   - Top center strip: compact START, AUTO-GAS toggle, SAVE, LOAD, DISC (Android), and HUD opacity.
++ *
++ * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
++ */
++#include "kr_touch.h"
++#include "kr_gl.h"
++
++#include <math.h>
++#include <stddef.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++/* Dreamcast Maple controller button masks (matching kr_input.c). */
++#define DC_BTN_B     0x0002u
++#define DC_BTN_A     0x0004u
++#define DC_BTN_START 0x0008u
++#define DC_BTN_Y     0x0200u
++#define DC_BTN_X     0x0400u
++
++enum {
++    BTN_A = 0,
++    BTN_B,
++    BTN_X,
++    BTN_Y,
++    BTN_L,
++    BTN_R,
++    BTN_START,
++    BTN_AUTOGAS,
++    BTN_SAVE,
++    BTN_LOAD,
++    BTN_DISC,
++    BTN_HUD,
++    BTN_COUNT
++};
++
++typedef struct {
++    float cx, cy;
++    float hw, hh;       /* half-width, half-height in physical pixels */
++    float radius;       /* corner radius (= hw when circular) */
++    int circle;
++    int visible;
++    const char *label;
++    uint32_t accent;    /* RGBA accent for border/active glow */
++} touch_btn;
++
++typedef struct {
++    int active;
++    int64_t id;
++    int kind;           /* 0 = stick, 1 = button */
++    int btn;            /* BTN_* index when kind == 1 */
++} touch_finger;
++
++#define MAX_FINGERS 10
++
++static struct {
++    int enabled;
++    int allow_disc;
++    int hidden_by_pad;
++    int hud_mode;       /* 0 = normal, 1 = dim, 2 = minimal (corner restore pill only) */
++    int auto_gas;       /* toggleable cruise-control A hold (paused automatically while B held) */
++
++    int last_w, last_h;
++    float stick_home_x, stick_home_y;
++    float stick_base_x, stick_base_y;
++    float stick_r, knob_r;
++    float stick_dx, stick_dy;   /* normalized [-1..1] */
++    int stick_held;
++
++    touch_btn btns[BTN_COUNT];
++    uint8_t held[BTN_COUNT];
++    uint8_t tapped[BTN_COUNT];
++    unsigned actions;
++
++    touch_finger fingers[MAX_FINGERS];
++
++    unsigned label_tex[BTN_COUNT];
++    unsigned label_w[BTN_COUNT];
++    unsigned label_h[BTN_COUNT];
++    int labels_ready;
++} t;
++
++/* ---- crisp built-in 5x7 uppercase bitmap font (clean-room, zero external files) ------------------ */
++
++typedef struct { char ch; uint8_t rows[7]; } glyph5x7;
++
++static const glyph5x7 font5x7[] = {
++    {'A', {0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
++    {'B', {0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E}},
++    {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}},
++    {'D', {0x1C, 0x12, 0x11, 0x11, 0x11, 0x12, 0x1C}},
++    {'E', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F}},
++    {'F', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
++    {'G', {0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F}},
++    {'H', {0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11}},
++    {'I', {0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}},
++    {'K', {0x11, 0x12, 0x14, 0x18, 0x14, 0x12, 0x11}},
++    {'L', {0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F}},
++    {'M', {0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11}},
++    {'N', {0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11}},
++    {'O', {0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
++    {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
++    {'R', {0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11}},
++    {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
++    {'T', {0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04}},
++    {'U', {0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E}},
++    {'V', {0x11, 0x11, 0x11, 0x11, 0x11, 0x0A, 0x04}},
++    {'W', {0x11, 0x11, 0x11, 0x15, 0x15, 0x1B, 0x11}},
++    {'X', {0x11, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x11}},
++    {'Y', {0x11, 0x11, 0x0A, 0x04, 0x04, 0x04, 0x04}},
++    {' ', {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
++};
++
++static const uint8_t *find_glyph(char ch) {
++    if (ch >= 'a' && ch <= 'z') ch = (char)(ch - 'a' + 'A');
++    for (size_t i = 0; i < sizeof font5x7 / sizeof font5x7[0]; i++)
++        if (font5x7[i].ch == ch) return font5x7[i].rows;
++    return font5x7[sizeof font5x7 / sizeof font5x7[0] - 1].rows;
++}
++
++/* Bake a bold 2x-thick label with a crisp 1px dark drop shadow into an RGBA texture. */
++static unsigned bake_label(const char *text, unsigned *out_w, unsigned *out_h) {
++    size_t len = strlen(text);
++    if (!len) return 0;
++    unsigned scale = 3u;
++    unsigned pad = 4u;
++    unsigned gw = (unsigned)(len * 6u - 1u);
++    unsigned w = gw * scale + pad * 2u;
++    unsigned h = 7u * scale + pad * 2u;
++    uint32_t *rgba = calloc((size_t)w * h, sizeof *rgba);
++    if (!rgba) return 0;
++
++    /* Shadow pass (offset +2,+2 in texture pixels), then crisp white foreground. */
++    for (int pass = 0; pass < 2; pass++) {
++        uint32_t col = pass == 0 ? 0xC8000000u : 0xFFFFFFFFu;
++        unsigned ox = pass == 0 ? pad + 2u : pad;
++        unsigned oy = pass == 0 ? pad + 2u : pad;
++        for (size_t i = 0; i < len; i++) {
++            const uint8_t *rows = find_glyph(text[i]);
++            for (unsigned r = 0; r < 7u; r++) {
++                for (unsigned c = 0; c < 5u; c++) {
++                    if (!(rows[r] & (1u << (4u - c)))) continue;
++                    unsigned bx = ox + ((unsigned)i * 6u + c) * scale;
++                    unsigned by = oy + r * scale;
++                    for (unsigned dy = 0; dy < scale; dy++) {
++                        for (unsigned dx = 0; dx < scale; dx++) {
++                            unsigned px = bx + dx, py = by + dy;
++                            if (px < w && py < h) rgba[(size_t)py * w + px] = col;
++                        }
++                    }
++                }
++            }
++        }
++    }
++    unsigned id = kr_gl_overlay_texture_linear(w, h, rgba);
++    free(rgba);
++    if (out_w) *out_w = w;
++    if (out_h) *out_h = h;
++    return id;
++}
++
++static void ensure_labels(void) {
++    if (t.labels_ready) return;
++    static const char *const names[BTN_COUNT] = {
++        "A", "B", "X", "Y", "L", "R HOP", "START", "GAS", "SAVE", "LOAD", "DISC", "HUD"
++    };
++    for (int i = 0; i < BTN_COUNT; i++) {
++        t.btns[i].label = names[i];
++        t.label_tex[i] = bake_label(names[i], &t.label_w[i], &t.label_h[i]);
++    }
++    t.labels_ready = 1;
++}
++
++/* ---- layout -------------------------------------------------------------------------------------- */
++
++static float clampf(float v, float lo, float hi) {
++    return v < lo ? lo : v > hi ? hi : v;
++}
++
++static void update_layout(int win_w, int win_h) {
++    if (win_w <= 0 || win_h <= 0) return;
++    if (win_w == t.last_w && win_h == t.last_h) return;
++    t.last_w = win_w;
++    t.last_h = win_h;
++
++    float w = (float)win_w, h = (float)win_h;
++    /* Keep controls close to left/right thumb edges (clearing S24 Ultra gesture border & camera)
++     * while leaving the central 16:9 viewport, LAP/TIME HUD, and minimap as unobstructed as possible. */
++    float safe_x = 0.038f * h;
++    if (safe_x > 0.08f * w) safe_x = 0.08f * w;
++
++    t.stick_r = 0.175f * h;
++    t.knob_r = 0.072f * h;
++    t.stick_home_x = safe_x + 0.195f * h;
++    t.stick_home_y = h - 0.295f * h;
++    if (!t.stick_held) {
++        t.stick_base_x = t.stick_home_x;
++        t.stick_base_y = t.stick_home_y;
++    }
++
++    /* Right-side ergonomic kart cluster tucked toward the right margin (clears minimap). */
++    float rx = w - safe_x;
++    t.btns[BTN_A] = (touch_btn){
++        .cx = rx - 0.115f * h, .cy = h - 0.215f * h,
++        .hw = 0.094f * h, .hh = 0.094f * h, .radius = 0.094f * h,
++        .circle = 1, .visible = 1, .label = "A", .accent = 0x4CE68CFFu,
++    };
++    t.btns[BTN_B] = (touch_btn){
++        .cx = rx - 0.305f * h, .cy = h - 0.160f * h,
++        .hw = 0.070f * h, .hh = 0.070f * h, .radius = 0.070f * h,
++        .circle = 1, .visible = 1, .label = "B", .accent = 0xFF6070FFu,
++    };
++    t.btns[BTN_X] = (touch_btn){
++        .cx = rx - 0.305f * h, .cy = h - 0.345f * h,
++        .hw = 0.070f * h, .hh = 0.070f * h, .radius = 0.070f * h,
++        .circle = 1, .visible = 1, .label = "X", .accent = 0x52AEFFFFu,
++    };
++    t.btns[BTN_Y] = (touch_btn){
++        .cx = rx - 0.115f * h, .cy = h - 0.420f * h,
++        .hw = 0.065f * h, .hh = 0.065f * h, .radius = 0.065f * h,
++        .circle = 1, .visible = 1, .label = "Y", .accent = 0xFFCC4DFFu,
++    };
++
++    /* Upper shoulder triggers (L / R HOP). */
++    t.btns[BTN_L] = (touch_btn){
++        .cx = safe_x + 0.135f * h, .cy = 0.215f * h,
++        .hw = 0.118f * h, .hh = 0.052f * h, .radius = 0.052f * h,
++        .circle = 0, .visible = 1, .label = "L", .accent = 0x7EC8FFFFu,
++    };
++    t.btns[BTN_R] = (touch_btn){
++        .cx = rx - 0.145f * h, .cy = 0.215f * h,
++        .hw = 0.130f * h, .hh = 0.052f * h, .radius = 0.052f * h,
++        .circle = 0, .visible = 1, .label = "R HOP", .accent = 0xC088FFFFu,
++    };
++
++    /* Slim top-center utility bar positioned above the in-game LAP / TIME HUD. */
++    static const int top_ids[6] = {BTN_START, BTN_AUTOGAS, BTN_SAVE, BTN_LOAD, BTN_DISC, BTN_HUD};
++    static const char *const top_lbl[6] = {"START", "GAS", "SAVE", "LOAD", "DISC", "HUD"};
++    static const uint32_t top_acc[6] = {0xE0E6F0FFu, 0x4CE68CFFu, 0x70D8FFFFu, 0xFFD060FFu, 0xC8A0FFFFu, 0xB8C4D8FFu};
++    int top_count = 0;
++    for (int i = 0; i < 6; i++) {
++        int show = (top_ids[i] != BTN_DISC) || t.allow_disc;
++        t.btns[top_ids[i]].visible = show;
++        if (show) top_count++;
++    }
++    float pill_hw = 0.066f * h;
++    float pill_hh = 0.024f * h;
++    float gap = 0.016f * h;
++    float total_w = (float)top_count * (2.0f * pill_hw) + (float)(top_count - 1) * gap;
++    float x0 = 0.5f * (w - total_w) + pill_hw;
++    float py = 0.032f * h;
++    int slot = 0;
++    for (int i = 0; i < 6; i++) {
++        int id = top_ids[i];
++        if (!t.btns[id].visible) continue;
++        t.btns[id] = (touch_btn){
++            .cx = x0 + (float)slot * (2.0f * pill_hw + gap),
++            .cy = py,
++            .hw = pill_hw, .hh = pill_hh, .radius = pill_hh,
++            .circle = 0, .visible = 1, .label = top_lbl[i], .accent = top_acc[i],
++        };
++        slot++;
++    }
++}
++
++/* ---- hit testing & finger tracking --------------------------------------------------------------- */
++
++static int hit_button(int idx, float x, float y, float slop) {
++    const touch_btn *b = &t.btns[idx];
++    if (!b->visible) return 0;
++    if (t.hud_mode == 2 && idx != BTN_HUD) return 0;
++    float dx = x - b->cx, dy = y - b->cy;
++    if (b->circle) {
++        float r = b->hw * slop;
++        return dx * dx + dy * dy <= r * r;
++    }
++    return fabsf(dx) <= b->hw * slop && fabsf(dy) <= b->hh * slop;
++}
++
++static int find_button_at(float x, float y, float slop) {
++    /* Check face/shoulder buttons first, then top bar. */
++    for (int i = 0; i < BTN_COUNT; i++)
++        if (hit_button(i, x, y, slop)) return i;
++    return -1;
++}
++
++static int in_stick_zone(float x, float y) {
++    if (t.hud_mode == 2 || t.last_w <= 0 || t.last_h <= 0) return 0;
++    float w = (float)t.last_w, h = (float)t.last_h;
++    return x >= 0.015f * w && x <= 0.44f * w && y >= 0.34f * h && y <= 0.99f * h;
++}
++
++static void update_stick_from(float x, float y) {
++    float dx = x - t.stick_base_x;
++    float dy = y - t.stick_base_y;
++    float travel = t.stick_r * 0.78f;
++    if (travel < 1.0f) travel = 1.0f;
++    float dist = sqrtf(dx * dx + dy * dy);
++    if (dist > travel) {
++        dx = dx / dist * travel;
++        dy = dy / dist * travel;
++    }
++    t.stick_dx = clampf(dx / travel, -1.0f, 1.0f);
++    t.stick_dy = clampf(dy / travel, -1.0f, 1.0f);
++}
++
++static void rebuild_held_buttons(void) {
++    memset(t.held, 0, sizeof t.held);
++    int has_stick = 0;
++    for (int i = 0; i < MAX_FINGERS; i++) {
++        if (!t.fingers[i].active) continue;
++        if (t.fingers[i].kind == 0) has_stick = 1;
++        else if (t.fingers[i].btn >= 0 && t.fingers[i].btn < BTN_COUNT)
++            t.held[t.fingers[i].btn] = 1;
++    }
++    if (!has_stick) {
++        t.stick_held = 0;
++        t.stick_dx = t.stick_dy = 0.0f;
++        t.stick_base_x = t.stick_home_x;
++        t.stick_base_y = t.stick_home_y;
++    }
++}
++
++static void trigger_button_press(int btn) {
++    if (btn < 0 || btn >= BTN_COUNT) return;
++    t.tapped[btn] = 1;
++    if (btn == BTN_AUTOGAS) t.auto_gas = !t.auto_gas;
++    else if (btn == BTN_SAVE) t.actions |= KR_TOUCH_ACT_SAVE;
++    else if (btn == BTN_LOAD) t.actions |= KR_TOUCH_ACT_LOAD;
++    else if (btn == BTN_DISC) t.actions |= KR_TOUCH_ACT_DISC;
++    else if (btn == BTN_HUD) t.hud_mode = (t.hud_mode + 1) % 3;
++}
++
++void kr_touch_init(int enable, int allow_disc_button) {
++    memset(&t, 0, sizeof t);
++    t.enabled = enable != 0;
++    t.allow_disc = allow_disc_button != 0;
++}
++
++int kr_touch_enabled(void) {
++    return t.enabled;
++}
++
++void kr_touch_note_gamepad(void) {
++    if (!t.enabled) return;
++    t.hidden_by_pad = 1;
++}
++
++void kr_touch_release_all(void) {
++    memset(t.fingers, 0, sizeof t.fingers);
++    memset(t.held, 0, sizeof t.held);
++    memset(t.tapped, 0, sizeof t.tapped);
++    t.stick_held = 0;
++    t.stick_dx = t.stick_dy = 0.0f;
++    t.stick_base_x = t.stick_home_x;
++    t.stick_base_y = t.stick_home_y;
++}
++
++void kr_touch_finger_down(int64_t finger_id, float nx, float ny, int win_w, int win_h) {
++    if (!t.enabled || win_w <= 0 || win_h <= 0) return;
++    t.hidden_by_pad = 0;
++    update_layout(win_w, win_h);
++    float x = nx * (float)win_w, y = ny * (float)win_h;
++
++    /* Find existing slot for this finger or an empty slot. */
++    int slot = -1;
++    for (int i = 0; i < MAX_FINGERS; i++) {
++        if (t.fingers[i].active && t.fingers[i].id == finger_id) { slot = i; break; }
++        if (!t.fingers[i].active && slot < 0) slot = i;
++    }
++    if (slot < 0) return;
++
++    int btn = find_button_at(x, y, 1.18f);
++    if (btn >= 0) {
++        t.fingers[slot] = (touch_finger){.active = 1, .id = finger_id, .kind = 1, .btn = btn};
++        trigger_button_press(btn);
++        rebuild_held_buttons();
++        return;
++    }
++    if (!t.stick_held && in_stick_zone(x, y)) {
++        float w = (float)win_w, h = (float)win_h;
++        float pad_r = t.stick_r + 0.02f * h;
++        /* Float the stick origin smoothly where the thumb lands (clamped safely on screen). */
++        float dx = x - t.stick_home_x, dy = y - t.stick_home_y;
++        if (dx * dx + dy * dy <= (t.stick_r * 0.55f) * (t.stick_r * 0.55f)) {
++            t.stick_base_x = t.stick_home_x;
++            t.stick_base_y = t.stick_home_y;
++        } else {
++            t.stick_base_x = clampf(x, pad_r, 0.36f * w);
++            t.stick_base_y = clampf(y, 0.42f * h, h - pad_r);
++        }
++        t.stick_held = 1;
++        t.fingers[slot] = (touch_finger){.active = 1, .id = finger_id, .kind = 0, .btn = -1};
++        update_stick_from(x, y);
++        rebuild_held_buttons();
++    }
++}
++
++void kr_touch_finger_motion(int64_t finger_id, float nx, float ny, int win_w, int win_h) {
++    if (!t.enabled || win_w <= 0 || win_h <= 0) return;
++    update_layout(win_w, win_h);
++    float x = nx * (float)win_w, y = ny * (float)win_h;
++
++    for (int i = 0; i < MAX_FINGERS; i++) {
++        if (!t.fingers[i].active || t.fingers[i].id != finger_id) continue;
++        if (t.fingers[i].kind == 0) {
++            update_stick_from(x, y);
++        } else if (t.fingers[i].btn <= BTN_R) {
++            /* Allow smooth thumb-rolling across racing buttons (A/B/X/Y/L/R) with generous hold hysteresis. */
++            if (!hit_button(t.fingers[i].btn, x, y, 1.32f)) {
++                int next = find_button_at(x, y, 1.05f);
++                if (next >= 0 && next <= BTN_R) {
++                    t.fingers[i].btn = next;
++                    t.tapped[next] = 1;
++                } else {
++                    t.fingers[i].btn = -1;
++                }
++                rebuild_held_buttons();
++            }
++        }
++        return;
++    }
++}
++
++void kr_touch_finger_up(int64_t finger_id) {
++    if (!t.enabled) return;
++    for (int i = 0; i < MAX_FINGERS; i++) {
++        if (t.fingers[i].active && t.fingers[i].id == finger_id) {
++            t.fingers[i].active = 0;
++            rebuild_held_buttons();
++            return;
++        }
++    }
++}
++
++unsigned kr_touch_take_actions(void) {
++    unsigned a = t.actions;
++    t.actions = 0;
++    return a;
++}
++
++static uint8_t stick_byte(float v) {
++    if (v <= -1.0f) return 0u;
++    int val = 128 + (int)lrintf(clampf(v, -1.0f, 1.0f) * 127.0f);
++    return (uint8_t)(val < 0 ? 0 : val > 255 ? 255 : val);
++}
++
++void kr_touch_merge(kr_input_state *port_a) {
++    if (!t.enabled || !port_a) return;
++    int a_down = t.held[BTN_A] | t.tapped[BTN_A];
++    int b_down = t.held[BTN_B] | t.tapped[BTN_B];
++    int x_down = t.held[BTN_X] | t.tapped[BTN_X];
++    int y_down = t.held[BTN_Y] | t.tapped[BTN_Y];
++    int start_down = t.held[BTN_START] | t.tapped[BTN_START];
++    int l_down = t.held[BTN_L] | t.tapped[BTN_L];
++    int r_down = t.held[BTN_R] | t.tapped[BTN_R];
++
++    if (t.auto_gas && !b_down) a_down = 1;
++
++    if (a_down) port_a->buttons |= DC_BTN_A;
++    if (b_down) port_a->buttons |= DC_BTN_B;
++    if (x_down) port_a->buttons |= DC_BTN_X;
++    if (y_down) port_a->buttons |= DC_BTN_Y;
++    if (start_down) port_a->buttons |= DC_BTN_START;
++    if (l_down) port_a->left = 255u;
++    if (r_down) port_a->right = 255u;
++
++    if (t.stick_held) {
++        float mag = sqrtf(t.stick_dx * t.stick_dx + t.stick_dy * t.stick_dy);
++        const float dead = 0.10f;
++        if (mag > dead) {
++            float scaled = clampf((mag - dead) / (1.0f - dead), 0.0f, 1.0f) / mag;
++            float sx = clampf(t.stick_dx * scaled, -1.0f, 1.0f);
++            float sy = clampf(t.stick_dy * scaled, -1.0f, 1.0f);
++            port_a->x = stick_byte(sx);
++            port_a->y = stick_byte(sy);
++        }
++    }
++    memset(t.tapped, 0, sizeof t.tapped);
++}
++
++/* ---- rendering ----------------------------------------------------------------------------------- */
++
++static uint32_t with_alpha(uint32_t rgba, float mul) {
++    unsigned a = (unsigned)lrintf((float)(rgba & 255u) * clampf(mul, 0.0f, 1.0f));
++    if (a > 255u) a = 255u;
++    return (rgba & 0xFFFFFF00u) | a;
++}
++
++static void draw_label(int idx, float alpha) {
++    if (!t.label_tex[idx] || !t.label_w[idx] || !t.label_h[idx]) return;
++    const touch_btn *b = &t.btns[idx];
++    float target_h = b->circle ? (b->hh * 0.72f) : (b->hh * 1.10f);
++    float aspect = (float)t.label_w[idx] / (float)t.label_h[idx];
++    float tw = target_h * aspect;
++    float max_w = b->hw * 1.65f;
++    if (tw > max_w) {
++        tw = max_w;
++        target_h = tw / aspect;
++    }
++    uint32_t tint = with_alpha(0xFFFFFFEEu, alpha);
++    kr_gl_screen_blit(t.label_tex[idx], b->cx - tw * 0.5f, b->cy - target_h * 0.5f, tw, target_h, tint);
++}
++
++void kr_touch_draw(int win_w, int win_h) {
++    if (!t.enabled || t.hidden_by_pad || win_w <= 0 || win_h <= 0) return;
++    update_layout(win_w, win_h);
++    ensure_labels();
++
++    float alpha = (t.hud_mode == 1) ? 0.52f : 0.90f;
++    float border_px = fmaxf(2.0f, (float)win_h * 0.0038f);
++
++    kr_gl_screen_begin(win_w, win_h);
++
++    if (t.hud_mode != 2) {
++        /* Left analog thumbstick base + 4-way cardinal ticks + glowing thumb knob. */
++        float br = t.stick_r;
++        uint32_t ring_fill = with_alpha(t.stick_held ? 0x162438A8u : 0x0C142288u, alpha);
++        uint32_t ring_stroke = with_alpha(t.stick_held ? 0x7AD4FFFFu : 0xDCE8FFBCu, alpha);
++        kr_gl_screen_sdf(t.stick_base_x, t.stick_base_y, br, br, br, border_px * 1.15f, ring_fill, ring_stroke);
++
++        /* Subtle 4-way directional ticks inside the outer ring. */
++        uint32_t tick_col = with_alpha(0xE8F0FF88u, alpha);
++        float tick_off = br * 0.74f;
++        float tick_l = br * 0.12f, tick_t = fmaxf(2.0f, br * 0.032f);
++        kr_gl_screen_sdf(t.stick_base_x, t.stick_base_y - tick_off, tick_t, tick_l, tick_t, 0.0f, tick_col, 0u);
++        kr_gl_screen_sdf(t.stick_base_x, t.stick_base_y + tick_off, tick_t, tick_l, tick_t, 0.0f, tick_col, 0u);
++        kr_gl_screen_sdf(t.stick_base_x - tick_off, t.stick_base_y, tick_l, tick_t, tick_t, 0.0f, tick_col, 0u);
++        kr_gl_screen_sdf(t.stick_base_x + tick_off, t.stick_base_y, tick_l, tick_t, tick_t, 0.0f, tick_col, 0u);
++
++        float travel = br * 0.58f;
++        float kx = t.stick_base_x + t.stick_dx * travel;
++        float ky = t.stick_base_y + t.stick_dy * travel;
++        uint32_t knob_fill = with_alpha(t.stick_held ? 0x5CC8FFD8u : 0xDCE8FFA0u, alpha);
++        uint32_t knob_stroke = with_alpha(t.stick_held ? 0xFFFFFFFFu : 0xF0F6FFE0u, alpha);
++        kr_gl_screen_sdf(kx, ky, t.knob_r, t.knob_r, t.knob_r, border_px, knob_fill, knob_stroke);
++    }
++
++    /* Buttons (face cluster, shoulders, and top utility strip). */
++    for (int i = 0; i < BTN_COUNT; i++) {
++        const touch_btn *b = &t.btns[i];
++        if (!b->visible) continue;
++        if (t.hud_mode == 2 && i != BTN_HUD) continue;
++
++        int is_top = i >= BTN_START;
++        int lit = t.held[i] || (i == BTN_AUTOGAS && t.auto_gas);
++        float ba = (t.hud_mode == 2) ? 0.48f : (is_top ? alpha * 0.86f : alpha);
++        uint32_t fill = lit ? with_alpha((b->accent & 0xFFFFFF00u) | 0xC8u, ba)
++                            : with_alpha(is_top ? 0x0B1320A8u : 0x0D1626AAu, ba);
++        uint32_t stroke = lit ? with_alpha(0xFFFFFFFFu, ba)
++                              : with_alpha((b->accent & 0xFFFFFF00u) | (is_top ? 0xB8u : 0xE8u), ba);
++        kr_gl_screen_sdf(b->cx, b->cy, b->hw, b->hh, b->radius, border_px, fill, stroke);
++        draw_label(i, ba);
++    }
++
++    kr_gl_screen_end();
++}
+diff --git a/runtime/play/kr_touch.h b/runtime/play/kr_touch.h
+new file mode 100644
+index 0000000..7bc715b
+--- /dev/null
++++ b/runtime/play/kr_touch.h
+@@ -0,0 +1,45 @@
++/* Multi-touch virtual Dreamcast controller overlay for phones and tablets (e.g. Galaxy S24 Ultra).
++ *
++ * Renders directly onto the default framebuffer in physical window pixels (after kr_gl_present)
++ * so controls sit comfortably near the left/right edges on ultra-wide (19.5:9) displays, stay
++ * razor-sharp at native resolution, and never pollute the Dreamcast FBO or save states.
++ *
++ * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
++ */
++#ifndef KR_TOUCH_H
++#define KR_TOUCH_H
++
++#include "kr_input.h"
++
++#include <stdint.h>
++
++/* Edge-triggered utility actions requested from the top touch bar. */
++enum {
++    KR_TOUCH_ACT_SAVE = 1u << 0,
++    KR_TOUCH_ACT_LOAD = 1u << 1,
++    KR_TOUCH_ACT_DISC = 1u << 2,
++};
++
++/* Enable or disable the touch overlay (auto-enabled on Android; optional --touch on desktop). */
++void kr_touch_init(int enable, int allow_disc_button);
++int kr_touch_enabled(void);
++
++/* Normalized [0..1] finger events (from SDL_TouchFingerEvent or desktop --touch mouse preview). */
++void kr_touch_finger_down(int64_t finger_id, float nx, float ny, int win_w, int win_h);
++void kr_touch_finger_motion(int64_t finger_id, float nx, float ny, int win_w, int win_h);
++void kr_touch_finger_up(int64_t finger_id);
++void kr_touch_release_all(void);
++
++/* Auto-hide touch controls when a physical Bluetooth/USB gamepad is actively used. */
++void kr_touch_note_gamepad(void);
++
++/* Merge touched Dreamcast controls into Port A's frame state (after kr_input_ports). */
++void kr_touch_merge(kr_input_state *port_a);
++
++/* Consume any edge-triggered top-bar actions (KR_TOUCH_ACT_*). */
++unsigned kr_touch_take_actions(void);
++
++/* Draw the touch controller onto default framebuffer 0 at physical window size (win_w x win_h). */
++void kr_touch_draw(int win_w, int win_h);
++
++#endif
+diff --git a/runtime/src/kr_disc.c b/runtime/src/kr_disc.c
+index 4676aec..64c0157 100644
+--- a/runtime/src/kr_disc.c
++++ b/runtime/src/kr_disc.c
+@@ -70,6 +70,15 @@ static struct track {
+ } tracks[100];
+ static int n_tracks;
+ static int log_gdrom;
++static void *(*disc_open_hook)(const char *path);
++
++void kr_disc_set_open_hook(void *(*hook)(const char *path)) {
++    disc_open_hook = hook;
++}
++
++static int is_content_uri(const char *path) {
++    return path && !strncmp(path, "content://", 10);
++}
+ 
+ /* ---- files ------------------------------------------------------------------------------------ */
+ 
+@@ -639,7 +648,15 @@ static int open_chd(const char *path, struct track *list, int *count) {
+ #else
+     struct image *im = &pending_image;
+     image_close(im);
+-    if (!(im->handle = open_file(path, "rb"))) { perror(path); return 0; }
++    if (is_content_uri(path)) {
++        if (!disc_open_hook || !(im->handle = (FILE *)disc_open_hook(path))) {
++            fprintf(stderr, "katana-recomp: %s: cannot open content URI\n", path);
++            return 0;
++        }
++    } else if (!(im->handle = open_file(path, "rb"))) {
++        perror(path);
++        return 0;
++    }
+     chd_error err = chd_open_file(im->handle, CHD_OPEN_READ, NULL, &im->chd);
+     if (err != CHDERR_NONE) {
+         fprintf(stderr, "katana-recomp: %s: %s\n", path, chd_error_string(err));
+@@ -710,8 +727,9 @@ int kr_disc_open(const char *path) {
+     struct track pending[99];
+     int count = 0;
+     memset(pending, 0, sizeof pending);
+-    const char *form = ends_with(path, ".chd") ? "CHD image" : ends_with(path, ".gdi") ? "GDI image" : "folder";
+-    int ok = ends_with(path, ".chd") ? open_chd(path, pending, &count)
++    int chd = ends_with(path, ".chd") || is_content_uri(path);
++    const char *form = chd ? "CHD image" : ends_with(path, ".gdi") ? "GDI image" : "folder";
++    int ok = chd ? open_chd(path, pending, &count)
+            : ends_with(path, ".gdi") ? open_gdi(path, pending, &count)
+            : open_folder(path, pending, &count);
+     if (!ok) {
+-- 
+2.53.0
+
