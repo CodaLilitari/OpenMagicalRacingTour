@@ -58,38 +58,51 @@ def read_route(path):
     return route
 
 
-def play(route, args):
+def drive(session, route, *, folder=None, checkpoint=None):
+    """Run from boot to the end or through one numbered shot. Keep the session open."""
     same, different, active, peaks = 0, [], 0, set()
     telemetry = hashlib.sha256()
     target = route["name"]
+    state = session.state()
+    require(state["frame"] == 1, "unexpected initial frame")
+    if checkpoint is not None:
+        checked(checkpoint, 1, sum(len(event) == 4 for event in route["events"]))
+    for event in route["events"]:
+        if len(event) == 3:
+            prev = state["frame"]
+            state = session.step(*event)
+            require(state["frame"] == prev + event[0], "player advanced by an unexpected number of frames")
+            game = state["game"]
+            if game.get("active"):
+                active += 1
+                peaks.add(game["course"])
+                telemetry.update(json.dumps([state["frame"], state["renders"], game],
+                                            sort_keys=True, separators=(",", ":")).encode("ascii") + b"\n")
+        else:
+            state, frame = session.shot()
+            _, f, r, expected = event
+            require((state["frame"], state["renders"]) == (f, r), f"{target} diverged at frame {f}")
+            if file_hash(frame) == expected:
+                same += 1
+            else:
+                different.append(f)
+            if folder is not None:
+                (folder / f"frame-{f:06d}.ppm").write_bytes(frame.read_bytes())
+            if checkpoint == same + len(different):
+                break
+    return state, {"name": target, "images_equal": same, "images_changed": different,
+                   "samples": active, "race_sha256": telemetry.hexdigest(), "courses": sorted(peaks)}
+
+
+def play(route, args):
+    target = route["name"]
+    folder = None
     if args.keep_frames:
         folder = external_folder(args.keep_frames) / target
         folder.mkdir(exist_ok=False)
     with Driver(args.player, args.disc, args.scratch, card=bool(route["card"]), coach=args.coach,
                 pack=args.textures, wide=args.wide, scale=args.scale, msaa=args.msaa) as session:
-        state = session.state()
-        require(state["frame"] == 1, "unexpected initial frame")
-        for event in route["events"]:
-            if len(event) == 3:
-                prev = state["frame"]
-                state = session.step(*event)
-                require(state["frame"] == prev + event[0], "player advanced by an unexpected number of frames")
-                game = state["game"]
-                if game.get("active"):
-                    active += 1
-                    peaks.add(game["course"])
-                    telemetry.update(json.dumps([state["frame"], state["renders"], game],
-                                                sort_keys=True, separators=(",", ":")).encode("ascii") + b"\n")
-            else:
-                state, frame = session.shot()
-                _, f, r, expected = event
-                require((state["frame"], state["renders"]) == (f, r), f"{target} diverged at frame {f}")
-                if file_hash(frame) == expected:
-                    same += 1
-                else:
-                    different.append(f)
-                if args.keep_frames:
-                    (folder / f"frame-{f:06d}.ppm").write_bytes(frame.read_bytes())
+        _, results = drive(session, route, folder=folder)
         log = session.finish()
         if route["card"]:
             require(file_hash(session.unit / "A1.bin") == route["card"], f"{target} VMU result changed")
@@ -97,13 +110,13 @@ def play(route, args):
     require(counts and list(map(int, counts[-1])) == route["summary"], f"{target} render totals changed")
     levels = [s.lower() for s in re.findall(r'files: open "([^"]+)\.ddc"', log, re.I)]
     require(route["level"] in levels, f"{target} expected course did not load")
-    require(active > 0 and len(peaks) == 1, f"{target} missing or ambiguous race telemetry")
+    peaks = results.pop("courses")
+    require(results["samples"] > 0 and len(peaks) == 1, f"{target} missing or ambiguous race telemetry")
     pack = PACK.findall(log)
     if args.textures:
         require(pack and int(pack[-1][0]) and not int(pack[-1][2]), "no pack use or failed texture reads")
-    return {"name": target, "summary": route["summary"], "images_equal": same, "images_changed": different,
-            "card_sha256": route["card"], "samples": active, "course": peaks.pop(),
-            "race_sha256": telemetry.hexdigest(), "pack": list(map(int, pack[-1])) if pack else None}
+    return {**results, "summary": route["summary"], "card_sha256": route["card"], "course": peaks[0],
+            "pack": list(map(int, pack[-1])) if pack else None}
 
 
 def main():

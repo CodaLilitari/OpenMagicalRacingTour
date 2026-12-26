@@ -116,7 +116,9 @@ class RunnerPaths(unittest.TestCase):
                 log = check_saves.run(Path(sys.executable), boot, tracks, units, 1, "")
                 self.assertIn("cycle target at virtual cycle ok", log)
                 exe = Path(sys.executable)
-                with patch.dict(os.environ, {"PATH": str(exe.parent) + os.pathsep + os.environ["PATH"]}):
+                # Keep the native process environment intact, including empty variables on Windows.
+                expanded = dict(os.environ, PATH=str(exe.parent) + os.pathsep + os.environ["PATH"])
+                with patch.object(os, "environ", expanded):
                     log = check_saves.run(exe.name, boot, tracks, units, 1, "")
                 self.assertIn("cycle target at virtual cycle ok", log)
             finally:
