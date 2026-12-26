@@ -33,12 +33,17 @@ def make_slot(initials=b"bcd", char_id=2, sfx=100, music=60, voice=80, active=Tr
     slot = bytearray(512)
     if not active:
         return bytes(slot)
-    struct.pack_into("<HH", slot, 0, 1, 0x5F62)
+    struct.pack_into("<H", slot, 0, 1)
+    struct.pack_into("<I", slot, 4, 9)
     slot[0x10:0x14] = bytes([sfx, music, voice, 0x0F])
     slot[0x15] = char_id
     struct.pack_into("<I", slot, 0x18, check_saves.SLOT_MAGIC)
     slot[0x1C:0x1C + len(initials)] = initials
-    struct.pack_into("<I", slot, 0x28 + 5 * 32 + 28, 3)  # Big Thunder Mountain unlocked
+    struct.pack_into("<I", slot, 0x20, 1 << 7)
+    struct.pack_into("<I", slot, 0x24 + 6 * 32, 3)  # Initial status at index 6.
+    struct.pack_into("<I", slot, 0x1C4, 0x4021)
+    checksum = sum(b if b < 128 else b - 256 for b in slot[4:460]) & 0xffff
+    struct.pack_into("<H", slot, 2, checksum)
     return bytes(slot)
 
 
@@ -130,9 +135,54 @@ class ReadUnit(unittest.TestCase):
         self.assertEqual(s0["initials"], "bcd")
         self.assertEqual(s0["char_id"], 2)
         self.assertEqual((s0["sfx"], s0["music"], s0["voice"]), (100, 60, 80))
-        self.assertEqual(s0["track_flags"][5], 3)
+        self.assertEqual(s0["unlocked_mask"], 1 << 7)
+        self.assertEqual(s0["track_flags"], [0] * 6 + [3] + [0] * 6)
+        self.assertEqual(s0["progress_flags"], 0x4021)
         self.assertFalse(save["slots"][1]["active"])
         self.assertFalse(save["slots"][2]["active"])
+
+    def test_earned_times_and_track_flags_are_separate(self):
+        slot = bytearray(make_slot())
+        slot[0x14] = 5
+        slot[0x104:0x108] = bytes([1, 0, 0, 8])
+        slot[0x108:0x10F] = b"aaa\0\x04\x21\x09"
+        slot[0x11D:0x124] = b"aaa\0\x01\x16\x07"
+        slot[0x1BD:0x1C4] = b"xyz\0\x63\x3b\x09"
+        struct.pack_into("<H", slot, 2, sum(struct.unpack_from("<456b", slot, 4)) & 0xffff)
+        result = check_saves.parse_slot(slot)
+        self.assertEqual(result["completion_percent"], 5)
+        self.assertEqual(result["track_flags"][7], 0x08000001)
+        self.assertEqual(result["best_times"][7]["races"][0], {"initials": "aaa", "time": "4:33.9"})
+        self.assertEqual(result["best_times"][7]["lap"]["time"], "1:22.7")
+        self.assertEqual(result["best_times"][12]["lap"], {"initials": "xyz", "time": "99:59.9"})
+        self.assertEqual(result["progress_flags"], 0x4021)
+        self.assertNotEqual(result["progress_sha256"], check_saves.parse_slot(make_slot())["progress_sha256"])
+
+    def test_slot_checksum_and_token(self):
+        for offset in (2, 0x10, 459):
+            slot = bytearray(make_slot())
+            slot[offset] ^= 1
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                check_saves.parse_slot(slot)
+        slot = bytearray(make_slot())
+        slot[0x1C8] = 1
+        struct.pack_into("<H", slot, 2, sum(struct.unpack_from("<456b", slot, 4)) & 0xffff)
+        with self.assertRaisesRegex(ValueError, "token"):
+            check_saves.parse_slot(slot)
+        slot = bytearray(make_slot())
+        slot[460] = 255  # unused padding
+        self.assertTrue(check_saves.parse_slot(slot)["active"])
+
+    def test_reload_needs_correct_file_and_applied_game_values(self):
+        load = "backup: drive 0 load WDWORLDQ_MRT 0 blocks -> 00000000\n"
+        applied = "mrt: loaded options sfx=70 music=47 voice=80 character=2\n"
+        slot = check_saves.parse_slot(make_slot(sfx=70, music=47))
+        check_saves.verify_native_reload(load + applied, slot)
+        for bad in (load, load + applied.replace("47", "60"), load.replace("0 load", "1 load") + applied,
+                    load.replace("MRT", "BAD") + applied, load.replace("00000000", "00000001") + applied,
+                    load + applied + load.replace("load", "save")):
+            with self.assertRaises(ValueError):
+                check_saves.verify_native_reload(bad, slot)
 
     def test_rejects_corrupt_or_wrong_units(self):
         boot = fake_boot()

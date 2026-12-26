@@ -22,11 +22,11 @@ The built-in multi-touch controller (`kr_touch.c`) renders directly onto the ful
 - **Upper shoulders**: `R HOP` (Right Trigger — hop / powerslide) and `L` (Left Trigger).
 - **Top utility bar**:
   - `START` — Pause / skip intro
-  - `GAS` — Optional auto-accelerate toggle (automatically pauses while `B` brake is held)
+  - `GAS` toggles auto-acceleration. Touch braking suspends it. Gamepad takeover and input release cancel the latch.
   - `SAVE` / `LOAD` — Quick save-state / quick load-state (`states/quick.state`)
   - `DISC` — Re-open Android's file picker to point `disc.txt` at a different `.chd`
   - `HUD` — Cycle touch opacity (Normal → Dim → Minimal restore pill)
-- **Bluetooth / USB-C controllers**: Work automatically via SDL3 `SDL_Gamepad`. Touch controls auto-hide on the first gamepad input and reappear immediately if you tap the screen.
+- SDL3 routes Bluetooth or USB-C gamepad input. Patches `0005` and `0007` release held touches, pending actions and auto-gas when a button is pressed or either stick or trigger reaches the takeover threshold. Combined brake input suppresses auto-gas. Tap the display to restore the overlay.
 - **Desktop preview**: Pass `--touch` (or `KR_TOUCH=1`) to desktop `kr_play` to preview and click-test the touch layout on Linux/Windows/macOS.
 
 ## Building your private APK
@@ -47,6 +47,8 @@ python3 tools/package_android.py \
 
 This writes a private, locally signed `OpenMagicalRacingTour-arm64.apk` (APK Signature Scheme v2/v3) **outside any Git checkout** (`--install` also runs `adb install -r` if a device is connected).
 
+`--keep-build` retains the verified toolkit and boot image in `.android-build-work`. Each invocation stores its compiled objects, Java classes and package intermediates in a new `run-*` subfolder so that a mode change cannot pull in old files. Choose a fresh output if the toolkit or patches change. Use `-j 1` to limit compilation to one worker on a resource-constrained host.
+
 ### Converting your disc to a single-file `.chd`
 
 Single-file `.chd` images compress the 19-track GD-ROM (~1.2 GB) into one ~526 MB file that Android's document picker opens cleanly with zero copying.
@@ -61,7 +63,9 @@ Single-file `.chd` images compress the 19-track GD-ROM (~1.2 GB) into one ~526 M
 3. On first launch, tap your `MagicalRacingTour.chd` in Android's file picker (or drop it into `Android/data/io.github.codalilitari.openmagicalracingtour/files/disc/`).
 4. VMU saves (`saves/A1.bin`), quick states (`states/`), optional `options.txt` (default `--wide --scale 2`), optional Windows `textures/`, and `last-run.log` live in `Android/data/io.github.codalilitari.openmagicalracingtour/files/`.
 
-## What was tested (and what has not been tested yet)
+## Validation
+
+The [current record](validation.md) covers the updated package and controller checks. The earlier desktop and Android build results follow.
 
 - **Tested**:
   - OpenGL ES 3.0 live renderer (`-DKR_GLES=1` on Linux Mesa OpenGL ES 3.2): 4/4 GPU vs CPU parity checks pass at `99.9896%`–`99.9964%` (`menus_options`, `adventure_start`, `response_accel`, `multiplayer_2p`), matching desktop OpenGL 3.3 Core, plus `state_roundtrip` exact match and single-file `.chd` boot + Blizzard Beach gameplay.

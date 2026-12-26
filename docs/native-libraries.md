@@ -2,7 +2,7 @@
 
 OpenMagicalRacingTour replaces all seven Dreamcast SDK and middleware library families from [docs/library-boundary.md](library-boundary.md) with clean-room C implementations in `native/`, backed by `katana-recomp`'s `native` runtime services (`kr_backup.h`, `kr_files.h`, `kr_maple.h`, `kr_voice.h`, `kr_mixer.h`, `kr_film.h`, `kr_picture.h`, `kr_console.h`).
 
-[tools/build_dc.py](../tools/build_dc.py) enables all seven verified native library families (plus ported C game routines in `port/`) by default; pass `--baseline` to build the raw recompiled Dreamcast libraries for side-by-side comparison.
+[tools/build_dc.py](../tools/build_dc.py) enables the seven native library families and the C game routines by default. Use `--baseline` for the raw recompiled libraries and game routines. [Validation notes](validation.md) distinguish the original measurements from the later audio retest.
 
 ---
 
@@ -10,14 +10,14 @@ OpenMagicalRacingTour replaces all seven Dreamcast SDK and middleware library fa
 
 | Phase | Family | Override table | Implementation | Replaced entries | Retired Dreamcast hardware / middleware | Verification status |
 | --- | --- | --- | --- | ---: | --- | --- |
-| 1 | Saves (Shinobi `bu*`) | [backup-us-v1.001.csv](../native/backup-us-v1.001.csv) | [mrt_backup.c](../native/mrt_backup.c) | 18 | Maple VMU storage DMA frames, Flash VMU protocol | **Verified**: `check_saves.py --native` 3/3 (create, overwrite, reload; 0 bus storage frames) |
-| 2 | Files & CDDA (Shinobi `gdFs*`) | [files-us-v1.001.csv](../native/files-us-v1.001.csv) | [mrt_files.c](../native/mrt_files.c) | 40 | GD-ROM BIOS syscalls (`0x8C0000BC`), sector-read polling | **Verified**: all 13 `--follow --native` reference cases load `.DDC`/`.SFD`/`.KAT`/`.STR` + 16/16 CDDA tracks |
-| 3 | Controllers (Shinobi `pd*`) | [maple-us-v1.001.csv](../native/maple-us-v1.001.csv) | [mrt_maple.c](../native/mrt_maple.c) | 16 | Maple bus DMA controller polling, `0xA05F6Cxx` | **Verified**: 1P/2P scripted runs (`multiplayer_2p`), control divergence (`response_check`), 32-slot service pump |
+| 1 | Saves (Shinobi `bu*`) | [backup-us-v1.001.csv](../native/backup-us-v1.001.csv) | [mrt_backup.c](../native/mrt_backup.c) | 16 | Maple VMU storage DMA frames, Flash VMU protocol | **Verified**: `check_saves.py --native` 3/3 (create, overwrite, reload; 0 bus storage frames) |
+| 2 | Files & CDDA (Shinobi `gdFs*`) | [files-us-v1.001.csv](../native/files-us-v1.001.csv) | [mrt_files.c](../native/mrt_files.c) | 42 | GD-ROM BIOS syscalls (`0x8C0000BC`), sector-read polling | **Verified**: all 13 `--follow --native` reference cases load `.DDC`/`.SFD`/`.KAT`/`.STR` + 16/16 CDDA tracks |
+| 3 | Controllers (Shinobi `pd*`) | [maple-us-v1.001.csv](../native/maple-us-v1.001.csv) | [mrt_maple.c](../native/mrt_maple.c) | 14 | Maple bus DMA controller polling, `0xA05F6Cxx` | **Verified**: 1P/2P scripted runs (`multiplayer_2p`), control divergence (`response_check`), 32-slot service pump |
 | 4 | Audio64 (`ac*` low-level seam) | [sound-us-v1.001.csv](../native/sound-us-v1.001.csv) | [mrt_sound.c](../native/mrt_sound.c) | 18 | `AUDIO64.DRV` ARM7 driver, AICA MMIO/command ring, AICA IRQ `0xB20`, G2 DMA | **Verified**: SFX, 4-bit DISDL volume, relative pitch `0x98`, master volume `0x81`, ADPCM voice-end & `.STR` streaming callbacks (`0x8C0D2560`, `0x8C0D4160`) |
 | 5 | Movies (CRI Sofdec `mwPly*` + Sega `sd*`) | [movies-us-v1.001.csv](../native/movies-us-v1.001.csv) | [mrt_movies.c](../native/mrt_movies.c) | 24 | CRI Sofdec, `syThrd` worker threads, YUV HW converter, Sega `sd*`, `MANATEE2.DRV`, G2 DMA ch0 | **Verified**: `VLOGO.SFD` & `VINTRO.SFD` MPEG-1 + resampled ADX audio via `kr_film.h` + `kr_mixer_set_preclip`; visually compared frame-for-frame |
 | 6 | Graphics (Kamui2) | [graphics-us-v1.001.csv](../native/graphics-us-v1.001.csv) | [mrt_graphics.c](../native/mrt_graphics.c) | 25 | Kamui2 PVR/TA registers, CH2 TA DMA, object lists, region arrays | **Verified**: `kr_picture.h` submission, 6 MiB coalescing VRAM allocator, 5 guest-RAM TA list slices compatible with `0x8C066D00` HUD text SQ writer; `gpu:menus_options` 99.9899% parity (`kr_play` OpenGL vs CPU) |
 | 7 | Console (Shinobi `sy*` + TMU1) | [console-us-v1.001.csv](../native/console-us-v1.001.csv) | [mrt_console.c](../native/mrt_console.c) | 25 | SH-4 VBR interrupts, Holly IRQ masks, TMU1/TMU2 registers, RTC MMIO, FlashROM BIOS, G2 DMA suspend/resume | **Verified**: `kr_events_to` VBLANK + EOR dispatch, 0 interrupts across all 7 boundary scenarios |
-| **Total** | | **7 CSV tables** | **7 C files** | **166** | | **15/15 `check_cases.py --follow --native`, 3/3 `check_saves.py --native`, `state_roundtrip` exact match** |
+| **Total** | | **7 CSV tables** | **7 C files** | **164** | | Counts exclude headers. Two console entries also cover statically reached game routines. |
 
 ---
 

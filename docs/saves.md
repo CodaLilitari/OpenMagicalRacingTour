@@ -38,13 +38,24 @@ Each of the three save slots shown in `CHOOSE A FILE TO SAVE YOUR PROGRESS` / `C
 | --- | ---: | --- |
 | `+0x0000` | 2 | Active flag (`0x0001`) |
 | `+0x0002` | 2 | Slot checksum (updates whenever options/progress change) |
-| `+0x0004` | 4 | Save counter / stamp (`0x00000009` on initial create) |
-| `+0x000C` | 4 | Format/profile marker (`0x00005466`, mirrored at `+0x01C8`) |
-| `+0x0010` | 4 | Options bytes: `[SFX, Music, Voice, flags]` (default `[100, 60, 80, 0x0F]`; updated to `[70, 47, 80, 0x0F]` after lowering Sound twice and Music once in Options) |
+| `+0x0004` | 4 | Save version (`9`) |
+| `+0x0008` | 4 | Slot index |
+| `+0x000C` | 4 | Random token, copied to `+0x01C8` and compared on load |
+| `+0x0010` | 4 | SFX, music, voice, rumble mask. Default `[100, 60, 80, 0x0F]`. Lowering Sound twice and Music once yields `[70, 47, 80, 0x0F]`. |
+| `+0x0014` | 1 | Adventure completion percentage |
 | `+0x0015` | 1 | Selected character ID (`2` = Amanda Sparkle, visually verified on Big Thunder Mountain starting grid after Load Game) |
 | `+0x0018` | 4 | Slot magic `0xABACABCD` |
 | `+0x001C` | 4 | Null-terminated 3-letter player initials (e.g. `"bcd\0"`) |
-| `+0x0028` | 416 | **13 tracks × 32 bytes**: four 7-byte Best Times entries (`char initials[4]`, `uint8_t cs, sec, min`, initialized to `"aaa\0"` + `9:59.99`) followed by a 4-byte track unlock/trophy bitfield (`track 5` = Big Thunder Mountain starts unlocked at `0x00000003`) |
+| `+0x0020` | 4 | Unlocked-track mask (`0x80` in the new profile) |
+| `+0x0024` | 416 | Thirteen 32-byte track records, each with four bytes of status and counters, three seven-byte race records and one seven-byte best lap |
+| `+0x01C4` | 4 | Global progress bits |
+| `+0x01C8` | 4 | Duplicate of the token from `+0x000C` |
+
+[Kart](../port/kart.c) returns a 424-byte region starting at `kt + 0x28C`. [The card writer](../port/mcard.c) copies it to slot offsets `0x20..0x1C7`. For zero-based track index `i`, read the status at `0x24 + 32*i`, the race entries at `0x28 + 32*i` plus 0, 7 and 14, and the lap at `0x3D + 32*i`. Each time entry holds four bytes of initials including the terminator, followed by minutes, seconds and tenths. The initial time is `99:59.9`. Index 6 starts with status 3 and is excluded from the ordinary track status count in `0x8C08CF80`.
+
+In a three-lap Adventure run on Big Thunder Mountain, index 7 contained `04 21 09` and `01 16 07` (hex). These match the on-screen race time of 4:33.9 and best lap of 1:22.7. The finish was second place, with completion still at 0%. The initial and updated options survived fresh-process loads. The 424-byte progress region was identical after changing only the options, saving and loading again. A separate first-place run recorded 4:02.5 and a 1:14.7 best lap. The slot showed 5% and an unlocked-track mask of `0x184`. A fresh player entered Dinosaur, and another player entered Blizzard Beach from the save with updated audio settings. Both loads left the test card unchanged.
+
+The next save after opening the map changed one progress byte at `0x1C5`. The final word went from `0x4061` to `0xC261`, both with and without an options change. [The park map](../port/parkmap.c) checks the newly accessible entries and marks bits `i + 7` for its reveal effects. Entries 2 and 8 account for the two new bits. All thirteen track records and the unlocked-track mask stayed unchanged. See [the validation notes](validation.md).
 
 ## Game Memory Card Stack (SH-4 Addresses)
 
@@ -69,4 +80,4 @@ python3 -B tools/check_saves.py PATH/kr_headless PATH/1ST_READ.BIN PATH/tracks
 
 `kr_play --memory` was also verified end-to-end with the same Phase 1 and Phase 3 inputs (`--unthrottled --mute --frames`), producing the exact same `A1.bin` (`457b5bec…`) byte for byte, displaying `GAME SAVED` in Process 1 and `BCD 0% / CHOOSE A FILE TO LOAD` in Process 2, and leaving `A1.bin` unchanged on reload.
 
-Pass `--native` to `tools/check_saves.py` once Lane E wires Katana's native `kr_backup` replacement to assert zero storage frames cross the Maple bus while producing the same unit. Synthetic unit tests in [`tests/test_saves.py`](../tests/test_saves.py) test the parser and log checks without any disc or game files.
+Use `--native` with the combined build. The check verifies the inner slot checksum, version and duplicated random token, checks backup operations on the expected memory unit, then starts a third process to reload the file. With `KR_LOG_BACKUP` enabled, the game records the applied settings and character after a successful load. The checker compares those values against the overwritten slot and requires the entire `A1.bin` to remain unchanged during read-only reload. [Parser and corruption tests](../tests/test_saves.py) use synthetic data.

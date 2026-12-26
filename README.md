@@ -1,25 +1,39 @@
 # OpenMagicalRacingTour
 
-**Walt Disney World Quest: Magical Racing Tour** (Crystal Dynamics and Eidos, 2000) came out for PlayStation, Dreamcast and Windows. This project studies all three and aims for a native PC port of the best one, the Dreamcast version. It follows [OpenDemolition](https://github.com/CodaLilitari/OpenDemolition) and [OpenMKGold](https://github.com/CodaLilitari/OpenMKGold): the game's own code, native replacements for the console's libraries, and your own disc for the data.
+Play **Walt Disney World Quest: Magical Racing Tour** on Windows or Linux using your own Dreamcast US V1.001 disc. This native port brings together Vespera’s C port and library replacements, Red’s early disc research and boot work, and [katana-recomp](https://github.com/CodaLilitari/katana-recomp).
 
-> [!NOTE]
-> **Playable on Linux (and packageable for Android `arm64-v8a`) from your own Dreamcast US V1.001 disc.** All seven Dreamcast SDK / CRI / Audio64 library families ([`native/`](native/)) and **100% of reached Dreamcast game code** (1,425 / 1,425 reached routines + 16 runtime-entered routines in [`port/`](port/)) are ported in C and run in an SDL3/OpenGL (or OpenGL ES 3.0 on Android) window with sound, all 16 CD-DA music tracks, VMU saves, higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 player split-screen, keyboard/gamepad bindings, multi-touch controls on Android, and an optional uncompressed Windows texture pack. All 13/13 playable tracks (10 circuits and 3 arenas) have been driven to completion on Linux; native Windows host builds, physical Android hardware runs, hardware GPU pacing, physical gamepads, and human speaker listening have not been tested yet. See [docs/play.md](docs/play.md) and [docs/android.md](docs/android.md).
+## Get racing
 
-## Quick start (build and play)
+**[Download Windows Full for x64](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-windows-x64-full.zip)** · [All downloads and SHA-256 checksums](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/tag/v0.1.0) · [Player guide](docs/play.md)
 
-You need your own **Dreamcast USA V1.001** disc image (`.gdi` or `.chd`), Python 3.10+, Git, GCC or Clang, SDL3 development files, and an OpenGL 3.3+ display:
+1. Extract the full ZIP to a short writable path outside Git, for example `D:\Games\TourSetup`. Open **Setup.exe**. The included compiler, Python runtime and libraries work offline.
+2. Drop in your Dreamcast **US V1.001** CHD or GDI with its track files. If you own the UK Windows disc, drop in its ISO or `LEVEL.PKR` too. **Best detail** selects 334 larger, closely matched textures. Keeping the original Dreamcast artwork is always an option.
+3. Choose **Set up & play**. Setup verifies and extracts 19 tracks, builds a private player, then remembers it. Next time choose **Play**. Add a Windows pack later without rebuilding or touching your saves.
+
+![One-time setup window with a Dreamcast image and the optional UK Windows artwork selected](docs/screenshots/setup.png)
+
+Press **Enter** to skip the intro, **Space** to accelerate, **Left Shift** to brake and **E** to hop. The [settings screen](docs/screenshots/setup-settings.png) offers classic 4:3 or wide, resolution scale, MSAA, fullscreen, up to four local players and an optional solo practice coach. The [ready screen](docs/screenshots/setup-ready.png) lets you switch installed artwork and check your files.
+
+The [Windows recompilation lab](https://github.com/CodaLilitari/wdwracing-recomp) separately studies the original UK PC executable with [sp00nznet/pcrecomp](https://github.com/sp00nznet/pcrecomp). Playable Windows builds here run the Dreamcast game. The [Android ARM64 build](docs/android.md) is a private build from your own disc and still needs a device test.
+
+## Source builds and replays
+
+Use the [source bundle with the patched toolkit](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-source.zip) or a recursive clone. GitHub’s automatic source archives omit submodule contents. For Linux, install Python 3.10+, GCC or Clang, SDL3 development files, pkg-config, an OpenGL 3.3 display and Tk for the optional setup window. CHD extraction also uses libFLAC.
 
 ```sh
 git clone --recursive https://github.com/CodaLilitari/OpenMagicalRacingTour
 cd OpenMagicalRacingTour
-python3 -m unittest discover -s tests
-
-# One-command player build (writes a self-contained player folder OUTSIDE Git)
-python3 tools/package_player.py /path/to/game.gdi /path/to/omrt-player --cc gcc -j 4
-/path/to/omrt-player/OpenMagicalRacingTour
+python3 -B Setup.pyw
+# Or use the command line and a fresh private folder
+python3 -B tools/setup_player.py /path/to/game.chd /path/to/player --cc gcc
+/path/to/player/play.sh
 ```
 
-Add `--win-iso /path/to/WDWQMRT_UK.ISO` to build and enable the optional uncompressed Windows texture pack from your own Windows disc, `--wide --scale 2 --msaa 4` for 16:9 widescreen with 4× MSAA, or `--players 2` / `3` / `4` for split-screen bindings. See [docs/play.md](docs/play.md) for options, controls, and caveats.
+The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons, practice display and local MCP tools. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
+
+The seven [native library tables](docs/native-libraries.md) cover 164 addresses. The project maps all 1,425 statically reached game routines. Two are in the console table. The other 1,423 and 16 additional indirect entries make up [the 1,439 routines in `port/`](docs/port.md). Archived comparisons directly exercised 973 of those routines.
+
+[Release contents](docs/release.md) · [Changes](CHANGELOG.md)
 
 ## Screenshots
 
@@ -62,7 +76,7 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 - [docs/findings.md](docs/findings.md): the three discs, how their art compares, what is known about the code, and the file formats
 - [docs/formats.md](docs/formats.md): binary specifications for archives, levels, animations, splines, signals, textures, and sound formats
 - [docs/symbols.md](docs/symbols.md): evidence-backed symbol tables (`symbols/`) for Dreamcast, PlayStation, and Windows
-- [docs/port.md](docs/port.md): C port of 100% of reached Dreamcast game code (`port/`, 1,439 routines verified against original)
+- [docs/port.md](docs/port.md) describes the C mappings and measured routine coverage.
 - [docs/native-libraries.md](docs/native-libraries.md): clean-room native replacements for all 7 Dreamcast SDK / CRI / Audio64 libraries (`native/`)
 - [docs/library-boundary.md](docs/library-boundary.md): Dreamcast `1ST_READ.BIN` library boundary tables, runtime profile, hardware accesses, callbacks, and native replacement plan
 - [docs/handoff.md](docs/handoff.md): where the work stands, test receipts, and open decisions

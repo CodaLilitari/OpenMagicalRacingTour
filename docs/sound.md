@@ -1,6 +1,18 @@
 # Sound
 
-*Status: Lane B verified (24 December 2026) with patches `0001`–`0003`. Zero unhandled sound driver requests across boot, FMVs, menus, and racing. Listening so far is AI audio inspection + quantitative waveform/FFT analysis; human speaker listening and real Dreamcast comparison remain open.*
+## Native gameplay sound, 26 December 2026
+
+The movie driver shut down while the alternate DMA handler still pointed at its old registration. The second install at roughly 5.88 seconds returned zero. The native shutdown routine in [mrt_sound.c](../native/mrt_sound.c) now clears that registration. The next installation succeeds, and the gameplay driver starts mixing again.
+
+In the same 50-second `response_accel` run, the old mixer was silent from second six onwards. After the fix, each channel had more than 130,000 of 132,300 samples with an absolute magnitude of at least 64 in the final three seconds. The native checks now examine the end of the mix. They cannot establish how it sounds over speakers, or agreement with a Dreamcast. See [validation](validation.md).
+
+## Playback queue
+
+The gameplay mixer and the output device are separate. In the first-place Adventure replay, the meter found activity in both channels for every one-second interval from the intro through the winning save, excluding three silent seconds at startup. Identical activity counts came from the independent headless run. A paced Windows trial can still run out of queued sound because the device consumes samples while the game loads a scene. In the lower-overhead CHD trial the queue restarted ten times, all outside the timed race. Two trials with the extracted tracks needed one restart during the race and zero across the repeat. See [the timing table](validation.md#paced-windows-playback) for the settings and controls.
+
+## Earlier baseline
+
+Lane B was checked on 24 December 2026 with patches `0001` through `0003`. Those checks recorded zero unhandled sound driver requests across boot, FMVs, menus and racing. The following request and waveform analysis describes that earlier baseline.
 
 *Walt Disney World Quest: Magical Racing Tour* (US V1.001, `T36804N`) switches between two ARM sound drivers on the Dreamcast:
 

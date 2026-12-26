@@ -359,9 +359,13 @@ class TestWinTextures(unittest.TestCase):
         self.assertIsNone(wt.convert_windows_for_dreamcast(slot_tw, dc_tw_rgba, we_same))
 
     def test_synthetic_iso9660_pkr_end_to_end_and_git_refusal(self):
-        # Refusal inside git checkout:
-        with self.assertRaises(wt.PackError):
-            wt.outside_checkouts(ROOT / "should-not-be-created")
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder)
+            (checkout / ".git").write_text("gitdir: ignored")
+            target = checkout / "private" / "textures"
+            with self.assertRaisesRegex(wt.PackError, "Git checkout"):
+                wt.outside_checkouts(target)
+            self.assertFalse(target.parent.exists())
 
         # Build synthetic DC folder (TESTLVL.DDC + TESTLVL.VDC) with shifted index (DC 0 -> WIN 1)
         # and synthetic Windows ISO containing LEVEL.PKR (TESTLVL.DFX + TESTLVL.VD3)!
@@ -515,8 +519,13 @@ class TestPackagePlayer(unittest.TestCase):
         self.assertIn("enabled (textures/)", text)
         self.assertIn("saves/A1.bin", text)
 
-        with self.assertRaises(pkg.PackageError):
-            pkg.outside_checkouts(ROOT / "player-inside-git")
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder)
+            (checkout / ".git").mkdir()
+            target = checkout / "player-inside-git"
+            with self.assertRaisesRegex(pkg.PackageError, "Git checkout"):
+                pkg.outside_checkouts(target)
+            self.assertFalse(target.exists())
 
 
 if __name__ == "__main__":

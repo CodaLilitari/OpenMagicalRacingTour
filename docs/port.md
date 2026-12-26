@@ -6,11 +6,11 @@ This document covers OpenMagicalRacingTour's clean-room C port of the Dreamcast 
 
 Crystal Dynamics / Prolific Publishing's GCC-compiled game code occupies `0x8C05C6A0`–`0x8C0DAD20` inside `1ST_READ.BIN`. Static reachability analysis (`python3 -B tools/mrt_port.py map`) partitions that range into **1,425 reached routines** (`434,800` SH-4 bytes) and **350 unreached routines** (`82,960` bytes, dead code or indirect-only tables).
 
-**100% of reached game code (1,425 / 1,425 routines, 434,800 / 434,800 bytes) plus all 16 dynamically entered routines observed at runtime are now ported in C:**
+**All 1,425 statically reached entries have C mappings.** The tables also include 16 indirect entries that were observed at runtime. The counts below describe mappings. Direct comparison coverage is reported separately.
 
-- **1,423 reached routines** (`434,704` bytes, `99.98%`) + **16 runtime-entered indirect routines** = **1,439 routines** in [`port/`](../port) ([`native/port-us-v1.001.csv`](../native/port-us-v1.001.csv), `57,232` lines across 38 C files).
+- [The port table](../native/port-us-v1.001.csv) maps 1,423 statically reached routines (434,704 SH-4 bytes) plus 16 indirect entries to 1,439 routines in [`port/`](../port).
 - **2 reached routines** (`96` bytes, `0.02%`) replaced directly by [`native/console-us-v1.001.csv`](../native/console-us-v1.001.csv).
-- **166 library routines** across all seven Dreamcast SDK / CRI / Audio64 families replaced in [`native/`](../native) ([docs/native-libraries.md](native-libraries.md), `2,333` lines across 7 C files).
+- The seven [native library tables](native-libraries.md) map 164 distinct addresses, including the two console entries above.
 
 Check coverage at any time with:
 
@@ -97,10 +97,10 @@ Every entry in [`tools/mrt_port.py`](../tools/mrt_port.py) is backed by direct S
 Verified on `main` across all **16 scripted Dreamcast cases** (the 13 core reference cases `boot_title`, `menus_options`, `menus_demo`, `adventure_start`, `timetrial_blizzard`, `timetrial_space`, `timetrial_haunted`, `timetrial_dinosaur`, `timetrial_pirates`, `response_neutral`, `response_accel`, `response_steer`, `multiplayer_2p` plus the 3 VMU memory-card lifecycle cases `save_create`, `save_overwrite`, `save_reload`):
 
 - **`mrt_port.py table --check`:** up to date (`1,439` routines).
-- **`mrt_port.py check`:** **973 routines compared in 6,685,911 calls** across 8 passes (669,024 with interrupts/timers; 1,041 of 1,425 reached routines = 81% of reached bytes entered, plus all 16/16 dynamic routines) — **0 differences, 0 other cycles, 0 stack-pointer diffs, 0 unmarked writes**.
+- The eight archived `mrt_port.py check` passes compared **973 of 1,439 port routines** over 6,685,911 calls. Interrupts or timers intervened in 669,024 calls. The logs reported no state, timing, relevant stack-pointer or unmarked-write differences. The other 466 routines have no direct comparison in this set. Entry counters and full-frame traces provide separate evidence.
 - **`mrt_port.py runs`:** **16/16 identical** across all **27,341 frames** (24,135 across the 13 core cases + 3,206 across `save_create`/`save_overwrite`/`save_reload`, including byte-for-byte `A1.bin` VMU parity).
-- **`mrt_port.py rewind`:** **13/13 no-VMU cases identical** across all **47,612 safe points**, **0 pages written and not marked**.
-- **Combined 7-native-library + 1,439-C-routine player (`tools/build_dc.py --play` / `tools/package_player.py`):**
+- All 13 archived rewind pairs matched across **48,212 rows** with no reported unmarked pages. This is the sum of the saved pairs. See [validation notes](validation.md).
+- Earlier combined library and game build, before the audio repair and stronger checks
   - `tools/check_cases.py --follow --native --play`: **19/19 PASS** (all 13 reference cases, `response_check`, `state_roundtrip` safe points 2550..2750 exact match, and all 4 GPU vs CPU parity checks: `menus_options` 99.9896%, `adventure_start` 99.9961%, `response_accel` 99.9922%, `multiplayer_2p` 99.9964%).
   - `tools/check_saves.py --native`: **3/3 PASS** (`create`, `overwrite`, `reload`, 0 bus storage frames).
   - `tools/package_player.py --wide --scale 2`: one-command self-contained player build (`OpenMagicalRacingTour`) verified with a visually inspected `1708 × 960` widescreen Blizzard Beach race capture.

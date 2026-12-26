@@ -37,6 +37,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_dc  # noqa: E402
+from disc_inputs import gdi_rows  # noqa: E402
 import package_player  # noqa: E402
 
 ANDROID_DIR = ROOT / "android"
@@ -379,9 +380,9 @@ def ensure_keystore(out_dir: Path, explicit: Path | None, alias: str, password: 
         "-storetype", "PKCS12",
         "-alias", alias,
         "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
-        "-storepass", password, "-keypass", password,
+        "-storepass:env", "OMRT_SIGN_PASS", "-keypass:env", "OMRT_SIGN_PASS",
         "-dname", "CN=OpenMagicalRacingTour Local,O=Local Build,C=US",
-    ])
+    ], env={**os.environ, "OMRT_SIGN_PASS": password})
     return ks
 
 
@@ -476,14 +477,14 @@ def assemble_and_sign_apk(
         apksigner, "sign",
         "--ks", keystore,
         "--ks-key-alias", key_alias,
-        "--ks-pass", f"pass:{key_pass}",
-        "--key-pass", f"pass:{key_pass}",
+        "--ks-pass", "env:OMRT_SIGN_PASS",
+        "--key-pass", "env:OMRT_SIGN_PASS",
         "--v1-signing-enabled", "true",
         "--v2-signing-enabled", "true",
         "--v3-signing-enabled", "true",
         "--out", out_apk,
         aligned_apk,
-    ])
+    ], env={**os.environ, "OMRT_SIGN_PASS": key_pass})
     _run([apksigner, "verify", "--verbose", out_apk])
     return out_apk
 
@@ -495,10 +496,12 @@ def format_android_readme(*, apk_name: str, scale: int, wide: bool) -> str:
         f"{'=' * (len(PLAY_NAME) + 37)}\n\n"
         f"IMPORTANT: {apk_name} contains code translated from your own Dreamcast disc.\n"
         f"Keep it private and never upload or redistribute it.\n\n"
-        f"How to install & play on Android (tested layout for Samsung Galaxy S24 Ultra):\n"
+        f"How to install & play on Android (layout designed for Samsung Galaxy S24 Ultra):\n"
         f"  1. Copy {apk_name} to your phone (or run `adb install -r {apk_name}`).\n"
-        f"  2. Copy your single-file Dreamcast .chd disc image to your phone's Downloads folder\n"
-        f"     (convert your .gdi with `chdman createcd -i game.gdi -o MagicalRacingTour.chd`).\n"
+        f"  2. Copy your single-file Dreamcast .chd disc image to your phone's Downloads folder.\n"
+        f"     Use the verified CHD if supplied. For GDI input, add --make-chd to the\n"
+        f"     tools/package_android.py build. Direct conversion may ignore offsets and\n"
+        f"     shift the last data track by 225 sectors (529,200 bytes) on this disc.\n"
         f"  3. Install and open {PLAY_NAME}. On first launch, tap your .chd file in the picker.\n"
         f"     (Alternatively, place the .chd in:\n"
         f"      Android/data/{APP_ID}/files/disc/)\n\n"
@@ -507,7 +510,8 @@ def format_android_readme(*, apk_name: str, scale: int, wide: bool) -> str:
         f"  - Touch controls: Floating left analog thumbstick + A/B/X/Y + L / R HOP shoulders\n"
         f"    + slim top bar (START, GAS auto-accel toggle, SAVE, LOAD, DISC, HUD opacity)\n"
         f"  - Bluetooth / USB-C gamepads: Supported automatically; touch controls auto-hide\n"
-        f"    as soon as you press a gamepad button and reappear on screen tap.\n\n"
+        f"    on gamepad input. Tap to return to touch. Switching to a pad or leaving the app\n"
+        f"    turns off auto-gas. Braking also suppresses auto-gas while held.\n\n"
         f"Saves & custom options (accessible over USB-C):\n"
         f"  Android/data/{APP_ID}/files/\n"
         f"    saves/A1.bin     Dreamcast VMU saves\n"
@@ -518,50 +522,61 @@ def format_android_readme(*, apk_name: str, scale: int, wide: bool) -> str:
     )
 
 
-def build_chd_from_gdi(gdi: Path, out_chd: Path, work: Path) -> Path:
-    """Create a verified single-file Dreamcast .chd from a .gdi using chdman.
-
-    Redump-derived .gdi files carry non-zero pregap byte offsets in column 6, which chdman
-    ignores; strip any non-zero offsets into a staged zero-offset .gdi first so Track 19
-    and CD-DA tracks align identically to the console GD-ROM layout.
-    """
-    chdman = shutil.which("chdman")
-    if not chdman:
-        raise AndroidPackageError("chdman not found (install mame-tools to use --make-chd)")
-    lines = gdi.read_text(encoding="utf-8").splitlines()
-    if not lines:
-        raise AndroidPackageError(f"empty .gdi file: {gdi}")
-    stage = work / "chd-gdi"
-    stage.mkdir(parents=True, exist_ok=True)
-    out_lines = [lines[0]]
-    for line in lines[1:]:
-        stripped = line.strip()
-        if not stripped:
-            continue
-        parts = stripped.split()
-        if len(parts) < 6:
-            raise AndroidPackageError(f"unexpected .gdi track row: {line!r}")
-        num, lba, ctrl, sec, fname, off_s = parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
-        off = int(off_s)
-        src = (gdi.parent / fname).resolve()
-        if not src.is_file():
-            raise AndroidPackageError(f"track file missing for {gdi.name}: {src}")
-        dst = stage / Path(fname).name
-        if off == 0:
-            if not dst.exists():
-                try:
-                    dst.symlink_to(src)
-                except OSError:
-                    shutil.copy2(src, dst)
+def stage_gdi(gdi: Path, stage: Path, output: Path) -> Path:
+    """Normalize track offsets in a new, private directory without writing through links."""
+    try:
+        rows = gdi_rows(gdi)
+    except ValueError as exc:
+        raise AndroidPackageError(str(exc)) from exc
+    if output.resolve() == gdi.resolve() or (output.exists() and output.samefile(gdi)):
+        raise AndroidPackageError("CHD output would replace the input GDI")
+    out_lines = [str(len(rows))]
+    for index, (num, lba, ctrl, sec, src, off) in enumerate(rows, 1):
+        if output.resolve() == src or (output.exists() and output.samefile(src)):
+            raise AndroidPackageError(f"CHD output would replace input track {index}")
+        # Slices of a shared BIN end where the next slice begins.
+        size = src.stat().st_size
+        end = min((row[5] for row in rows if row[4] == src and row[5] > off), default=size)
+        dst = stage / f"track{index:02d}.bin"
+        if off == 0 and end == size:
+            try:
+                dst.symlink_to(src)
+            except OSError:
+                with src.open("rb") as fi, dst.open("xb") as fo:
+                    shutil.copyfileobj(fi, fo, length=4 << 20)
         else:
-            with src.open("rb") as fi, dst.open("wb") as fo:
+            with src.open("rb") as fi, dst.open("xb") as fo:
                 fi.seek(off)
-                shutil.copyfileobj(fi, fo, length=4 << 20)
+                remaining = end - off
+                while remaining:
+                    data = fi.read(min(remaining, 4 << 20))
+                    if not data:
+                        raise AndroidPackageError(f"track {index} changed during conversion")
+                    fo.write(data)
+                    remaining -= len(data)
         out_lines.append(f"{num} {lba} {ctrl} {sec} {dst.name} 0")
     staged_gdi = stage / "game.gdi"
     staged_gdi.write_text("\n".join(out_lines) + "\n", encoding="utf-8")
-    _run([chdman, "createcd", "-f", "-i", staged_gdi, "-o", out_chd])
-    _run([chdman, "verify", "-i", out_chd])
+    return staged_gdi
+
+
+def build_chd_from_gdi(gdi: Path, out_chd: Path, work: Path, *, tools: Path | None = None) -> Path:
+    """Stage zero-offset tracks afresh. Replace a prior CHD only after verification."""
+    chdman = shutil.which("chdman")
+    if not chdman:
+        raise AndroidPackageError("chdman not found (install mame-tools to use --make-chd)")
+    work.mkdir(parents=True, exist_ok=True)
+    out_chd.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="chd-gdi-", dir=work) as stage:
+        staged_gdi = stage_gdi(gdi, Path(stage), out_chd)
+        # Keep the temporary image on the destination filesystem for atomic replacement.
+        with tempfile.TemporaryDirectory(prefix=".chd-out-", dir=out_chd.parent) as dest:
+            candidate = Path(dest) / "disc.chd"
+            _run([chdman, "createcd", "-i", staged_gdi, "-o", candidate, "-np", "1"])
+            _run([chdman, "verify", "-i", candidate])
+            if tools is not None:
+                build_dc.verified_boot(candidate, tools, Path(dest))
+            candidate.replace(out_chd)
     return out_chd
 
 
@@ -603,19 +618,19 @@ def package_android(
     ks = ensure_keystore(out, keystore, key_alias, key_pass)
 
     if keep_build:
-        work = out / ".android-build-work"
-        work.mkdir(parents=True, exist_ok=True)
+        work = build_dc.work_subdir(out, ".android-build-work")
         temp_ctx = None
     else:
         temp_ctx = tempfile.TemporaryDirectory(prefix=".omrt-android-", dir=out)
         work = Path(temp_ctx.name)
 
     try:
-        toolkit = work / "katana-recomp"
-        if not toolkit.exists():
-            package_player._apply_patched_toolkit(toolkit)
-
-        boot = package_player._verify_disc_boot(image, toolkit, work)
+        toolkit = build_dc.patched_toolkit(work)
+        boot = build_dc.verified_boot(image, toolkit / "tools", work)
+        # The C generator, Java compiler and dexer consume whole directories.
+        # Stale outputs from an earlier mode must never enter a new package.
+        if keep_build:
+            work = Path(tempfile.mkdtemp(prefix="run-", dir=work))
         lib_sdl, sdl_cfg_dir = ensure_sdl3_arm64(sdl_root, ndk, work, prebuilt_sdl=sdl_lib, api=api, jobs=jobs)
         libmain = build_libmain(
             boot, toolkit, work,
@@ -656,9 +671,14 @@ def package_android(
 
         if make_chd:
             if image.suffix.lower() == ".chd":
-                shutil.copy2(image, out / "MagicalRacingTour.chd")
+                target = out / "MagicalRacingTour.chd"
+                if not (target.exists() and image.samefile(target)):
+                    with tempfile.TemporaryDirectory(prefix=".chd-copy-", dir=out) as dest:
+                        staged = Path(dest) / "disc.chd"
+                        shutil.copy2(image, staged)
+                        staged.replace(target)
             else:
-                build_chd_from_gdi(image, out / "MagicalRacingTour.chd", work)
+                build_chd_from_gdi(image, out / "MagicalRacingTour.chd", work, tools=toolkit / "tools")
 
         if install:
             adb = _exe(sdk / "platform-tools/adb")
@@ -722,7 +742,7 @@ def main(argv: list[str] | None = None) -> int:
             make_chd=args.make_chd,
         )
         return 0
-    except (AndroidPackageError, package_player.PackageError, subprocess.CalledProcessError, OSError) as exc:
+    except (AndroidPackageError, package_player.PackageError, subprocess.SubprocessError, OSError, ValueError) as exc:
         print(f"package_android: {exc}", file=sys.stderr)
         return 2
 

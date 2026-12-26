@@ -1,0 +1,107 @@
+Subject: [PATCH] Extend registered background bands into widescreen margins
+
+A game port may register a side-effect-free test for its own untextured
+background material. Project the outer edge into the adjacent margin as
+a new strip. Leave all original vertices, guest input and 4:3 output
+alone. The default is off and the headless implementation is inert.
+
+diff --git a/runtime/include/kr/kr_overlay.h b/runtime/include/kr/kr_overlay.h
+--- a/runtime/include/kr/kr_overlay.h
++++ b/runtime/include/kr/kr_overlay.h
+@@ -69,6 +69,11 @@
+ typedef void (*kr_agent_observer)(struct kr_ctx *c, char *dst, unsigned capacity);
+ int kr_overlay_agent_observer(kr_agent_observer observer);
+ int kr_overlay_classic_mode(void);
++/* Extend an untextured two-triangle gradient into the GL widescreen margins.
++ * Optional material filter called with draw state and reciprocal depth. It
++ * must have no side effects. Pass NULL to disable. Inert in headless mode. */
++typedef int (*kr_backdrop_filter)(uint32_t pcw, uint32_t isp, uint32_t tsp, float q);
++void kr_overlay_wide_backdrop(kr_backdrop_filter filter);
+ int kr_overlay_is_online(void);
+ unsigned kr_overlay_net_rtt(void);
+ unsigned kr_overlay_net_port(void);
+diff --git a/runtime/play/kr_gl.c b/runtime/play/kr_gl.c
+--- a/runtime/play/kr_gl.c
++++ b/runtime/play/kr_gl.c
+@@ -37,6 +37,7 @@
+ 
+ #include "kr/kr.h"
+ #include "kr/kr_state.h"
++#include "kr/kr_overlay.h"
+ #include "kr/kr_texture.h"
+ #include "kr_geometry.h"
+ #include "kr_material.h"
+@@ -1017,6 +1018,40 @@
+     return 1;
+ }
+ 
++/* A port can identify its untextured sky strips by state and depth. Extend
++ * only the vertical outer edge into each uncovered widescreen margin. The
++ * existing geometry, centre pixels, screen-space HUD and guest stay intact. */
++static kr_backdrop_filter backdrop;
++
++void kr_overlay_wide_backdrop(kr_backdrop_filter filter) {
++    backdrop = filter;
++}
++
++static int margin_side(const kr_triangle *t) {
++    const kr_vertex *v = t->v;
++    if (!backdrop || g.pad_x <= 0 || (t->pcw & 8u) || v[0].x != 0 || v[1].x != g.grid_width ||
++        v[0].q != v[1].q || v[1].q != v[2].q || !backdrop(t->pcw, t->isp, t->tsp, (float)v[0].q)) return 0;
++    if (v[2].x == 0 && v[0].base == v[1].base && v[0].y < v[2].y) return -1;
++    if (v[2].x == g.grid_width && v[0].base == v[2].base && v[1].y < v[2].y) return 1;
++    return 0;
++}
++
++static void add_margin(vertex *out, int side) {
++    /* Continue a tilted colour band along the matching horizontal edge. */
++    float dx = side * g.pad_x;
++    float dy = (out[side < 0 ? 1 : 2].y - out[0].y) * dx / (float)g.grid_width;
++    vertex top = out[side < 0 ? 0 : 1], bottom = out[2];
++    vertex outer_top = top, outer_bottom = bottom;
++    outer_top.x += dx; outer_bottom.x += dx;
++    outer_top.y += dy; outer_bottom.y += dy;
++    out[3] = side < 0 ? outer_top : top;
++    out[4] = side < 0 ? top : outer_top;
++    out[5] = side < 0 ? outer_bottom : bottom;
++    out[6] = out[5];
++    out[7] = out[4];
++    out[8] = side < 0 ? bottom : outer_bottom;
++}
++
+ /* Append one list of one segment to the frame's vertex and batch arrays. */
+ static int add_list(unsigned segment, unsigned list, int sorted, int depth_only) {
+     unsigned n = 0;
+@@ -1051,7 +1086,8 @@
+             current->sorted = sorted;
+             current->depth_only = depth_only;
+         }
+-        vertex *out = reserve_vertices(3);
++        int side = margin_side(t);
++        vertex *out = reserve_vertices(side ? 9 : 3);
+         if (!out) return 0;
+         double du, dv;
+         uv_origin(t, &du, &dv);
+@@ -1061,7 +1097,8 @@
+             out[k].v = (float)(t->v[k].v - dv);
+         }
+         if (g.scale > 1 && (t->pcw >> 29) == 5u) add_sprite(t, out);
+-        current->count += 3;
++        if (side) add_margin(out, side);
++        current->count += side ? 9 : 3;
+     }
+     return 1;
+ }
+diff --git a/runtime/src/kr_headless.c b/runtime/src/kr_headless.c
+--- a/runtime/src/kr_headless.c
++++ b/runtime/src/kr_headless.c
+@@ -792,6 +792,9 @@
+ 
+ /* ---- headless stubs for kr_overlay.h -------------------------------------------------------------- */
+ int kr_overlay_is_player(void) { return 0; }
++void kr_overlay_wide_backdrop(kr_backdrop_filter filter) {
++    (void)filter;
++}
+ int kr_overlay_agent_observer(kr_agent_observer observer) { (void)observer; return 0; }
+ int kr_overlay_classic_mode(void) {
+     const char *e = getenv("KR_ENHANCED_HEADLESS");

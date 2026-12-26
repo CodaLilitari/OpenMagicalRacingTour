@@ -22,6 +22,7 @@
 
 #define AC_SYS_STRUCT    0x8C1A67A4u    /* Audio64 AC_SYSTEM_STRUCT (116 bytes) */
 #define AC_DRIVER_UP     0x8C191484u    /* 1 once acSystemInstallDriver succeeds */
+#define AC_DMA_ALT       0x8C191440u    /* acDmaInstallAlt's single callback slot */
 #define AC_USER_CB       0x8C19144Cu    /* channel event callback (amSound/amStream) */
 #define AC_INT_HANDLER   0x8C191450u
 #define AC_INT_REG_FN    0x8C191454u
@@ -85,7 +86,7 @@ static void mix_cd_defaults(void) {
     kr_mixer_cd_pan(0x0F, 0x1F);
 }
 
-/* 0x8C0DD530: acSystemInstallDriver(driver, size, max_voices) -> 1 on success */
+/* 0x8C0DD522: acSystemInstallDriver(driver, size, max_voices) -> 1 on success */
 void mrt_sound_install_driver(kr_ctx *c) {
     uint32_t driver = c->r[4], size = c->r[5], max_voices = c->r[6];
     register_state();
@@ -157,6 +158,9 @@ void mrt_sound_shutdown(kr_ctx *c) {
     kr_voice_end();
     sound.installed = 0;
     memset(sound.base_pitch, 0, sizeof sound.base_pitch);
+    /* acSystemShutdown releases the alternate DMA callback. Otherwise the
+     * game's next Audio64 init (after a movie) rejects a second install. */
+    kr_write32(c, AC_DMA_ALT, 0u);
     kr_write32(c, AC_DRIVER_UP, 0u);
     c->r[0] = 1u;
 }

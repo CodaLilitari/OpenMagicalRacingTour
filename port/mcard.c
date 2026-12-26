@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
  */
 #include "mrt_port.h"
+#include <stdio.h>
+#include <stdlib.h>
 
 /* ---- global addresses ------------------------------------------------------------------------ */
 
@@ -265,6 +267,13 @@ static uint32_t mc_cb_load(kr_ctx *c, uint32_t mc, uint32_t buf, uint32_t merge_
         c->r[5] = buf + 28u;
         c->r[6] = sz;
         CALL(FN_MEMCPY);
+        /* Read back the game state after a successful full load. A backup
+         * library read alone cannot prove the slot passed validation. */
+        if (getenv("KR_LOG_BACKUP")) {
+            fprintf(stderr, "mrt: loaded options sfx=%u music=%u voice=%u character=%u\n",
+                    *VIEW(uint32_t, gt + 0x17DA0u), *VIEW(uint32_t, gt + 0x17D9Cu),
+                    *VIEW(uint32_t, gt + 0x17DA4u), *VIEW(uint32_t, cur_gt + 0x18120u));
+        }
     } else {
         c->r[4] = buf + 28u;
         CALL(FN_KART_MERGE_RECORDS);

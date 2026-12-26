@@ -1,0 +1,60 @@
+Subject: [PATCH] Handle finger travel between buttons and analog controller takeover
+
+A finger moving off a button can remain active without a target. Let it
+acquire a new button on the next motion. Include both sticks and the analog
+triggers in the same threshold check when handing input over to a pad.
+
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -1383,9 +1383,13 @@
+     }
+     kr_input_pad_axis(i, KR_PAD_LEFT_X, modal_stick[i] ? 0 : x);
+     kr_input_pad_axis(i, KR_PAD_LEFT_Y, modal_stick[i] ? 0 : y);
+-    if (abs(x) >= 12000 || abs(y) >= 12000) kr_touch_note_gamepad();
+-    for (int a = KR_PAD_RIGHT_X; a < KR_PAD_AXES; a++)
+-        kr_input_pad_axis(i, (unsigned)a, SDL_GetGamepadAxis(pads[i], (SDL_GamepadAxis)a));
++    kr_touch_note_gamepad_axis(x);
++    kr_touch_note_gamepad_axis(y);
++    for (int a = KR_PAD_RIGHT_X; a < KR_PAD_AXES; a++) {
++        int value = SDL_GetGamepadAxis(pads[i], (SDL_GamepadAxis)a);
++        kr_input_pad_axis(i, (unsigned)a, value);
++        kr_touch_note_gamepad_axis(value);
++    }
+ }
+ 
+ /* Whether pictures wait for the display. One with fewer than 60 a second would slow the game down
+diff --git a/runtime/play/kr_touch.c b/runtime/play/kr_touch.c
+--- a/runtime/play/kr_touch.c
++++ b/runtime/play/kr_touch.c
+@@ -274,6 +274,8 @@
+ /* ---- hit testing & finger tracking --------------------------------------------------------------- */
+ 
+ static int hit_button(int idx, float x, float y, float slop) {
++    /* A finger can still be down between two racing buttons. */
++    if (idx < 0 || idx >= BTN_COUNT) return 0;
+     const touch_btn *b = &t.btns[idx];
+     if (!b->visible) return 0;
+     if (t.hud_mode == 2 && idx != BTN_HUD) return 0;
+@@ -354,6 +356,10 @@
+     /* A hidden overlay must not continue steering or holding buttons. */
+     kr_touch_release_all();
+     t.hidden_by_pad = 1;
++}
++
++void kr_touch_note_gamepad_axis(int value) {
++    if (value <= -12000 || value >= 12000) kr_touch_note_gamepad();
+ }
+ 
+ void kr_touch_release_all(void) {
+diff --git a/runtime/play/kr_touch.h b/runtime/play/kr_touch.h
+--- a/runtime/play/kr_touch.h
++++ b/runtime/play/kr_touch.h
+@@ -32,6 +32,7 @@
+ 
+ /* Auto-hide touch controls when a physical Bluetooth/USB gamepad is actively used. */
+ void kr_touch_note_gamepad(void);
++void kr_touch_note_gamepad_axis(int value);
+ 
+ /* Merge touched Dreamcast controls into Port A's frame state (after kr_input_ports). */
+ void kr_touch_merge(kr_input_state *port_a);

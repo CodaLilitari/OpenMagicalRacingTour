@@ -1,0 +1,35 @@
+Subject: [PATCH] Honor --gui on MSVC Clang and allow hidden shot checks
+
+A one-shot comparison should not need to take focus. Limit the opt-in
+hidden window to --shot runs, leaving normal launches unchanged.
+
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -2667,7 +2667,7 @@
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
+     SDL_WindowFlags flags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+-    if (agent_stdio) flags |= SDL_WINDOW_HIDDEN;
++    if (agent_stdio || (shot_count && getenv("KR_SHOT_HIDDEN"))) flags |= SDL_WINDOW_HIDDEN;
+     if (fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+     int init_w = (int)((wide ? 854u : 640u) * (scale > 2 ? 2 : scale));
+     int init_h = (int)(480u * (scale > 2 ? 2 : scale));
+diff --git a/tools/play.py b/tools/play.py
+--- a/tools/play.py
++++ b/tools/play.py
+@@ -127,7 +127,13 @@
+     exe = output_dir / ("kr_play.exe" if windows else "kr_play")
+     system = ["-lws2_32"] if windows else ["-lm"]                  # online play: sockets
+     if windows and args.gui:
+-        system.append("-mwindows")                                  # no console window
++        # Clang targeting the Microsoft ABI passes -mwindows through without
++        # selecting the subsystem. SDL_main supplies both Windows entry points.
++        target = subprocess.check_output([cc, "-dumpmachine"], text=True, timeout=20).strip()
++        if "windows-msvc" in target:
++            system.extend(["-Xlinker", "/SUBSYSTEM:WINDOWS"])
++        else:
++            system.append("-mwindows")
+     run([cc, "@objects.rsp", *libs, *system, "-o", exe], 120)
+     if dll and dll.is_file():
+         shutil.copy2(dll, output_dir / dll.name)

@@ -5,7 +5,57 @@ Build and run **Walt Disney World Quest: Magical Racing Tour** (Dreamcast USA V1
 > [!IMPORTANT]
 > Keep your disc image, extracted files, compiled player folder, and any texture pack **private and outside any Git checkout**. Both [tools/package_player.py](../tools/package_player.py) and [tools/win_textures.py](../tools/win_textures.py) refuse to write inside a Git working tree.
 
-## Quick start (one-command build and package)
+## One-time Windows setup
+
+Use [Windows Full v0.1.0](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-windows-x64-full.zip) on x64 Windows with .NET Framework 4.8 and an OpenGL 3.3 display. This community build is unsigned. [Compare its checksum](release.md) before use.
+
+1. Extract the **whole ZIP** into a writable folder outside Git, for example `D:\Games\TourSetup`. Keep at least **3 GiB free** on the destination drive. Short paths help older Windows tools. Leave `windows-x64.zip` inside the setup folder unopened.
+2. Double-click **Setup.exe**. Drag your Dreamcast US V1.001 CHD or GDI into the window, or click **Browse**. For GDI, leave the track files in their original locations. A PlayStation image or the PC edition alone cannot provide this player.
+3. Optionally drop in the UK Windows ISO or its original `LEVEL.PKR`. Both files can be selected together by dropping the two disc images. The comparison runs locally. You can install the game now and add this artwork later.
+4. Pick the **Install folder**. Choose an empty folder or a parent for a new `MagicalRacing-v0.1.0` folder. Choose **Settings** to adjust controls and rendering presets. **Done** returns to the main page.
+5. **Set up & play** verifies the discs, extracts three data tracks and sixteen audio tracks, builds the player and starts it. **Install only** leaves the player ready without opening a game window. Allow several minutes. **Details** shows the current work. Keep setup open while it runs.
+
+![Setup with optional UK artwork selected](screenshots/setup.png)
+
+### Which artwork should I choose?
+
+Click the artwork button to cycle through the choices. You can change artwork independently of screen resolution.
+
+| Choice | What appears in the player | First use |
+| --- | --- | --- |
+| Dreamcast | The original presentation throughout | Dreamcast image only |
+| Best detail | 334 replacements with more usable pixels, including 87 first seen on Haunted Mansion and 49 on Splash Mountain | UK Windows disc or `LEVEL.PKR` |
+| Full PC | 3,629 replacements including same-size uncompressed artwork and approximate visual matches | UK Windows disc or `LEVEL.PKR` |
+
+Best detail is selected when you first supply a Windows image. It keeps the Dreamcast texture unless the geometry agrees, at least one used dimension increases, neither decreases and mean sampled RGB difference is at most 12 out of 255. It also applies the usual cutout guards. Size and colour agreement do not guarantee an artistic improvement. Full PC can change colour, edges and fine details even when the source size stays the same. Neither option replaces course logic or audio.
+
+Adding a missing pack later takes the three data tracks from your installation and the Windows image you choose. Pick **Add artwork** or **Add & play**. Each installed profile can be selected again without either disc. The launcher checks the UK image or archive by size and SHA-256. For a remastered ISO with a different file layout, try its unmodified `LEVEL.PKR` if it matches the UK release.
+
+### Return to the track
+
+![Returning player with the Best detail pack installed](screenshots/setup-ready.png)
+
+Open **Setup.exe** again and select **Play**. The setup folder contains `omrt-last-player.json` with the last player location. The player has its own `omrt-player.json`, `options.txt` and private `tracks/` folder. You can move the player as a unit and use **Switch** or **Change** to select it. Choose **Save settings** or **Play** to remember the new location. **Check files** verifies the extracted track hashes and checks the presence of installed artwork. It never restores missing files automatically.
+
+You can also run `play.bat` directly. It carries your practice setting into the game. Launching the raw player executable alone uses the normal HUD unless `OMRT_COACH=1` is set. Keep `saves/` and `states/` with your player and back them up before changing installations. Manual changes to managed options, the launcher script or the player are preserved. If you prefer editing `options.txt` directly, launch the standalone player.
+
+![Local players, screen and practice settings](screenshots/setup-settings.png)
+
+Use Tab and Shift+Tab to focus controls, Space or Enter to activate, and the arrow keys to change settings. Escape returns from a panel or closes idle setup. You can paste a full image path with Ctrl+V on the main page. On a slower GPU start at 1× with MSAA off. The optional [practice coach](replays.md) appears only in solo gameplay.
+
+### Setup from source
+
+Use the [source bundle](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-source.zip) or a recursive clone. `python3 -B Setup.pyw` opens the Tk setup window with compiler, SDL and direct-image options. On Windows the source version can download pinned portable tools on request. Windows Full already includes the offline tools. For Linux use the development packages described below, Tk for the window and libFLAC for compressed audio.
+
+```sh
+python3 -B tools/setup_player.py /discs/game.chd /games/player --cc gcc \
+    --windows /discs/WDWQMRT_UK.ISO --textures detail --coach --scale 2 --msaa 4
+/games/player/play.sh
+```
+
+For a Windows source build, `--cache D:\Tools\OMRT --download` downloads verified compiler, SDL3 and FLAC packages into a separate cache. Omit `--download` for a populated cache. In Windows Full use `python\python.exe -B tools\setup_player.py` with your disc, output folder and `--bundled`. To conserve disk space in a source build use `--direct` and keep the source image available.
+
+## Developer packaging with direct image access
 
 ### What you need
 
@@ -51,7 +101,7 @@ Then start the game directly — no disc argument needed:
 | `README.txt` | Quick-start controls and settings card |
 | `last-run.log` | Written automatically on each launch in player mode for diagnostics |
 
-By default the packaged player reads your `.gdi` or `.chd` directly — including all 16 CD-DA music tracks — without copying disc data. Pass `--extract-tracks` if you prefer an unpacked `tracks/` folder (data + all 16 `trackNN.raw` audio tracks) beside the executable.
+By default `tools/package_player.py` reads your `.gdi` or `.chd` directly — including all 16 CD-DA music tracks — without copying disc data. Pass `--extract-tracks` if you prefer an unpacked `tracks/` folder (data + all 16 `trackNN.raw` audio tracks) beside the executable.
 
 ---
 
@@ -70,15 +120,11 @@ Edit `options.txt` beside your packaged executable (or pass flags on the command
 | `--wide --scale 2 --msaa 4` | 1708 × 960 (16:9) | Adds 4× multisample antialiasing (`--msaa 2`, `4`, or `8`) |
 | `--fullscreen` | Desktop size | Starts in fullscreen (press **F11** anytime to toggle) |
 
-### Honest notes on 16:9 widescreen (`--wide`)
+### Widescreen and classic presentation
 
-Katana extends the 3D viewport horizontally to 16:9 while keeping 2D HUD sprites (`LAP`, `TIME`, coins, minimap, menus) centered at 4:3 aspect. Tested across menus, the Park Map, Blizzard Beach (circuit), Typhoon Lagoon (arena), and 2P/4P split-screen (`0 dropped`, `0 unsupported`, `0 without a scene`), three game-side 4:3 assumptions remain visible in 1-player `--wide`:
+The 3D view opens out to 16:9. The HUD stays centered in the original 4:3 area. Outdoor tracks draw a gradient with the original screen width. In v0.1.0 the renderer continues the matching colour bands across the two side margins. The [early comparison](screenshots/widescreen-resolution.png) predates this fix. [Measurements on all 13 courses](validation.md#widescreen-margins) show where it changed the picture. Use `--classic` to keep the original presentation without the sky extension or the practice display.
 
-1. **1-player daytime sky quad**: Outdoor 1-player tracks submit their sky gradient as a 640 × 480 screen-space quad (`x = 0..640`), leaving black sky wedges above the horizon outside the central 4:3 band (visible at the top-left of panel 2 above).
-2. **Extreme-edge frustum culling**: Because the game's own visibility culling still uses a 4:3 frustum, occasional terrain chunks near the far left/right 16:9 edges can clip (visible on the far-left water edge of Typhoon Lagoon in panel 4).
-3. **2D menus**: Full-screen 2D menus such as the Park Map (`SELECT2`) pillarbox at 4:3; an off-screen pre-staged cursor sprite can briefly peek near the far-right 16:9 border.
-
-**4-player split-screen widescreen (`--wide --scale 2`)** has none of the sky-quad artifacts: multiplayer uses a dark sky background, so all four quadrants widen cleanly to 16:9. Because of the 1-player sky-quad borders, `package_player.py` defaults to clean 4:3 `--scale 2` and leaves `--wide` opt-in.
+The game still culls some terrain near the far left and right using a 4:3 view. A track edge can disappear briefly. Menus such as the Park Map retain their side bars and a staged cursor can peek in at one edge. Split-screen uses a different background. Classic 4:3 at 2× remains the default.
 
 ---
 
@@ -169,7 +215,7 @@ Then enable it in `options.txt` (`--textures /path/to/win-texpack`) or pass `--w
 
 Built from USA V1.001 `game.gdi` + UK `WDWQMRT_UK.ISO`:
 
-- **Pack size**: **3,629 unique PNG textures** (**521 higher-res**) across all **36 level sets** (18 root + 18 `/SMALL/`), built in ~1m50s (`11,744` structural + `5,177` visual pairs, `11,221` shared duplicates, `2,071` skipped by quality/size/thin-cutout guards).
+- **Pack size**: **3,629 unique PNG textures** (**521 flagged as larger on at least one axis in the earlier broad comparison**) across all **36 level sets** (18 root + 18 `/SMALL/`), built in ~1m50s (`11,744` structural + `5,177` visual pairs, `11,221` shared duplicates, `2,071` skipped by quality/size/thin-cutout guards).
 - **Live verification in `kr_play --scale 2 --textures ... --wait-for-textures`**:
   - **Rock 'n' Roller Coaster (`ROKNROL1`)**: **504 textures drawn from pack** (`466` images read, **0 could not be**, 31 ms); identical `1,458` render requests, `1,210,062` triangles, and `741` texture decodes vs stock Dreamcast (`0 dropped`, `0 unsupported`).
   - **Blizzard Beach (`BLIZZ01`)**: **505 textures drawn from pack** (`468` images read, **0 could not be**, 44 ms); identical `1,369` render requests, `1,445,344` triangles, and `733` texture decodes vs stock Dreamcast (`0 dropped`, `0 unsupported`).
@@ -201,10 +247,24 @@ path/to/work/builds/kr-headless-*/kr_play path/to/work/boot/1ST_READ.BIN \
 - **Windows texture pack**: Built from full retail `game.gdi` + `WDWQMRT_UK.ISO` across all 36 level sets; visually verified before/after in live `kr_play --textures --wait-for-textures` on `ROKNROL1` and `BLIZZ01`.
 - **One-command packaging**: Full end-to-end build (`5,117` functions, `49` C files compiled with `gcc -O2 -j 4`) and direct player-mode launch tested on both `.gdi` directly (`2,700` frames, `1,205` render requests, `options.txt` + `disc.txt`, `textures/` `3,629` images with `490` drawn in 22 ms and `0` errors, `saves/A1.bin` 128 KB auto-created, `0 dropped`, `0 unsupported`) and `--extract-tracks` (`16/16` CD-DA tracks, `1708 × 960 (16:9) MSAA 4x`, `4 controllers in ports A to D`, `600` frames, `381` render requests, `0 dropped`, `0 unsupported`).
 
-### Not tested yet
+### Windows x64 developer build validation on 26 December 2026
 
-- **Native Windows host** builds, launches, and `play.bat` / `SDL3.dll` packaging (Windows code paths in `package_player.py` are unit-tested synthetically only).
-- **Hardware GPU** frame pacing and 60 fps responsiveness (tests ran under Mesa `llvmpipe`).
+The Dreamcast port built with Clang, the Windows SDK and the SDL3 3.4.2 VC development files. The GUI build ships with `SDL3.dll`, `play.bat`, controller profiles and a `disc.txt` pointing to a private disc. Start the executable from that folder. For this direct developer build, update `disc.txt` if the disc moves. One-time Setup uses relative paths for its extracted tracks.
+
+From PowerShell, with a private CHD and the extracted SDL development folder, use a new external output directory.
+
+```powershell
+python -B tools/package_player.py D:\private\game.chd D:\private\player --cc clang --sdl D:\SDK\SDL3-3.4.2 -j 1
+```
+
+For `--extract-tracks` from a CHD, set `KR_LIBFLAC` to the matching 64-bit libFLAC DLL if Python cannot find it. The extracted package and the direct-disc package were checked separately. `--keep-build` reuses a matching toolkit and validates the current disc and extracted files. Use a fresh output directory for an old or changed toolkit. See [the validation record](validation.md) for the scope of the Windows runs.
+
+If the sound breaks up at scene changes, try `--extract-tracks` in a fresh private package folder. On the test machine this used about 1.02 GiB for the data and audio tracks. The Windows player had fewer audio queue restarts with the unpacked files during two scripted trials. It opened the same game and wrote the same Adventure save through either route. The queue measurements used a silent SDL device. They cannot predict how another sound device will behave.
+
+### Further tests
+
+- Interactive Windows startup from Explorer and human testing of the default bindings.
+- Visible-window frame pacing, display sync and hands-on responsiveness. The [Windows timing check](validation.md) used an NVIDIA GPU with a hidden window, vertical sync disabled and a silent SDL device.
 - **Physical USB / Dreamcast gamepads** and keyboard ergonomics in human hands (multi-controller input was verified via staged SDL events).
 - **Human speaker / headphone listening** of CD-DA music and sound effects (audio waveforms and CD-DA parity were verified programmatically in [docs/sound.md](sound.md)).
 - **Visual walkthrough of all 18 levels** under the Windows texture pack (structural pairing ran across all 36 level sets; live visual inspection covered `ROKNROL1` and `BLIZZ01`).
