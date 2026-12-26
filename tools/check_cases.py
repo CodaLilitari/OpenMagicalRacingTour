@@ -17,6 +17,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+from array import array
 from bisect import bisect_right
 from dataclasses import dataclass
 import hashlib
@@ -30,6 +31,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import wave
+
+from disc_inputs import AUDIO_TRACK_SECTORS, DATA_TRACK_SHA256, EXPECTED_TOC
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,41 +46,6 @@ KNOWN_FILES = DATA_DIR / "known-files.json"
 PREVIEW_TOOL = ROOT / "katana-recomp" / "tools" / "preview.py"
 
 FRAME_CYCLES = 200_000_000 // 60  # KR_FRAME_CYCLES in katana-recomp runtime
-TOOLKIT_COMMIT = "ded8f8b9b6e783b43e2337fc9ee16ad482dafffe"
-PATCH_REVISION = "0001..0003 (AICA/Manatee2, boundary resume, relative pitch + MVOL)"
-
-# Verified US V1.001 (T36804N) data-track SHA-256 digests and 19-track disc.toc layout.
-DATA_TRACK_SHA256 = {
-    "track01.iso": "f05c62ad4125c0b8b0ab82e9a044329987aa0e58ea25c557509ce5dba71cf620",
-    "track03.iso": "77253d9f84def89aac4b20f7a94e59b19ad87e7bcb0366d846f6e161d7650344",
-    "track19.iso": "12745522caf9f50a15655621da65deec6bdc6230aff07e90d0603444df3d181c",
-}
-
-EXPECTED_TOC = """1 data 0 608 track01.iso
-2 audio 758 5950 -
-3 data 45000 82896 track03.iso
-4 audio 128046 12504 -
-5 audio 140700 18782 -
-6 audio 159632 14940 -
-7 audio 174722 13608 -
-8 audio 188480 385 -
-9 audio 189015 8032 -
-10 audio 197197 8058 -
-11 audio 205405 11846 -
-12 audio 217401 12029 -
-13 audio 229580 8963 -
-14 audio 238693 6723 -
-15 audio 245566 12370 -
-16 audio 258086 11279 -
-17 audio 269515 8919 -
-18 audio 278584 7435 -
-19 data 286244 262906 track19.iso""".splitlines()
-
-AUDIO_TRACK_SECTORS = {
-    row.split()[0]: row.split()[3]
-    for row in EXPECTED_TOC
-    if row.split()[1] == "audio"
-}
 
 # Verified ISO9660 file FAD ranges (LBA + 150, sector count) on US V1.001 HD area.
 DISC_FILES = {
@@ -832,7 +801,73 @@ def parse_audio(log: str) -> dict:
     frames, peak, fnv64 = int(row.group(1)), int(row.group(2)), row.group(3)
     if frames <= 0:
         raise ValueError("audio mixer produced zero frames")
+    if not 0 < peak <= 32768:
+        raise ValueError("audio mixer produced silence or an invalid peak")
     return dict(frames=frames, peak=peak, fnv64=fnv64)
+
+
+def check_audio_tail(path: Path, frames: int) -> dict:
+    """Measure the last three seconds, long after the common movie intro.
+
+    These cases all end with a stereo track playing. A nonzero peak anywhere
+    in the recording also accepts a working logo followed by a silent race.
+    """
+    rate = 44100
+    window = 3 * rate
+    with wave.open(str(path), "rb") as stream:
+        if (stream.getframerate(), stream.getnchannels(), stream.getsampwidth()) != (rate, 2, 2):
+            raise ValueError("expected 44.1 kHz stereo PCM16 from the mixer")
+        if stream.getnframes() != frames or frames < window:
+            raise ValueError("mixer WAV frame count disagrees with the summary or is too short")
+        stream.setpos(frames - window)
+        pcm = stream.readframes(window)
+    if len(pcm) != window * 4:
+        raise ValueError("truncated mixer tail")
+    samples = array("h", pcm)
+    if sys.byteorder != "little":
+        samples.byteswap()
+    # Require at least 1% of each channel above the quiet/noise floor.
+    active = [sum(abs(s) >= 64 for s in samples[ch::2]) for ch in (0, 1)]
+    if min(active) < window // 100:
+        raise ValueError(f"silent or nearly silent audio at end of case (L/R active samples {active})")
+    return dict(tail_sha256=hashlib.sha256(pcm).hexdigest(), tail_active=active)
+
+
+def check_native_preview(fields: dict, rgb: bytes) -> None:
+    width, height = fields["width"], fields["height"]
+    if (width, height) != (640, 480) or len(rgb) != width * height * 3:
+        raise ValueError("malformed native preview")
+    # A stray pixel or solid clear color with valid geometry is not a scene.
+    if fields["nonblack"] < 1024 or rgb == rgb[:3] * (width * height):
+        raise ValueError("blank or uniform native preview")
+
+
+def check_native_scene(case: str, decoded: list, race_frames: dict[str, str]) -> None:
+    """Check the expected play area at the end of the race and split-screen cases."""
+    if not decoded:
+        raise ValueError("missing native previews")
+    split = CASES[case].split_screen_pair
+    if not split and not case.startswith(("timetrial_", "response_")):
+        return
+    if split and len(decoded) != 2:
+        raise ValueError("missing a split-screen view")
+    views = decoded if split else decoded[-1:]
+    for index, (fields, rgb) in enumerate(views):
+        if split:
+            # The first request draws the bottom half, the next one draws the top.
+            middle = len(rgb) // 2
+            rgb = rgb[middle:] if index == 0 else rgb[:middle]
+        # Each reference race view contains hundreds of triangles. Reject an
+        # empty viewport, a flat background with a few stray pixels or a blit.
+        sample = [rgb[i:i + 3] for i in range(0, len(rgb), 3 * 17)]
+        if (fields["triangles"] < 32 or len(set(sample)) < 16
+                or sample.count(bytes(3)) > 3 * len(sample) // 4):
+            raise ValueError(f"empty or sparse race view {index + 1}")
+    if case.startswith("timetrial_"):
+        signature = hashlib.sha256(decoded[-1][1]).hexdigest()
+        previous = race_frames.setdefault(signature, case)
+        if previous != case:
+            raise ValueError(f"{previous} and {case} ended with identical race views")
 
 
 def check_cdda(spec: CaseSpec, log: str) -> list[str]:
@@ -1104,19 +1139,21 @@ def run_headless(
             stderr=subprocess.PIPE,
             timeout=timeout + 20,
         )
-    log = res.stderr.decode("utf-8", errors="replace")
-    if res.returncode != 0:
-        check_errors(log)
-        tail = [l for l in log.splitlines() if l.startswith("katana-recomp:") and "watch " not in l][-5:]
-        raise ValueError(f"kr_headless exited {res.returncode}: {' | '.join(tail)}")
-    obs = parse_observations(
-        case_name,
-        log,
-        follow_plan=follow_plan,
-        require_audio=with_audio,
-        allow_no_yuv=allow_no_yuv,
-        allow_no_sq=allow_no_sq,
-    )
+        log = res.stderr.decode("utf-8", errors="replace")
+        if res.returncode != 0:
+            check_errors(log)
+            tail = [l for l in log.splitlines() if l.startswith("katana-recomp:") and "watch " not in l][-5:]
+            raise ValueError(f"kr_headless exited {res.returncode}: {' | '.join(tail)}")
+        obs = parse_observations(
+            case_name,
+            log,
+            follow_plan=follow_plan,
+            require_audio=with_audio,
+            allow_no_yuv=allow_no_yuv,
+            allow_no_sq=allow_no_sq,
+        )
+        if with_audio:
+            obs["audio"].update(check_audio_tail(Path(env["KR_AUDIO"]), obs["audio"]["frames"]))
     return obs, log, res.stdout
 
 
@@ -1357,6 +1394,9 @@ def capture_gpu_shot(
 ) -> tuple[int, int, bytes]:
     spec = CASES[case_name]
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("KR_")}
+    if os.name == "nt":
+        env["KR_SHOT_HIDDEN"] = "1"
+        env["KR_PLAY_NO_BOXES"] = "1"
     if clear_wayland:
         env.pop("WAYLAND_DISPLAY", None)
     script = script_override if script_override is not None else spec.script
@@ -1477,6 +1517,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.timeout < 1 or args.play_timeout < 1:
         parser.error("timeouts must be positive")
+    if args.update and args.native:
+        parser.error("--native cannot be combined with --update of the baseline")
+    if args.update and (args.no_response or args.no_state_test):
+        parser.error("--update requires the response and state checks")
     if args.update and (args.case or args.suite != "all" or args.follow):
         parser.error("--update requires --suite all without --case or --follow")
 
@@ -1485,6 +1529,13 @@ def main(argv: list[str] | None = None) -> int:
     disc = args.disc.resolve(strict=True)
     play = args.play.resolve(strict=True) if args.play else None
 
+    provenance = {}
+    if args.update:
+        from build_dc import baseline_metadata
+        try:
+            provenance = baseline_metadata(runner, boot)
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            parser.error(str(exc))
     tool = load_preview_tool()
     verify_inputs(boot, disc)
 
@@ -1511,6 +1562,8 @@ def main(argv: list[str] | None = None) -> int:
     t_all = time.monotonic()
 
     # 1. Execute every selected reference case (summary + audio + CPU previews + watches).
+    audio_tails: dict[str, str] = {}
+    race_frames: dict[str, str] = {}
     for case_name in selected:
         spec = CASES[case_name]
         t0 = time.monotonic()
@@ -1552,9 +1605,23 @@ def main(argv: list[str] | None = None) -> int:
                 )
             elif args.native:
                 errs = []
-                for fields, _ in decoded:
-                    if (fields["width"], fields["height"]) != (640, 480) or fields["nonblack"] <= 0:
-                        errs.append(f"req {fields['request']} blank or malformed preview")
+                track = spec.expected_cdda[-1][1]
+                signature = obs["audio"]["tail_sha256"]
+                previous = audio_tails.setdefault(signature, track)
+                if previous != track:
+                    errs.append(f"tracks {previous} and {track} have identical final audio")
+                if len(decoded) != len(req_nums) or not decoded:
+                    errs.append("missing native previews")
+                for fields, rgb in decoded:
+                    try:
+                        check_native_preview(fields, rgb)
+                    except ValueError as exc:
+                        errs.append(f"req {fields['request']} {exc}")
+                if not errs:
+                    try:
+                        check_native_scene(case_name, decoded, race_frames)
+                    except ValueError as exc:
+                        errs.append(str(exc))
                 if errs:
                     status = "FAIL"
                     detail = "; ".join(errs[:2])
@@ -1563,6 +1630,7 @@ def main(argv: list[str] | None = None) -> int:
                     status = "PASS"
                     detail = (
                         f"native f={obs['frame']} rr={obs['render_requests']} "
+                        f"tail={signature[:12]} active={obs['audio']['tail_active']} "
                         f"audio={obs['audio']['fnv64']} previews={len(decoded)}/{len(decoded)}"
                     )
             else:
@@ -1753,11 +1821,12 @@ def main(argv: list[str] | None = None) -> int:
             print_table(table_rows)
             print(f"\nRefusing to update references due to {len(failures)} failure(s).", file=sys.stderr)
             return 1
+        if baseline_metadata(runner, boot) != provenance:
+            parser.error("runner or toolkit changed during baseline refresh")
         meta = dict(
             build_id="dreamcast-us",
             product="T36804N V1.001",
-            katana_recomp_commit=TOOLKIT_COMMIT,
-            toolkit_patch=PATCH_REVISION,
+            **provenance,
         )
         SUMMARY_REF.write_text(
             json.dumps(dict(**meta, cases=new_summaries), indent=2) + "\n",

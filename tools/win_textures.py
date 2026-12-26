@@ -875,6 +875,28 @@ class BuildStats:
     higher_res_images: int = 0
     dedup_skipped: int = 0
     quality_skipped: int = 0
+    detail_images: int = 0
+
+
+def detail_class(dc: tuple[int, int], used: tuple[int, int], stored: tuple[int, int],
+                 source: str, mae: float) -> str:
+    """Explain a conservative upgrade using dimensions of artwork, ignoring padding.
+
+    The stricter profile needs a geometry match, at least one larger dimension,
+    neither dimension smaller, and average sampled RGB error at most 12/255.
+    Keep the existing full pack available for an uncompressed same-size option.
+    """
+    if any(d <= 0 or u <= 0 or u > w for d, u, w in zip(dc, used, stored)):
+        return "unknown"
+    if any(u < d for u, d in zip(used, dc)):
+        return "reduced-axis"
+    if used == dc:
+        return "same"
+    if source not in ("terrain", "terrain_ani") and not source.startswith("obj:"):
+        return "visual"
+    if not 0 <= mae <= 12.0:
+        return "colour"
+    return "detail"
 
 
 def build_pack(
@@ -887,19 +909,22 @@ def build_pack(
     include_smooth_alpha: bool = True,
     visual_fallback: bool = True,
     only_higher_res: bool = False,
+    detail_only: bool = False,
     keep_thin_cutouts: bool = False,
     max_mae: float = 20.0,
     toolkit: Path | None = None,
     quiet: bool = False,
 ) -> BuildStats:
     out = outside_checkouts(out_dir)
+    if detail_only and any(out.iterdir()):
+        raise PackError("Choose an empty output folder for the detail profile to avoid mixing packs.")
     win_levels = load_windows_levels(win_source)
     dc_levels = load_dreamcast_levels(dc_source, include_small=include_small, toolkit=toolkit)
 
     stats = BuildStats()
     seen_digests: set[int] = set()
     manifest_rows: list[str] = [
-        "file\tvariant\tlevel\tdc_idx\twin_idx\twin_name\tdc_vram\tdc_orig\twin_size\tdc_pixel\tpair_src\tvis_rgb_mae\tnote"
+        "file\tvariant\tlevel\tdc_idx\twin_idx\twin_name\tdc_vram\tdc_orig\twin_size\tdc_pixel\tpair_src\tvis_rgb_mae\tnote\twin_used\tselection"
     ]
 
     for variant, stem, ddc_bytes, vdc_bytes in dc_levels:
@@ -966,9 +991,17 @@ def build_pack(
                 continue
 
             out_rgba, vis_mae, note = converted
+            used = (win_entry.used_width, win_entry.used_height)
+            selection = detail_class((slot.orig_width, slot.orig_height), used,
+                                     (win_entry.texture.width, win_entry.texture.height), pair_src, vis_mae)
+            # Same first accepted pair for a digest in both profiles.
+            seen_digests.add(digest)
+            if selection == "detail":
+                stats.detail_images += 1
+            elif detail_only:
+                continue
             fname = texpack_filename(slot.texture.width, slot.texture.height, digest)
             (out / fname).write_bytes(fmt.png(win_entry.texture.width, win_entry.texture.height, out_rgba))
-            seen_digests.add(digest)
             stats.written_images += 1
             level_written += 1
             if is_higher_res:
@@ -979,7 +1012,7 @@ def build_pack(
                 f"{fname}\t{variant}\t{stem}\t{dc_idx}\t{win_idx}\t{win_entry.texture.name}\t"
                 f"{slot.texture.width}x{slot.texture.height}\t{slot.orig_width}x{slot.orig_height}\t"
                 f"{win_entry.texture.width}x{win_entry.texture.height}\t{slot.texture.pixel}\t"
-                f"{pair_src}\t{vis_mae:.2f}\t{note}"
+                f"{pair_src}\t{vis_mae:.2f}\t{note}\t{used[0]}x{used[1]}\t{selection}"
             )
 
         if not quiet:
@@ -994,7 +1027,7 @@ def build_pack(
         print(
             f"\nWindows texture pack written to {out}:\n"
             f"  {stats.written_images} unique PNG textures ({stats.higher_res_images} higher-res) "
-            f"across {stats.levels_processed} level sets\n"
+            f"across {stats.levels_processed} level sets, {stats.detail_images} detail upgrades\n"
             f"  ({stats.paired_structural} structural + {stats.paired_visual} visual pairs, "
             f"{stats.dedup_skipped} shared duplicates, {stats.quality_skipped} skipped by quality/size guards)\n"
             f"Use with: kr_play <disc> --textures {out}",
@@ -1012,6 +1045,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-small", action="store_true", help="Skip /SMALL/ 3-4 player level sets")
     parser.add_argument("--skip-4444", action="store_true", help="Skip Dreamcast ARGB4444 smooth-alpha textures")
     parser.add_argument("--no-visual-fallback", action="store_true", help="Use structural geometry pairing only")
+    parser.add_argument("--detail-only", action="store_true", help="Only measured detail gains with a structural match")
     parser.add_argument("--only-higher-res", action="store_true", help="Only emit textures with higher resolution on Windows")
     parser.add_argument("--keep-thin-cutouts", action="store_true",
                         help="Include thin ARGB1555 cutouts even if box mipmaps erode narrow struts at distance")
@@ -1030,6 +1064,7 @@ def main(argv: list[str] | None = None) -> int:
             include_smooth_alpha=not args.skip_4444,
             visual_fallback=not args.no_visual_fallback,
             only_higher_res=args.only_higher_res,
+            detail_only=args.detail_only,
             keep_thin_cutouts=args.keep_thin_cutouts,
             max_mae=args.max_mae,
             toolkit=args.toolkit,

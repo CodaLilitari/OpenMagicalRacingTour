@@ -1,0 +1,152 @@
+Subject: [PATCH] Avoid a name collision with the Windows MinGW headers
+
+MinGW declares tell(int) via io.h. Name the private player message helper
+for its purpose so both toolchains can build the GUI.
+
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -202,7 +202,7 @@
+ static uint32_t boot_size;
+ 
+ /* Say what stops the program: in the log, and in a box when nobody may be reading the log. */
+-static void tell(const char *format, ...) {
++static void player_message(const char *format, ...) {
+     char text[1600];
+     va_list args;
+     va_start(args, format);
+@@ -415,7 +415,7 @@
+     }
+     int r = pick_disc_dialog(disc, size);
+     if (r < 0) {
+-        tell("Where is the disc? Put your image of %s (a .chd file, or a .gdi file with its tracks) in "
++        player_message("Where is the disc? Put your image of %s (a .chd file, or a .gdi file with its tracks) in "
+              "the disc folder beside %s, or select it when prompted.", kr_play_disc, kr_play_name);
+         return;
+     }
+@@ -436,7 +436,7 @@
+ static int read_boot_file(const char *disc) {
+     static uint8_t ip[16 * 2048];
+     if (kr_disc_read(45000u, 16u, ip) != 16u || memcmp(ip, "SEGA SEGAKATANA ", 16)) {
+-        tell("%s is not a Dreamcast disc. %s plays %s.", disc, kr_play_name, kr_play_disc);
++        player_message("%s is not a Dreamcast disc. %s plays %s.", disc, kr_play_name, kr_play_disc);
+         return 0;
+     }
+     char name[17], product[11], version[7], title[129];
+@@ -446,20 +446,20 @@
+     text_field(title, ip + 0x80, 128);
+     uint32_t lba, size;
+     if (!name[0] || !kr_disc_find(name, &lba, &size) || size != kr_boot_bytes) {
+-        tell("This disc is %s (%s %s), not %s, which %s plays.", title, product, version, kr_play_disc,
++        player_message("This disc is %s (%s %s), not %s, which %s plays.", title, product, version, kr_play_disc,
+              kr_play_name);
+         return 0;
+     }
+     uint32_t sectors = (size + 2047u) / 2048u;
+     boot_image = malloc((size_t)sectors * 2048u);
+     if (!boot_image || kr_disc_read(lba, sectors, boot_image) != sectors) {
+-        tell("The disc's %s cannot be read: the image may be damaged.", name);
++        player_message("The disc's %s cannot be read: the image may be damaged.", name);
+         return 0;
+     }
+     uint8_t digest[32];
+     kr_sha256(boot_image, size, digest);
+     if (memcmp(digest, kr_boot_sha256, sizeof digest)) {
+-        tell("This disc is %s (%s %s), but not the release %s is made for: %s. Its %s is not the same.",
++        player_message("This disc is %s (%s %s), but not the release %s is made for: %s. Its %s is not the same.",
+              title, product, version, kr_play_name, kr_play_disc, name);
+         return 0;
+     }
+@@ -1151,7 +1151,7 @@
+     uint64_t since = SDL_GetTicksNS();
+     while (!kr_net_frame(net, frame, pads)) {
+         if (!kr_net_poll(net, 2)) {
+-            tell("online: %s", kr_net_status(net));
++            player_message("online: %s", kr_net_status(net));
+             finish(3);
+         }
+         SDL_PumpEvents();
+@@ -1214,7 +1214,7 @@
+     while (frame > known_by_all() + rollback) {
+         waited = 1;
+         if (!kr_net_poll(net, 2)) {
+-            tell("online: %s", kr_net_status(net));
++            player_message("online: %s", kr_net_status(net));
+             finish(3);
+         }
+         SDL_PumpEvents();
+@@ -1323,7 +1323,7 @@
+      * Leave the current game open if the replacement process cannot be started. */
+     SDL_Process *child = SDL_CreateProcess((const char *const *)argv_new, false);
+     if (!child) {
+-        tell("cannot restart %s: %s", saved_exe, SDL_GetError());
++        player_message("cannot restart %s: %s", saved_exe, SDL_GetError());
+         return;
+     }
+     SDL_DestroyProcess(child);
+@@ -1924,7 +1924,7 @@
+         if (frame >= head) {
+             caught_up();
+             if (compare && kr_state_hash(c, KR_STATE_GAME) != print) {
+-                tell("rollback check: frame %llu came out different when it was played again",
++                player_message("rollback check: frame %llu came out different when it was played again",
+                      (unsigned long long)frame);
+                 finish(5);
+             }
+@@ -2292,7 +2292,7 @@
+         net = hosting ? kr_net_host(address, (unsigned short)port, online_players, delay, code_identity(), error, sizeof error)
+                       : kr_net_join(address, code_identity(), error, sizeof error);
+     if (!net) {
+-        tell("online: %s", error);
++        player_message("online: %s", error);
+         return 0;
+     }
+     uint8_t features = !classic_mode && net_probe ? net_probe() : 0;
+@@ -2305,7 +2305,7 @@
+     uint64_t shown = 0;
+     while (!kr_net_ready(net)) {
+         if (!kr_net_poll(net, 20)) {
+-            tell("online: %s", kr_net_status(net));
++            player_message("online: %s", kr_net_status(net));
+             return 0;
+         }
+         SDL_PumpEvents();
+@@ -2621,7 +2621,7 @@
+ #endif
+     SDL_SetMainReady();
+     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
+-        tell("SDL cannot start: %s", SDL_GetError());
++        player_message("SDL cannot start: %s", SDL_GetError());
+         return 1;
+     }
+     full_speed();
+@@ -2641,7 +2641,7 @@
+             SDL_snprintf(bad_disc_txt, sizeof bad_disc_txt, "%sdisc.txt", home);
+             SDL_RemovePath(bad_disc_txt);
+ #endif
+-            tell("%s cannot be read as a disc. The log, last-run.log beside %s, says why.", disc, kr_play_name);
++            player_message("%s cannot be read as a disc. The log, last-run.log beside %s, says why.", disc, kr_play_name);
+             SDL_Quit();
+             return 1;
+         }
+@@ -2689,9 +2689,9 @@
+     context = window ? SDL_GL_CreateContext(window) : NULL;
+     if (!context) {
+ #ifdef KR_GLES
+-        tell("cannot create an OpenGL ES 3.0 window: %s", SDL_GetError());
++        player_message("cannot create an OpenGL ES 3.0 window: %s", SDL_GetError());
+ #else
+-        tell("cannot create an OpenGL 3.3 window: %s", SDL_GetError());
++        player_message("cannot create an OpenGL 3.3 window: %s", SDL_GetError());
+ #endif
+         close_window();
+         return 1;
+@@ -2787,7 +2787,7 @@
+     if (player_mode) {
+         if (!base_given) base = kr_boot_base;
+         if ((base & 0x00FFFFFFu) + (uint64_t)boot_size > (16u << 20)) {
+-            tell("the boot file does not fit in memory at %08x", (unsigned)base);
++            player_message("the boot file does not fit in memory at %08x", (unsigned)base);
+             close_window();
+             return 1;
+         }

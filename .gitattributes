@@ -1,2 +1,5 @@
 * text=auto eol=lf
 *.png binary
+
+# Preserve exact upstream line endings in patch context, including the CRLF headless runner.
+*.patch -text whitespace=-blank-at-eol,cr-at-eol

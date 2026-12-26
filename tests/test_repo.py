@@ -1,29 +1,60 @@
 """What must hold for the repository itself: no game files, no dead links, patches that apply."""
 
+from functools import lru_cache
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import build_dc  # noqa: E402
+
 GAME_EXTENSIONS = {".bin", ".iso", ".cue", ".gdi", ".cdi", ".chd", ".img", ".raw", ".exe", ".dll", ".drv", ".dat",
                    ".drm", ".ddc", ".dfx", ".vrm", ".vdc", ".vd3", ".kat", ".snc", ".pkr", ".str", ".xa", ".sfd",
                    ".adx", ".wav", ".pvr", ".mlt", ".zip", ".7z"}
 SCREENSHOTS = "docs/screenshots/"
 
 
+@lru_cache(maxsize=1)
 def tracked():
-    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s"], capture_output=True, text=True, check=True)
+    if (ROOT / "omrt-source.json").is_file() and not (ROOT / ".git").exists():
+        # The release manifest covers the project files in the source bundle. The
+        # embedded interpreter and offline tool archive in Windows Full are separate.
+        files = json.loads((ROOT / "omrt-source.json").read_text(encoding="utf-8"))["project_files"]
+        for path, digest in files.items():
+            file = ROOT / path
+            if (file.is_symlink() or not file.resolve().is_relative_to(ROOT)
+                    or build_dc.file_hash(file) != digest):
+                raise AssertionError(path)
+        return tuple(files)
+    listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-s"], capture_output=True, text=True, check=True, timeout=30)
+    names = []
     for line in listed.stdout.splitlines():
         mode, path = line.split()[0], line.split("\t", 1)[1]
         if mode != "160000":                    # not the submodule
-            yield path
+            names.append(path)
+    return tuple(names)
 
 
 class Repository(unittest.TestCase):
+    def test_tracker_matches_the_input(self):
+        import json
+        raw = (ROOT / ".recomp.json").read_bytes()
+        self.assertLess(len(raw), 8192)
+        manifest = json.loads(raw.decode("utf-8"))
+        self.assertEqual(manifest["$schema"], "https://recomp.fyi/schema/v1.json")
+        self.assertEqual(manifest["wikidata"], "Q7963953")
+        self.assertEqual(manifest["system"], "Dreamcast")
+        self.assertEqual(manifest["toolchain"], "katana-recomp")
+        self.assertIn("Windows", manifest["targets"])
+        self.assertEqual(manifest["type"], ["recomp", "port"])
+
     def test_no_game_files(self):
         for path in tracked():
             with self.subTest(path=path):
@@ -72,11 +103,33 @@ class Repository(unittest.TestCase):
         if not (toolkit / "tools").is_dir():
             self.skipTest("the katana-recomp submodule is not checked out")
         with tempfile.TemporaryDirectory() as folder:
-            clone = Path(folder) / "toolkit"
-            subprocess.run(["git", "clone", "--quiet", str(toolkit), str(clone)], check=True)
-            for patch in sorted((ROOT / "patches/katana-recomp").glob("*.patch")):
-                subprocess.run(["git", "-C", str(clone), "apply", "--index", str(patch)], check=True)
-            shutil.rmtree(clone, ignore_errors=True)
+            clone = build_dc.patched_toolkit(Path(folder))
+            self.assertEqual(build_dc.patched_toolkit(Path(folder)), clone)
+            cc = shutil.which(os.environ.get("CC", "clang" if os.name == "nt" else "cc"))
+            if cc:
+                play = clone / "runtime/play"
+                exe = Path(folder) / ("touch.exe" if os.name == "nt" else "touch")
+                subprocess.run([cc, "-std=c11", "-O1", "-I", play, "-I", play.parent / "include",
+                                "-I", play.parent, ROOT / "tests/touch_controls.c",
+                                *([] if os.name == "nt" else ["-lm"]), "-o", exe], cwd=folder,
+                               check=True, timeout=90)
+                subprocess.run([exe], cwd=folder, check=True, timeout=10)
+                coach = Path(folder) / ("coach.exe" if os.name == "nt" else "coach")
+                subprocess.run([cc, "-std=c11", "-O1", "-I", play.parent / "include",
+                                "-I", play.parent, ROOT / "tests/coach.c", "-o", coach], cwd=folder,
+                               check=True, timeout=90)
+                subprocess.run([coach], cwd=folder, check=True, timeout=10,
+                               env=dict(os.environ, OMRT_COACH="1"))
+            if clone == toolkit:
+                # A release supplies a prepatched, read-only toolkit with verified file hashes.
+                self.assertIsNotNone(build_dc.bundled_toolkit())
+                return
+            edited = clone / "tools" / "play.py"
+            with edited.open("a", encoding="utf-8") as f:
+                f.write("\n# local change\n")
+            with self.assertRaisesRegex(ValueError, "stale"):
+                build_dc.patched_toolkit(Path(folder))
+            self.assertTrue(edited.read_text(encoding="utf-8").endswith("# local change\n"))
 
 
 if __name__ == "__main__":

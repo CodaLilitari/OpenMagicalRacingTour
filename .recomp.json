@@ -13,8 +13,9 @@
     "serial": "T36804N"
   },
   "project": "OpenMagicalRacingTour",
-  "status": "in-progress",
+  "status": "released",
   "targets": [
+    "Windows",
     "Linux",
     "Android"
   ],
@@ -46,7 +47,11 @@
     {
       "label": "Windows recompilation",
       "url": "https://github.com/CodaLilitari/wdwracing-recomp"
+    },
+    {
+      "label": "Validation",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/validation.md"
     }
   ],
-  "notes": "Use your own US Dreamcast disc. Linux tests reached the results screen on all ten circuits and all three arenas. A full Adventure campaign through the ending remains unverified. The Android arm64 package builds, with on-device play still to test."
+  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. Windows x64 setup can optionally import UK PC artwork. Full Adventure progression and on-device Android arm64 play remain unverified."
 }

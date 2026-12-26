@@ -11,7 +11,9 @@ Terrain and models were compared by reading every level file. Textures were pair
 - **Tracks** have the same number of polygons on Dreamcast and Windows, and the same or nearly the same on PlayStation.
 - **Two objects are missing on Windows:** `box` (12 polygons) and `sphere` (224), which are on some Dreamcast tracks.
 - **Track textures on Windows against PlayStation**, over nine tracks: of 835 textures 672 have the same size, 158 are larger and 5 are smaller. Most of the Windows ones have more than 16 colours.
-- **Dreamcast against Windows:** the same textures, almost all at the same size. On the Dreamcast they are vector-quantised with mipmaps, and many are stretched to a square. On Windows they are plain 15-bit pictures. Twelve on `ROKNROL1` and two on `BLIZZ01` are larger on Windows.
+- **Dreamcast against Windows:** the same textures, almost all at the same size. On the Dreamcast they are vector-quantised with mipmaps, and many are stretched to a square. On Windows they are plain 15-bit pictures. The initial terrain sample found twelve larger Windows images on `ROKNROL1` and two on `BLIZZ01`. A later scan also considered objects, animation, duplicate uses and usable areas across 36 sets. The [Best detail profile](play.md#which-artwork-should-i-choose) accepts 334 larger matches. The full pack has 3,629 unique replacements, including 2,973 with the same used dimensions. This makes a selective artwork import worthwhile, even though switching the entire game to the PC edition would give up Dreamcast features.
+
+The [independent PC lab](https://github.com/CodaLilitari/wdwracing-recomp) studies the Windows executable and the UK disc, including 18 level pairs, 18 sound banks and five 640 × 480 movies. Its translated routines run in a test host. The [player](play.md) keeps the Dreamcast version’s game code, audio and level data.
 
 ## The code
 
@@ -51,7 +53,7 @@ All three discs carry the exact same **18 levels**: **13 playable race tracks** 
 | data `+0x00`, `+0x3C` | terrain pointer; self-terminated object pointer table |
 | data `+0x74`, `+0x7C`, `+0x80` | `startSignal` (`MultiSignal *`), `numIntros`, 48-byte `Intro` array |
 | terrain `+0x18`, `+0x20`, `+0x28` | number of vertices, faces, and polygon signals |
-| terrain `+0x30`, `+0x38`, `+0x3C`, `+0x44` | vertices (12 B), faces (12 B), `MultiSignal **signalList`, materials (12 B) |
+| terrain `+0x30`, `+0x38`, `+0x3C`, `+0x44` | [vertices (8 B in DDC and UK DFX)](validation.md#terrain-layout), faces (12 B), `MultiSignal **signalList`, materials (12 B) |
 | object `+0x0C`, `+0x0E`, `+0x10`, `+0x14` | number of models and animations, `Model **`, `G2AnimKeylist **` |
 | object `+0x20`, `+0x24`, `+0x28` | tagged script `tune` block, script name (8 B), object name (8 B) |
 | model `+0x00..+0x07` | `<4H`: vertices, normals/flags, faces, `numSegments` (`+0x06`) |

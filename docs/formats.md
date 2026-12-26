@@ -61,7 +61,7 @@ All three platforms share Crystal Dynamics' relocatable Gex-engine level format 
 
 ### Terrain, objects and models
 
-- **Terrain**: `+0x18` `u32 numVertices`, `+0x20` `u32 numFaces`, `+0x28` `u32 numSignals`, `+0x30` `Vertex *` (12 B), `+0x38` `Face *` (12 B: 3 vertex indices, 2-byte attributes, normal, material offset or `0xFFFF`), `+0x3C` `MultiSignal **signalList`, `+0x44` `Material *` (12 B: UV + palette, UV + texture/page, UV + flags).
+- **Terrain**: `+0x18` `u32 numVertices`, `+0x20` `u32 numFaces`, `+0x28` `u32 numSignals`, `+0x30` `Vertex *` (8 bytes per vertex in the Dreamcast DDC and UK Windows DFX files, see [measurement](validation.md#terrain-layout)), `+0x38` `Face *` (12 B: 3 vertex indices, 2-byte attributes, normal, material offset or `0xFFFF`), `+0x3C` `MultiSignal **signalList`, `+0x44` `Material *` (12 B: UV + palette, UV + texture/page, UV + flags).
 - **Object**: `+0x0C` `u16 numModels`, `+0x0E` `u16 numAnims`, `+0x10` `Model **modelList`, `+0x14` `G2AnimKeylist **animList`, `+0x20` `void *tune` (tagged script data), `+0x24` `char *scriptName` (8 B), `+0x28` `char *objectName` (8 B).
 - **Model header** (`<4H` at `model + 0x00`): `+0x00` `numVertices`, `+0x02` `numNormals / flags`, `+0x04` `numFaces`, `+0x06` `numSegments`. (Note: `Model` in [mrt_formats.py](../tools/mrt_formats.py) preserves its original `<3H` fields for compatibility, while `read_level_animations` reads the true `numSegments` from `model + 0x06` as executed by `0x8C06E060`.)
 
@@ -172,7 +172,7 @@ Worked out from `D3DSOUND_Load` (`Win32 0x004142C0`) and verified to exact EOF o
   - `u32 data_size`
   - `uint8 body[data_size]` (raw PCM matching the `WAVEFORMATEX`)
 - **`*.PKR` WAVs**: standard RIFF `WAVE` files. Every single file across `AMBIENT.PKR` (5), `INVINCE.PKR` (1), `BGMUSIC.PKR` (16), and `VOICE.PKR` (27) is uncompressed PCM (`tag=1`), stereo, **37,800 Hz**, 16-bit — directly matching the PlayStation CD-ROM XA Level B sample rate.
-- **Video**: 5 Escape/Eidos `.RPL` files (`CRYLOGO`, `DISLOGO`, `EIDOS`, `INTRO`, `DWRCRED`) played via `SYSTEM/WINPLAY.DLL`.
+- **Video**: 5 Escape/Eidos `.RPL` files (`CRYLOGO`, `DISLOGO`, `EIDOS`, `INTRO`, `CREDITS`) played via `SYSTEM/WINPLAY.DLL`.
 
 ### PlayStation `aSND` (`.snd`), `aSMP` (`.smp`), `.XA` and `.STR`
 

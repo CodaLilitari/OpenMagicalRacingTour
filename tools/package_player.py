@@ -24,8 +24,6 @@ Standard library only, Python 3.10+.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import os
 from pathlib import Path
 import shutil
@@ -59,14 +57,10 @@ class PackageError(RuntimeError):
 
 def outside_checkouts(folder: Path | str) -> Path:
     """Resolve and create folder, refusing any path inside a Git checkout."""
-    raw = Path(os.path.abspath(str(folder)))
-    resolved = Path(folder).resolve()
-    for candidate in (raw, resolved):
-        for parent in (candidate, *candidate.parents):
-            if parent.name.casefold() == ".git" or os.path.lexists(parent / ".git"):
-                raise PackageError(f"{resolved} is inside a Git checkout. Choose a folder outside it.")
-    resolved.mkdir(parents=True, exist_ok=True)
-    return resolved
+    try:
+        return build_dc.external_folder(folder)
+    except ValueError as exc:
+        raise PackageError(str(exc)) from exc
 
 
 def player_binary_name(*, windows: bool = WINDOWS) -> str:
@@ -172,45 +166,12 @@ def _run(cmd: list[str | Path], *, cwd: Path | None = None) -> None:
     subprocess.run([str(part) for part in cmd], cwd=str(cwd) if cwd else None, check=True)
 
 
-def _apply_patched_toolkit(dest: Path) -> Path:
-    source = ROOT / "katana-recomp"
-    if not (source / "tools/play.py").is_file():
-        raise PackageError("katana-recomp submodule is missing; run `git submodule update --init`")
-    _run(["git", "clone", "--quiet", "--no-hardlinks", source, dest])
-    for patch in sorted((ROOT / "patches/katana-recomp").glob("*.patch")):
-        _run(["git", "-C", dest, "apply", "--index", patch])
-    return dest
-
-
-def _verify_disc_boot(image: Path, toolkit: Path, work: Path) -> Path:
-    tools = toolkit / "tools"
-    boot_dir = work / "boot"
-    boot_dir.mkdir(parents=True, exist_ok=True)
-    boot = boot_dir / "1ST_READ.BIN"
-    if image.is_dir():
-        # Extracted tracks/ folder (disc.toc + trackNN.iso): check via dcdisc? No, tracks/ is raw data tracks;
-        # require an image (.gdi/.chd) unless --boot is explicitly passed alongside a tracks folder.
-        raise PackageError(
-            f"{image} is a directory; pass your Dreamcast .gdi or .chd image so 1ST_READ.BIN can be verified"
-        )
-    _run([sys.executable, "-B", tools / "dcdisc.py", "extract", image, boot_dir, "/1ST_READ.BIN"])
-    if not boot.is_file():
-        raise PackageError(f"failed to extract /1ST_READ.BIN from {image}")
-    actual = hashlib.sha256(boot.read_bytes()).hexdigest()
-    expected = build_dc.expected_boot_hash()
-    if actual != expected:
-        raise PackageError(
-            f"1ST_READ.BIN SHA-256 mismatch ({actual[:12]}... != {expected[:12]}...): "
-            f"expected {DISC_NAME} (see data/known-files.json)"
-        )
-    return boot
-
-
 def package_player(
     image: Path,
     out_dir: Path,
     *,
     win_source: Path | None = None,
+    detail_only: bool = False,
     wide: bool = False,
     scale: int = 2,
     msaa: int = 0,
@@ -226,6 +187,8 @@ def package_player(
     baseline: bool = False,
     no_port: bool = False,
 ) -> Path:
+    if detail_only and win_source is None:
+        raise PackageError("--detail-only needs --win-iso")
     if players not in PLAYER_BINDINGS:
         raise PackageError(f"players must be 1..4, got {players}")
     if not 1 <= scale <= 8:
@@ -250,21 +213,23 @@ def package_player(
 
     # Stage build & extraction in a temporary folder under OUT_DIR (or .build-work if --keep-build).
     if keep_build:
-        work = out / ".build-work"
-        work.mkdir(parents=True, exist_ok=True)
+        work = build_dc.work_subdir(out, ".build-work")
         temp_ctx = None
     else:
         temp_ctx = tempfile.TemporaryDirectory(prefix=".omrt-stage-", dir=out)
         work = Path(temp_ctx.name)
 
     try:
-        toolkit = work / "katana-recomp"
-        if not toolkit.exists():
-            _apply_patched_toolkit(toolkit)
+        toolkit = build_dc.patched_toolkit(work)
+        boot = build_dc.verified_boot(image, toolkit / "tools", work)
 
-        boot = _verify_disc_boot(image, toolkit, work)
+        # Disc path: direct .gdi/.chd by default, or extracted tracks/ + 16 CDDA tracks.
+        if extract_tracks:
+            disc_target = build_dc.prepare_tracks(image, toolkit / "tools", out / "tracks")
+        else:
+            disc_target = image
 
-        # Build or copy player binary.
+        # Build or copy player binary only after validating the selected disc export.
         is_win_bin = WINDOWS or (prebuilt_player is not None and prebuilt_player.suffix.lower() == ".exe") or ("mingw" in cc.lower())
         target_bin = out / player_binary_name(windows=is_win_bin)
         if prebuilt_player is not None:
@@ -274,8 +239,7 @@ def package_player(
                 if src_dll.is_file():
                     shutil.copy2(src_dll, out / "SDL3.dll")
         else:
-            builds_dir = work / "builds"
-            builds_dir.mkdir(exist_ok=True)
+            builds_dir = build_dc.work_subdir(work, "builds")
             extra_flags = [] if baseline else build_dc.native_build_flags(include_port=not no_port)
             play_cmd: list[str | Path] = [
                 sys.executable, "-B", toolkit / "tools/play.py", boot,
@@ -291,14 +255,11 @@ def package_player(
                 play_cmd.append("--discard-intermediates")
             if sdl:
                 play_cmd.extend(["--sdl", sdl.resolve()])
-            if is_win_bin and "gcc" in Path(cc).name.lower():
+            if is_win_bin:
                 play_cmd.append("--gui")
+            previous = set(builds_dir.glob("kr-headless-*"))
             _run(play_cmd)
-            expected_name = "kr_play.exe" if is_win_bin else "kr_play"
-            built = sorted(builds_dir.glob(f"kr-headless-*/{expected_name}"), key=lambda p: p.stat().st_mtime)
-            if not built:
-                raise PackageError(f"build did not produce {expected_name} under {builds_dir}")
-            player_src = built[-1]
+            player_src = build_dc.new_binary(builds_dir, previous, "kr_play")
             shutil.copy2(player_src, target_bin)
             if is_win_bin:
                 src_dll = player_src.with_name("SDL3.dll")
@@ -308,22 +269,10 @@ def package_player(
         if not is_win_bin:
             target_bin.chmod(target_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-        # Disc path: direct .gdi/.chd by default, or extracted tracks/ + 16 CDDA tracks.
-        if extract_tracks:
-            tracks_dir = out / "tracks"
-            if not (tracks_dir / "disc.toc").is_file():
-                _run([sys.executable, "-B", toolkit / "tools/dcdisc.py", "tracks", image, tracks_dir])
-            if not any(tracks_dir.glob("track*.raw")):
-                _run([sys.executable, "-B", toolkit / "tools/dcdisc.py", "audio", image, tracks_dir])
-            disc_target = tracks_dir.resolve()
-        else:
-            disc_target = image
-
         (out / "disc.txt").write_text(f"{disc_target}\n", encoding="utf-8")
 
         # Copy all bindings profiles from repo into OUT_DIR/bindings/.
-        bindings_dst = out / "bindings"
-        bindings_dst.mkdir(exist_ok=True)
+        bindings_dst = build_dc.work_subdir(out, "bindings")
         repo_bindings = ROOT / "bindings"
         if repo_bindings.is_dir():
             for src in sorted(repo_bindings.glob("*.txt")):
@@ -354,6 +303,7 @@ def package_player(
                 win_source.resolve(),
                 tex_dir,
                 toolkit=toolkit,
+                detail_only=detail_only,
             )
             textures_rel = "textures"
 
@@ -370,7 +320,7 @@ def package_player(
 
         if is_win_bin:
             bat = out / "play.bat"
-            bat.write_text(f'@echo off\r\n"%~dp0{target_bin.name}" %*\r\n', encoding="utf-8")
+            bat.write_text(f'@echo off\n"%~dp0{target_bin.name}" %*\n', encoding="utf-8", newline="\r\n")
         else:
             sh = out / "play.sh"
             sh.write_text(
@@ -413,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("out_dir", type=Path, help="Output player folder OUTSIDE any Git checkout")
     parser.add_argument("--win-iso", "--win-textures", dest="win_source", type=Path,
                         help="Optional Windows WDWQMRT_UK.ISO, LEVEL.PKR, or extracted folder for a texture pack")
+    parser.add_argument("--detail-only", action="store_true", help="Select only measured Windows detail gains")
     parser.add_argument("--wide", action="store_true", help="Enable 16:9 widescreen in options.txt")
     parser.add_argument("--scale", type=int, default=2, choices=range(1, 9), metavar="1..8",
                         help="Internal resolution multiplier (default: 2 -> 1280x960 or 1708x960)")
@@ -443,6 +394,7 @@ def main(argv: list[str] | None = None) -> int:
             args.image,
             args.out_dir,
             win_source=args.win_source,
+            detail_only=args.detail_only,
             wide=args.wide,
             scale=args.scale,
             msaa=args.msaa,
@@ -459,7 +411,7 @@ def main(argv: list[str] | None = None) -> int:
             no_port=args.no_port,
         )
         return 0
-    except (PackageError, win_textures.PackError, subprocess.CalledProcessError, OSError) as exc:
+    except (PackageError, win_textures.PackError, subprocess.SubprocessError, OSError, ValueError) as exc:
         print(f"package_player: {exc}", file=sys.stderr)
         return 2
 

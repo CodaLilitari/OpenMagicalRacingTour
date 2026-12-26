@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,8 +70,13 @@ class AndroidTemplateTests(unittest.TestCase):
 
 class PackageAndroidHelpersTests(unittest.TestCase):
     def test_refuses_output_inside_git_checkout(self):
-        with self.assertRaises(package_player.PackageError):
-            package_player.outside_checkouts(ROOT / "tmp-android-out")
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder)
+            (checkout / ".git").mkdir()
+            target = checkout / "tmp-android-out"
+            with self.assertRaisesRegex(package_player.PackageError, "Git checkout"):
+                package_player.outside_checkouts(target)
+            self.assertFalse(target.exists())
 
     def test_version_key_sorting(self):
         names = ["26.0.10792818", "27.3.13750724", "27.1.12297006", "25.2.9519653"]
@@ -86,7 +92,100 @@ class PackageAndroidHelpersTests(unittest.TestCase):
         self.assertIn("1708 x 960 (16:9 widescreen)", text)
         self.assertIn("OpenGL ES 3.0", text)
         self.assertIn(package_android.APP_ID, text)
-        self.assertIn("chdman createcd", text)
+        self.assertIn("--make-chd", text)
+        self.assertIn("225 sectors", text)
+        self.assertNotIn("chdman createcd", text)
+
+    def test_make_chd_isolates_runs_and_track_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work, out = root / "work", root / "copy.chd"
+            sources = {}
+            observations = []
+            stage_dirs = []
+
+            def convert(cmd):
+                src = Path(cmd[cmd.index("-i") + 1])
+                if cmd[1] == "verify":
+                    self.assertEqual(src.read_bytes(), b"checked")
+                    return
+                stage_dirs.append(src.parent)
+                rows = [row.split() for row in src.read_text().splitlines()[1:]]
+                self.assertEqual(len(set(row[4] for row in rows)), len(rows))
+                self.assertTrue(all(row[5] == "0" for row in rows))
+                observations.append([(src.parent / row[4]).read_bytes() for row in rows])
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"checked")
+
+            with patch.object(package_android.shutil, "which", return_value="chdman"), \
+                    patch.object(package_android, "_run", side_effect=convert):
+                for name, offset in [("one", 0), ("two", 0), ("three", 2)]:
+                    base = root / name
+                    (base / "alt").mkdir(parents=True)
+                    for sub, prefix in [(".", b"A"), ("alt", b"B")]:
+                        p = base / sub / "track one.bin"
+                        sources[p] = prefix + b"-" + name.encode()
+                        p.write_bytes(sources[p])
+                    gdi = base / "disc.gdi"
+                    gdi.write_text(f'2\n1 0 4 2352 "track one.bin" {offset}\n'
+                                   '2 150 0 2352 "alt/track one.bin" 0\n')
+                    self.assertEqual(package_android.build_chd_from_gdi(gdi, out, work), out)
+                    self.assertTrue(all(src.read_bytes() == data for src, data in sources.items()))
+            self.assertEqual(observations, [[b"A-one", b"B-one"], [b"A-two", b"B-two"], [b"three", b"B-three"]])
+            self.assertEqual(len(set(stage_dirs)), 3)
+            self.assertTrue(all(not p.exists() for p in stage_dirs))
+
+    def test_verified_container_with_the_wrong_boot_preserves_the_previous_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            track, gdi, out = root / "track.bin", root / "game.gdi", root / "good.chd"
+            track.write_bytes(b"original")
+            gdi.write_text("1\n1 0 4 2352 track.bin 0\n")
+            out.write_bytes(b"previous")
+
+            def chdman(cmd):
+                if cmd[1] == "createcd":
+                    self.assertEqual(cmd[cmd.index("-np") + 1], "1")
+                    Path(cmd[cmd.index("-o") + 1]).write_bytes(b"new")
+                else:
+                    self.assertEqual(cmd[1], "verify")
+
+            with patch.object(package_android.shutil, "which", return_value="chdman"), \
+                    patch.object(package_android, "_run", side_effect=chdman) as run, \
+                    patch.object(package_android.build_dc, "verified_boot", side_effect=ValueError("wrong boot")) as boot:
+                with self.assertRaisesRegex(ValueError, "wrong boot"):
+                    package_android.build_chd_from_gdi(gdi, out, root, tools=root / "tools")
+                self.assertEqual(run.call_count, 2)
+                boot.assert_called_once()
+            self.assertEqual(track.read_bytes(), b"original")
+            self.assertEqual(out.read_bytes(), b"previous")
+            self.assertEqual({p.name for p in root.iterdir()}, {"game.gdi", "track.bin", "good.chd"})
+
+    def test_chd_input_guards_and_failed_verify_preserve_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            track, gdi, out = root / "track.bin", root / "disc.gdi", root / "good.chd"
+            track.write_bytes(b"original")
+            out.write_bytes(b"good")
+            with patch.object(package_android.shutil, "which", return_value="chdman"), \
+                    patch.object(package_android, "_run") as run:
+                for offset, dest in [(0, track), (0, gdi), (-1, out), (8, out), (9, out)]:
+                    gdi.write_text(f"1\n1 0 4 2352 track.bin {offset}\n")
+                    with self.assertRaises(package_android.AndroidPackageError):
+                        package_android.build_chd_from_gdi(gdi, dest, root)
+                run.assert_not_called()
+                gdi.write_text("1\n1 0 4 2352 track.bin 0\n")
+
+                def fail_verify(cmd):
+                    if cmd[1] == "verify":
+                        raise package_android.AndroidPackageError("verification failed")
+                    Path(cmd[cmd.index("-o") + 1]).write_bytes(b"bad")
+
+                run.side_effect = fail_verify
+                with patch.object(Path, "symlink_to", side_effect=OSError), \
+                        self.assertRaisesRegex(package_android.AndroidPackageError, "verification failed"):
+                    package_android.build_chd_from_gdi(gdi, out, root)
+            self.assertEqual(track.read_bytes(), b"original")
+            self.assertEqual(out.read_bytes(), b"good")
 
     def test_missing_sdk_raises_actionable_error(self):
         with tempfile.TemporaryDirectory() as tmp:

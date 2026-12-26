@@ -5,41 +5,42 @@ This document defines the deterministic regression suite for the recompiled Drea
 ## Pinned Baseline Provenance
 
 - **Game executable & disc:** Dreamcast USA V1.001 (`T36804N`), verified against [data/known-files.json](../data/known-files.json) and the 19-track US `disc.toc` layout (`track01.iso`, `track03.iso`, `track19.iso` SHA-256 checked before any run).
-- **Toolkit revision:** `katana-recomp` commit `ded8f8b9b6e783b43e2337fc9ee16ad482dafffe` with patches `0001`–`0003` in [patches/katana-recomp/](../patches/katana-recomp/).
+- The historical JSON references record `katana-recomp` commit `ded8f8b9b6e783b43e2337fc9ee16ad482dafffe` with patches `0001` through `0003`. The current submodule is `32898f6` with six carried patches. A native run checks behavior against the criteria below and leaves these historical references intact.
 - **Host & compiler used for pinning:** Linux x86-64, GCC 15.2.0 (`kr_headless` trace build + `kr_play` SDL3/OpenGL build under Xvfb/Mesa llvmpipe).
 - **Pinned reference files:**
   - [data/summary-sha256-us-v1.001.json](../data/summary-sha256-us-v1.001.json) — cycle/frame/render/polygon/audio FNV-64 counters and full canonical summary SHA-256 per case
-  - [data/preview-us-v1.001.json](../data/preview-us-v1.001.json) — 19 pinned 640 × 480 CPU preview frames (`rgb_sha256`, `rgb_fnv64`, `metadata_sha256`) across all 13 cases
+  - [data/preview-us-v1.001.json](../data/preview-us-v1.001.json) — 20 pinned 640 × 480 CPU preview frames (`rgb_sha256`, `rgb_fnv64`, `metadata_sha256`) across all 13 cases
   - [data/script-waits-us-v1.001.json](../data/script-waits-us-v1.001.json) — `@<addr>` function-wait anchor table and startup PRNG seed (`0x8C084F80` = `00000000`) for timing-independent `--follow` replay
   - [data/response-us-v1.001.json](../data/response-us-v1.001.json) — 12-request neutral / accelerate / steer control-response pixel and physics divergence table
 
 ## How to Run
 
-Build `kr_headless` (and optionally `kr_play`) from your own disc image with [tools/build_dc.py](../tools/build_dc.py) into an external work folder outside any Git checkout (see [docs/baseline.md](baseline.md)). Then run:
+Use [tools/build_dc.py](../tools/build_dc.py) with your own disc and a new work directory outside Git. The default build enables the native libraries and translated game routines. Add `--play` for the window player. Pass `--native --follow` to the checker for this build. For historical fixed-frame comparisons, build separately with `--baseline` and omit those two checker flags. Exact pins also depend on the toolkit revision and patches recorded above.
 
 ```sh
-# Full verification (all 13 cases + control response + save-state round-trip + GPU parity)
+# Full native run, including controls, state round-trip and GPU comparisons
 python3 tools/check_cases.py \
     --runner /path/to/work/builds/kr-headless-*/kr_headless \
     --boot   /path/to/work/boot/1ST_READ.BIN \
     --disc   /path/to/work/tracks \
-    --play   /path/to/work/builds/kr-headless-*/kr_play
+    --play   /path/to/work/builds/kr-headless-*/kr_play --native --follow
 ```
 
 Useful variants:
 
 ```sh
-# Headless only (omit --play to skip GPU parity)
+# Headless only, historical baseline runner
 python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks
 
-# Timing-independent @<addr> function-wait mode (for native library builds in Lane E)
-python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks --follow
+# Native build using function waits and behavioral checks
+python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks --native --follow
 
-# Run one suite (boot | tracks | response | multiplayer) or a single case
+# Run one suite or case on the historical baseline. Add --native --follow for native runs.
 python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks --suite tracks
 python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks --case multiplayer_2p
 
-# Refresh all four pinned JSON files after an intentional runtime/sound-model change (e.g. Lane B)
+# Pin refresh requires the baseline runner and matching build metadata from build_dc.py
+# Only to replace reference data after reviewing a full baseline run
 python3 tools/check_cases.py --runner PATH/kr_headless --boot PATH/1ST_READ.BIN --disc PATH/tracks --play PATH/kr_play --update
 
 # Disc-free synthetic unit tests for the checker and pinned JSON schemas
@@ -48,7 +49,7 @@ python3 -m unittest discover -s tests
 
 The checker clears inherited `KR_*` variables, writes temporary mixed WAVs (`KR_AUDIO`) and GPU screenshots (`--shot`) inside private temporary directories that are deleted on exit, prints a pass/fail table, and exits `0` if and only if every check passes.
 
-## Reference Cases (13 Cases, 19 Pinned Preview Frames)
+## Reference Cases (13 Cases, 20 Pinned Preview Frames)
 
 Every case enforces zero unresolved SH-4 jumps, zero GD-ROM read failures, zero TA framing/nonfinite warnings, zero untracked store-queue writes, exact CDDA track sequences and sector counts, required `.SFD`/`.DDC` disc file sector coverage, required game-function watch hits, mixed audio output (`KR_AUDIO` FNV-64), and exact CPU preview RGB + metadata digests.
 
@@ -69,6 +70,12 @@ Every case enforces zero unresolved SH-4 jumps, zero GD-ROM read failures, zero 
 | `multiplayer_2p` | `multiplayer` | 2-Player VS (`KR_MAPLE_PORTS=2` + independent Port A & Port B scripts) -> P1 Chip vs P2 Otto von Stubb on Blizzard Beach split-screen | 3,150 | 1,642 | 18 → pause → 5 | `726571cde13e6d92` | req 1641 (P2 bottom), 1642 (P1 top) |
 
 All 6 distinct race tracks (`thunder1`, `blizz01`, `prace3`, `hauntm01`, `ctx1`, `carib1`) produce distinct final RGB SHA-256 digests, and `response_neutral`, `response_accel`, and `response_steer` each produce distinct final RGB and audio digests.
+
+## Checking a native build and refreshing references
+
+For the combined C build, pass `--native --follow` and supply the headless runner, verified boot file, track folder and optional `--play` executable. A valid stereo recording must have a nonzero peak. In the final three seconds, at least one percent of the samples in each channel must have absolute value 64 or greater. Across the suite, distinct requested disc tracks may not have identical final PCM hashes. The preview checker requires full 640 by 480 RGB frames, rejects uniform frames and requires at least 1,024 nonblack pixels. For each final time trial, control case and split-screen viewport, the checker requires at least 32 triangles, 16 distinct sampled colors and at least one quarter of sampled pixels lit. It samples every 17th pixel. It also rejects identical final views across different time trials. These are checks for blank, repeated and sparse scenes. Inspect the scenes and listen separately when judging fidelity.
+
+Reference refresh requires a runner generated by `tools/build_dc.py --baseline`. The adjacent `omrt-build.json` records the mode, runner and boot hashes, toolkit revision and ordered patch hashes. `--update` checks these before testing and again before writing. It rejects native or partial runs, wait-following scripts, and skipped response or state checks. The historical pins have not been rewritten for local validation.
 
 ## Function-Wait Table (`--follow`)
 
@@ -137,5 +144,5 @@ Running the full command (`tools/check_cases.py --runner ... --boot ... --disc .
 - The remaining 7 race tracks not included in this fast regression suite (`auto01`, `jungle01`, `mgmhw1`, `night01`, `roknrol1`, `splash01`, `ttrack1`, `typhoon1` — covered by Lane A Milestone A2).
 - 3-player and 4-player split-screen (`KR_MAPLE_PORTS=3|4` and `/SMALL/*.DDC` assets).
 - VMU memory-unit saving and loading (`KR_MAPLE_MEMORY` — owned by Lane B; all cases here run with no VMU connected).
-- Audio fidelity checked by ear or unhandled sound driver requests (`MANATEE2` `0x80`/`0x81`/`0x85`, `AUDIO64` `0x98`/`0x9A`/`0x9B` — owned by Lane B; use `--update` to refresh audio/summary pins once Lane B lands).
+- Audio fidelity on speakers and headphones. See [sound](sound.md) for the earlier driver work and [validation](validation.md) for the native mixer repair.
 - Cross-compiler / cross-OS verification (Clang, Windows/macOS, hardware OpenGL GPUs) and comparison against a physical Dreamcast console.

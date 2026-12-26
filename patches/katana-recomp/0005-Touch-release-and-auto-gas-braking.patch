@@ -1,0 +1,45 @@
+Subject: [PATCH] Cancel touch input on gamepad takeover and respect the physical brake
+
+Clear the cruise latch, held fingers and queued actions on loss of focus or
+controller takeover. Keep explicitly pressed buttons intact when braking.
+Run the game project's tests/touch_controls.c against the patched module.
+
+diff --git a/runtime/play/kr_touch.c b/runtime/play/kr_touch.c
+index 168562d..d3f92a7 100644
+--- a/runtime/play/kr_touch.c
++++ b/runtime/play/kr_touch.c
+@@ -350,11 +350,15 @@ int kr_touch_enabled(void) {
+ }
+ 
+ void kr_touch_note_gamepad(void) {
+-    if (!t.enabled) return;
++    if (!t.enabled || t.hidden_by_pad) return;
++    /* A hidden overlay must not continue steering or holding buttons. */
++    kr_touch_release_all();
+     t.hidden_by_pad = 1;
+ }
+ 
+ void kr_touch_release_all(void) {
++    t.auto_gas = 0;
++    t.actions = 0;
+     memset(t.fingers, 0, sizeof t.fingers);
+     memset(t.held, 0, sizeof t.held);
+     memset(t.tapped, 0, sizeof t.tapped);
+@@ -454,7 +458,7 @@ static uint8_t stick_byte(float v) {
+ }
+ 
+ void kr_touch_merge(kr_input_state *port_a) {
+-    if (!t.enabled || !port_a) return;
++    if (!t.enabled || t.hidden_by_pad || !port_a) return;
+     int a_down = t.held[BTN_A] | t.tapped[BTN_A];
+     int b_down = t.held[BTN_B] | t.tapped[BTN_B];
+     int x_down = t.held[BTN_X] | t.tapped[BTN_X];
+@@ -463,7 +467,7 @@ void kr_touch_merge(kr_input_state *port_a) {
+     int l_down = t.held[BTN_L] | t.tapped[BTN_L];
+     int r_down = t.held[BTN_R] | t.tapped[BTN_R];
+ 
+-    if (t.auto_gas && !b_down) a_down = 1;
++    if (t.auto_gas && !b_down && !(port_a->buttons & DC_BTN_B)) a_down = 1;
+ 
+     if (a_down) port_a->buttons |= DC_BTN_A;
+     if (b_down) port_a->buttons |= DC_BTN_B;

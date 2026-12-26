@@ -16,8 +16,17 @@
 #include "kr/kr_lib.h"
 #include "kr/kr_picture.h"
 #include "kr/kr_state.h"
+#include "mrt_coach.h"
 
 #include <string.h>
+
+/* The US V1.001 sky uses untextured strips at reciprocal depths from
+ * 1e-6 (Blizzard Beach) through 5.01e-5 (Splash Mountain). Accept both
+ * observed clip modes, excluding the nearer menu and fade rectangles. */
+static int mrt_sky_material(uint32_t pcw, uint32_t isp, uint32_t tsp, float q) {
+    return (pcw == 0x808e0102u || pcw == 0x808c0102u) &&
+           isp == 0x88800001u && tsp == 0x20800000u && q >= 1.0e-6f && q <= 5.1e-5f;
+}
 
 #define KM_CALC_SURF_DESC   0x8C016660u     /* pure-software KMSURFACEDESC initializer */
 #define KM_SMALL_VQ_SIZE    0x8C0169EAu     /* pure-software small-VQ byte size helper */
@@ -305,6 +314,8 @@ static void build_look(kr_picture_look *look, uint32_t to, uint32_t row_bytes, u
 
 /* 0x8C0146E0: kmInitDevice(dev) */
 void mrt_gfx_init_device(kr_ctx *c) {
+    mrt_coach_init();
+    kr_overlay_wide_backdrop(kr_overlay_classic_mode() ? NULL : mrt_sky_material);
     register_state();
     reset_defaults();
     c->r[0] = 0u;

@@ -241,6 +241,66 @@ class TestObservations(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "script waits"):
             cc.parse_observations("menus_options", bad_log, follow_plan=plan)
 
+    def test_audio_tail_rejects_intro_only_and_silent_channel(self):
+        import wave
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mix.wav"
+            active = b"\x40\x00\xc0\xff"
+            for tail in (b"\x00" * 4, b"\x7f\x00\x00\x00", b"\x01\x00\xff\xff", active):
+                with self.subTest(tail=tail):
+                    with wave.open(str(path), "wb") as out:
+                        out.setnchannels(2)
+                        out.setsampwidth(2)
+                        out.setframerate(44100)
+                        out.writeframes(active * 44100 + tail * (44100 * 3))
+                    if tail == active:
+                        result = cc.check_audio_tail(path, 44100 * 4)
+                        self.assertEqual(result["tail_active"], [132300, 132300])
+                        self.assertEqual(len(result["tail_sha256"]), 64)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "silent"):
+                            cc.check_audio_tail(path, 44100 * 4)
+            with self.assertRaisesRegex(ValueError, "frame count"):
+                cc.check_audio_tail(path, 44100 * 4 - 1)
+
+    def test_native_preview_rejects_single_pixel_and_solid_color(self):
+        fields = dict(width=640, height=480, nonblack=1)
+        count = 640 * 480
+        with self.assertRaisesRegex(ValueError, "blank"):
+            cc.check_native_preview(fields, b"\xff\xff\xff" + bytes((count - 1) * 3))
+        fields["nonblack"] = count
+        with self.assertRaisesRegex(ValueError, "uniform"):
+            cc.check_native_preview(fields, b"\x10\x20\x30" * count)
+        with self.assertRaisesRegex(ValueError, "malformed"):
+            cc.check_native_preview(fields, b"")
+
+    def test_native_views_distinguish_races_and_check_both_players(self):
+        fields = dict(width=640, height=480, nonblack=640 * 240, triangles=800)
+        half = bytes(range(256)) * (640 * 240 * 3 // 256)
+        blank = bytes(len(half))
+        bot, top = (fields, blank + half), (fields, half + blank)
+        cc.check_native_scene("multiplayer_2p", [bot, top], {})
+        for bad in ([bot], [bot, bot], [top, bot], [bot, (fields, b"\xff" * len(half) + blank)]):
+            with self.assertRaises(ValueError):
+                cc.check_native_scene("multiplayer_2p", bad, {})
+        frames = {}
+        good = [(fields, half * 2)]
+        cc.check_native_scene("timetrial_space", good, frames)
+        with self.assertRaisesRegex(ValueError, "identical"):
+            cc.check_native_scene("timetrial_haunted", good, frames)
+        with self.assertRaisesRegex(ValueError, "sparse"):
+            cc.check_native_scene("response_accel", [(dict(fields, triangles=2), half * 2)], {})
+
+    def test_native_cannot_replace_baseline(self):
+        import contextlib
+        import io
+
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit):
+            cc.main(["--native", "--update", "--boot", ".", "--runner", ".", "--disc", "."])
+        self.assertIn("--native", errors.getvalue())
+
     def test_rejects_trace_defects(self):
         base_log = synthetic_trace("adventure_start")
         mutations = [
@@ -253,6 +313,7 @@ class TestObservations(unittest.TestCase):
             ("watch 8c0b4500 hits=5", "watch 8c0b4500 hits=0"),
             ("watch 8c05c6c0 hits=2", "watch 8c05c6c0 hits=1"),
             ("audio frames=441000", "audio frames=0"),
+            ("peak=16384", "peak=0"),
             ("yuv_textures=140", "yuv_textures=10"),
             ("Maple frame 1000 sampled", "Maple frame 1050 sampled"),
         ]

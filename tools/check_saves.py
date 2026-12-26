@@ -235,12 +235,33 @@ def parse_slot(slot: bytes) -> dict:
         raise ValueError(f"slot must be 512 bytes, got {len(slot)}")
     active, slot_crc = struct.unpack_from("<HH", slot, 0)
     magic = struct.unpack_from("<I", slot, 0x18)[0]
-    if not active or magic != SLOT_MAGIC:
+    if not active:
         return dict(active=False)
+    # mcgame_load / mc_cb_load in port/mcard.c. The outer VMS CRC is
+    # intentionally stale after an overwrite. This inner sum must still match.
+    computed = sum(struct.unpack_from("<456b", slot, 4)) & 0xFFFF
+    if computed != slot_crc:
+        raise ValueError(f"invalid save slot checksum: stored {slot_crc:#06x}, expected {computed:#06x}")
+    version, = struct.unpack_from("<I", slot, 4)
+    if magic != SLOT_MAGIC or version != 9 or slot[0x0C:0x10] != slot[0x1C8:0x1CC]:
+        raise ValueError("invalid active save slot magic, version or duplicated random token")
     sfx, music, voice, opt_flags = slot[0x10:0x14]
     char_id = slot[0x15]
     initials = slot[0x1C:0x20].split(b"\0", 1)[0].decode("ascii", errors="replace")
-    track_flags = [struct.unpack_from("<I", slot, 0x28 + i * 32 + 28)[0] for i in range(13)]
+    # mc_cb_save writes 424 bytes from kt + 0x28c at slot + 0x20.
+    # The words at both ends are global. Each track begins with flags.
+    track_flags = [struct.unpack_from("<I", slot, 0x24 + i * 32)[0] for i in range(13)]
+
+    def record(offset):
+        name, minute, second, tenth = struct.unpack_from("<4sBBB", slot, offset)
+        return dict(initials=name.split(b"\0", 1)[0].decode("ascii", errors="replace"),
+                    time=f"{minute}:{second:02d}.{tenth}")
+
+    best_times = []
+    for i in range(13):
+        base = 0x28 + i * 32
+        best_times.append(dict(races=[record(base + j * 7) for j in range(3)],
+                               lap=record(base + 21)))
     return dict(
         active=True,
         slot_crc=slot_crc,
@@ -250,7 +271,12 @@ def parse_slot(slot: bytes) -> dict:
         opt_flags=opt_flags,
         char_id=char_id,
         initials=initials,
+        completion_percent=slot[0x14],
+        unlocked_mask=struct.unpack_from("<I", slot, 0x20)[0],
         track_flags=track_flags,
+        best_times=best_times,
+        progress_flags=struct.unpack_from("<I", slot, 0x1C4)[0],
+        progress_sha256=hashlib.sha256(slot[0x20:0x1C8]).hexdigest(),
     )
 
 
@@ -324,7 +350,7 @@ def verify_write_bus(log: str, blocks: list[int], native: bool) -> str:
         if storage_frames(log):
             raise ValueError(f"native backup build sent {len(storage_frames(log))} storage frames over Maple")
         ops = operations(log)
-        if not any(op[1] == "save" and op[4] == 0 for op in ops):
+        if (0, "save", "WDWORLDQ_MRT", len(blocks), 0) not in ops:
             raise ValueError(f"native backup log missing successful save: {ops}")
         return "native backup, 0 bus storage frames"
     reqs = unit_requests(log)
@@ -336,6 +362,22 @@ def verify_write_bus(log: str, blocks: list[int], native: bool) -> str:
     if sorted(set(stored) - set(meta)) != sorted(blocks):
         raise ValueError(f"committed blocks {stored} do not match file blocks {blocks}")
     return f"committed blocks {blocks[0]}..{blocks[-1]} + metadata {', '.join(map(str, meta))}"
+
+
+def verify_native_reload(log: str, slot: dict) -> None:
+    if storage_frames(log):
+        raise ValueError("native reload sent storage frames over Maple")
+    ops = operations(log)
+    if not any(d == 0 and what == "load" and name == "WDWORLDQ_MRT" and result == 0
+               for d, what, name, _, result in ops):
+        raise ValueError(f"native reload missing successful load from A1: {ops}")
+    if any(op[1] in ("save", "delete", "format") for op in ops):
+        raise ValueError("native reload attempted a write")
+    applied = re.findall(r"^mrt: loaded options sfx=(\d+) music=(\d+) voice=(\d+) character=(\d+)$",
+                         log, re.MULTILINE)
+    expected = tuple(slot[key] for key in ("sfx", "music", "voice", "char_id"))
+    if not applied or tuple(map(int, applied[-1])) != expected:
+        raise ValueError(f"reloaded game values do not match slot {expected}: {applied[-1:]}")
 
 
 def main() -> int:
@@ -366,13 +408,18 @@ def main() -> int:
                 raise ValueError("expected slots 1 and 2 to remain empty")
             u1_sha = hashlib.sha256(img1).hexdigest()
             if args.native:
-                # Native files/maple/backup finish boot and loading slightly earlier than GD-ROM
-                # and Maple DMA, shifting the 16-bit elapsed timer word inside slot 0 (+0x0C and
-                # +0x1C8) and its checksums while every other byte of WDWORLDQ_MRT stays identical.
+                # The native load timing changes the random token and checksums.
+                # Check options and progress independently of that token.
+
                 if (s0["sfx"], s0["music"], s0["voice"], s0["opt_flags"]) != (100, 60, 80, 0x0F):
                     raise ValueError(f"unexpected native create options: {s0}")
-                if s0["track_flags"] != [0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 16417]:
+                if s0["track_flags"] != [0] * 6 + [3] + [0] * 6:
                     raise ValueError(f"unexpected native create track_flags: {s0['track_flags']}")
+                if (s0["completion_percent"], s0["unlocked_mask"], s0["progress_flags"]) != (0, 0x80, 0x4021):
+                    raise ValueError("unexpected initial native Adventure progress")
+                if any(t["time"] != "99:59.9" for entry in s0["best_times"]
+                       for t in entry["races"] + [entry["lap"]]):
+                    raise ValueError("expected all native Best Times entries to be unused")
             elif (save1["data_sha256"], u1_sha) != (ref["create_file_sha256"], ref["create_unit_sha256"]):
                 raise ValueError(
                     f"create digest mismatch: file={save1['data_sha256']} unit={u1_sha}"
@@ -406,8 +453,10 @@ def main() -> int:
                 # earlier (00:00:35 vs 00:00:36). Verify all slot fields and layout explicitly.
                 if (s0_2["sfx"], s0_2["music"], s0_2["voice"], s0_2["opt_flags"]) != (70, 47, 80, 0x0F):
                     raise ValueError(f"unexpected native overwrite options: {s0_2}")
-                if s0_2["track_flags"] != s0["track_flags"]:
-                    raise ValueError(f"track flags changed unexpectedly on overwrite: {s0_2['track_flags']}")
+                if (s0_2["completion_percent"], s0_2["progress_sha256"]) != (
+                    s0["completion_percent"], s0["progress_sha256"]
+                ):
+                    raise ValueError("Adventure progress changed on options-only overwrite")
             elif (save2["data_sha256"], u2_sha) != (ref["overwrite_file_sha256"], ref["overwrite_unit_sha256"]):
                 raise ValueError(
                     f"overwrite digest mismatch: file={save2['data_sha256']} unit={u2_sha}"
@@ -420,11 +469,9 @@ def main() -> int:
             # 3. Third fresh process: read-only Load Game of updated save; A1.bin must not change.
             log3 = run(args.runner, args.boot, args.tracks, units, RELOAD_CYCLES, RELOAD_SCRIPT)
             if args.native:
-                if storage_frames(log3):
-                    raise ValueError("native reload sent storage frames over Maple")
-                ops3 = operations(log3)
-                if not any(op[1] == "load" and op[4] == 0 for op in ops3):
-                    raise ValueError(f"native reload missing successful load: {ops3}")
+                verify_native_reload(log3, s0_2)
+                print(f"      applied options=({s0_2['sfx']},{s0_2['music']},{s0_2['voice']}) "
+                      f"character={s0_2['char_id']}")
             else:
                 reqs3 = unit_requests(log3)
                 reads3 = {r[2] for r in reqs3 if r[1] == "0B"}
