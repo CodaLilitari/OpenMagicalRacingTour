@@ -187,20 +187,22 @@ class PackageAndroidHelpersTests(unittest.TestCase):
             self.assertEqual(track.read_bytes(), b"original")
             self.assertEqual(out.read_bytes(), b"good")
 
-    def test_missing_sdk_raises_actionable_error(self):
-        with tempfile.TemporaryDirectory() as tmp:
+    def test_ndk_override_and_missing_directory(self):
+        # Hosted runners can supply a working NDK even with an empty SDK tree.
+        variables = ("ANDROID_NDK_HOME", "ANDROID_NDK_ROOT", "NDK_HOME")
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {key: "" for key in variables}):
             empty = Path(tmp) / "no-sdk"
             empty.mkdir()
-            old_sdk = os.environ.pop("ANDROID_SDK_ROOT", None)
-            old_home = os.environ.pop("ANDROID_HOME", None)
-            try:
-                with self.assertRaises(package_android.AndroidPackageError):
-                    package_android.find_android_ndk(empty)
-            finally:
-                if old_sdk is not None:
-                    os.environ["ANDROID_SDK_ROOT"] = old_sdk
-                if old_home is not None:
-                    os.environ["ANDROID_HOME"] = old_home
+            ndk = Path(tmp) / "test-ndk"
+            marker = ndk / "build/cmake/android.toolchain.cmake"
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            for key in variables:
+                with self.subTest(variable=key), patch.dict(os.environ, {key: str(ndk)}):
+                    self.assertEqual(package_android.find_android_ndk(empty), ndk.resolve())
+            with self.assertRaisesRegex(package_android.AndroidPackageError, "Android NDK not found") as error:
+                package_android.find_android_ndk(empty)
+            self.assertIn("sdkmanager", str(error.exception))
 
 
 if __name__ == "__main__":
