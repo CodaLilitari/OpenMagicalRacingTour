@@ -48,7 +48,27 @@ The release covers all ten three-lap time trials, all three 30/30 arenas, a seco
 | --- | --- |
 | `race_state` | Read frame number, render count and current player-one observations. The first query starts a fresh offline session. |
 | `race_step` | Advance 1 to 7,200 frames holding optional `p1` and `p2` buttons. Omitted pads release all buttons. |
+| `race_sequence` | Validate and play up to 128 consecutive input steps and 7,200 frames total. Returns the last state. |
+| `race_recordings` | With `--recordings`, list available names, levels, lengths, checkpoint counts and temporary card requirements. |
+| `race_checkpoint` | With `--recordings`, start a fresh offline player at a chosen point in a recording and leave it ready for your inputs. |
 | `race_reset` | Close this game and boot a fresh instance from the same source. |
 | `race_screen` | Only available with `--allow-images`. Returns a local PNG and the same state. Use only with a client you trust with those pictures. |
 
 For example, pass `{"frames":10,"p1":["start"]}` to `race_step`, followed by `{"frames":90}` to release. Available buttons are `start`, `a`, `b`, `x`, `y`, `up`, `down`, `left`, `right`, `lt` and `rt`. The server takes player, input image and scratch paths at startup. No caller-supplied file paths, shell commands or persistent VMU are needed during a session. Close the client to end it.
+
+## Take over at a recorded checkpoint
+
+Give the server a folder at startup with `--recordings`. For example, from Windows Full, using the three PowerShell variables above, run the following command through a local MCP client.
+
+```powershell
+.\python\python.exe -B tools\mrt_mcp.py --player "$player\OpenMagicalRacingTour.exe" --disc "$player\tracks" --scratch "$work\temp" --recordings "$cases\recordings"
+```
+
+1. Call `race_recordings` with `{}`. The v0.1.0 pack has 15 routes and 368 checkpoints. Reading the list leaves the player closed.
+2. Call `race_checkpoint` with `{"recording":"blizz01","checkpoint":1}`. This replaces the private session, starts at boot, follows the recording and stops at Blizzard Beach on frame 2,550 and render 1,472. The response includes the current game state and the number of matching and changed images through this checkpoint.
+3. Take over. Call `race_sequence` with `{"steps":[{"frames":30,"p1":["a","right"]},{"frames":30,"p1":["a"]},{"frames":10}]}` to accelerate and steer, straighten, then release. Check that the resulting frame is 2,620. `race_state` reads the current state without advancing the game.
+4. Repeat the same checkpoint for another experiment, or call `race_reset` with `{}` to return to frame one. Use `race_screen` only when you explicitly included `--allow-images` in the launch command.
+
+The checkpoint numbers start at one. A new request replays all preceding controller steps, so a late checkpoint can take several seconds. Use a generous client timeout. The server reads at most 100 recording files totalling 8 MiB at startup. Each filename must match the recording name. The MCP client can only select those names. Each input sequence is checked in full before the first step and supports both controllers.
+
+Checkpoint comparisons use the same code as the command-line replay. They return image counts and a digest of active observations through that point. Rendering can vary across systems. The ordinary replay command additionally checks end-of-process counters and the two saved VMUs. For image comparisons the server uses 640 × 480 and the original artwork by default. Pass `--coach` or `--textures` with an installed artwork directory to test enhancements. A temporary card exists only for recordings that request one. No test writes your installed saves.

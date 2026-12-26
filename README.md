@@ -29,7 +29,7 @@ python3 -B tools/setup_player.py /path/to/game.chd /path/to/player --cc gcc
 /path/to/player/play.sh
 ```
 
-The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons, practice display and local MCP tools. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
+The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons and practice display. The optional [local MCP server](docs/replays.md#take-over-at-a-recorded-checkpoint) lets you take over at any of 368 checkpoints and try a different input sequence. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
 
 The seven [native library tables](docs/native-libraries.md) cover 164 addresses. The project maps all 1,425 statically reached game routines. Two are in the console table. The other 1,423 and 16 additional indirect entries make up [the 1,439 routines in `port/`](docs/port.md). Archived comparisons directly exercised 973 of those routines.
 

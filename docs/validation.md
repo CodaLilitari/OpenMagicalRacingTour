@@ -18,6 +18,14 @@ I replayed the [15 recordings](replays.md) under three presentations at 640 × 4
 
 Both presentations with enhancements matched the card hashes and all per-recording counters. The changed images include the optional HUD. The local MCP test reached Blizzard Beach at frame 2,550 with 1,472 render requests, read a 640 × 480 PNG with image sharing enabled, then restarted on frame one.
 
+### Agent control in a real player
+
+A local [MCP Python client](https://py.sdk.modelcontextprotocol.io/client/) 2.4.1 connected over standard input and output. With default options it saw four tools. Adding the recording directory and image permission exposed seven tools. The client listed 15 recordings and 368 checkpoints and replayed Blizzard Beach to frame 2,550. An overlong sequence and an unknown recording left the frame unchanged. A three-step sequence then advanced exactly 70 frames.
+
+To check steering, I loaded the second Blizzard Beach checkpoint twice and confirmed identical state at frame 4,050. Holding the accelerator and steering left for 70 frames put the kart at `[13101, 14493, 4550]` in raw game coordinates. Repeating from that same state with right steering produced `[15482, 13437, 4821]`. The forward vectors and the two PNG hashes also differed.
+
+The client replayed the winning Adventure recording through all 22 checkpoint images and matched the stock digest for 914 active observations. Reset returned to frame one. Closing the client left the isolated session folder empty. The installed memory card’s timestamp and contents remained unchanged. The [replay comparison](replays.md) separately checked the generated Adventure cards.
+
 ## Widescreen margins
 
 Blizzard Beach submitted untextured sky triangles from x = 0 through 640 at reciprocal depth 0.000001 even when the GL view spanned 854 pixels. Other outdoor tracks used a second clip mode or a different background depth. The port identifies the observed materials and the renderer continues the two matching vertical edges into the side margins. The original triangles and simulation inputs stay unchanged.
@@ -103,7 +111,7 @@ In the seven-patch round each host passed 82 project tests. All 20 pairs of soft
 
 ### v0.1.0 checks
 
-All 100 project tests passed on both Windows x64 and Linux with the ten patches. The Linux toolkit suite passed 150 tests and skipped the Windows DLL case, which passed separately on Windows. The runtime and live play suites passed on Linux. The live test used an isolated Xvfb display. It measured 99.9760% of pixels within 8/255 of the CPU preview and passed texture, input, save-state, read-back, pacing, rollback and online test cases. The original shared display directory was read-only, so a direct Xvfb startup there failed before rendering.
+The original 100 project tests passed on Windows x64 and Linux with the ten patches. Three more MCP tests cover batch validation, local recording selection and checkpoint takeover. The Linux toolkit suite passed 150 tests and skipped the Windows DLL case, which passed separately on Windows. The runtime and live play suites passed on Linux. The live test used an isolated Xvfb display. It measured 99.9760% of pixels within 8/255 of the CPU preview and passed texture, input, save-state, read-back, pacing, rollback and online test cases. The original shared display directory was read-only, so a direct Xvfb startup there failed before rendering.
 
 A separate Windows headless runner built from the same toolkit and ten patches matched all 21 pinned US V1.001 cases in OpenDemolition, including queue and texture probes. No changes were made to either upstream project.
 

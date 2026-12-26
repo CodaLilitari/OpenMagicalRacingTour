@@ -26,13 +26,59 @@ def tool(name, description, properties=None, required=None):
                             "additionalProperties": False}}
 
 
+STEP = {"frames": {"type": "integer", "minimum": 1, "maximum": 7200}, "p1": PAD, "p2": PAD}
+SEQUENCE = {"type": "array", "minItems": 1, "maxItems": 128,
+            "items": {"type": "object", "properties": STEP, "required": ["frames"], "additionalProperties": False}}
+
 TOOLS = [
     tool("race_state", "Read frame, render count and player-one telemetry in this private offline session."),
-    tool("race_step", "Hold the selected buttons and advance 1 to 7200 emulated frames. Omitted pads release all buttons.",
-         {"frames": {"type": "integer", "minimum": 1, "maximum": 7200}, "p1": PAD, "p2": PAD}, ["frames"]),
+    tool("race_step", "Hold the selected buttons for 1 to 7200 frames. Omitted pads release all buttons.",
+         STEP, ["frames"]),
+    tool("race_sequence", "Run up to 128 consecutive input steps (7200 frames total). Return the final state.",
+         {"steps": SEQUENCE}, ["steps"]),
     tool("race_screen", "Return this offline player's current image as a PNG and its telemetry. No input."),
     tool("race_reset", "Discard this session and start again on the same disc. No persistent VMU."),
 ]
+
+RECORDING_TOOLS = [
+    tool("race_recordings", "List the local recordings and their numbered checkpoint counts. Does not start a player."),
+    tool("race_checkpoint", "Restart at boot and replay to a numbered image check. Continue driving from there. "
+         "Returns state, comparison counts and observation digest. The first checkpoint is 1.",
+         {"recording": {"type": "string", "pattern": "^[a-z0-9_-]{1,32}$"},
+          "checkpoint": {"type": "integer", "minimum": 1, "maximum": 500}}, ["recording", "checkpoint"]),
+]
+
+
+def recordings(folder):
+    """Read a bounded set once. Tool arguments never select filesystem paths."""
+    from replay import read_route
+
+    root = folder.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("Choose a directory of recording JSON files")
+    found = {}
+    total = 0
+    for path in root.glob("*.json"):
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            raise ValueError("Use local recording files")
+        total += path.stat().st_size
+        if len(found) >= 100 or total > 8 * 1024 * 1024:
+            raise ValueError("Use up to 100 recordings totalling at most 8 MiB")
+        route = read_route(path)
+        if route["name"] != path.stem or route["name"] in found:
+            raise ValueError("Each recording needs a unique filename matching its name")
+        found[route["name"]] = route
+    if not found:
+        raise ValueError("No JSON recordings in this folder")
+    return found
+
+
+def checkpoint_count(route):
+    return sum(len(event) == 4 for event in route["events"])
+
+
+def content(state, *extra):
+    return {"content": [{"type": "text", "text": json.dumps(state, separators=(",", ":"))}, *extra]}
 
 
 def screen(path):
@@ -58,38 +104,76 @@ def buttons(values):
     return bits
 
 
+def sequence(steps):
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 128:
+        raise ValueError("Use 1 to 128 steps")
+    commands = []
+    for step in steps:
+        if not isinstance(step, dict) or "frames" not in step or step.keys() - STEP.keys():
+            raise ValueError("Each step needs frames and optionally p1 and p2")
+        commands.append((checked(step["frames"], 1, 7200), buttons(step.get("p1", [])), buttons(step.get("p2", []))))
+    if sum(cmd[0] for cmd in commands) > 7200:
+        raise ValueError("Use at most 7200 frames in one sequence")
+    return commands
+
+
 class Bridge:
-    def __init__(self, factory, allow_images=False):
+    def __init__(self, factory, allow_images=False, routes=None):
         self.factory = factory
         self.stack = contextlib.ExitStack()
         self.player = None
         self.stage = "new"
+        self.routes = routes or {}
         self.tools = {t["name"]: t for t in TOOLS if allow_images or t["name"] != "race_screen"}
+        if self.routes:
+            self.tools.update({t["name"]: t for t in RECORDING_TOOLS})
 
     def close(self):
         self.player = None
         self.stack.close()
+
+    def checkpoint(self, name, index):
+        from replay import drive
+
+        if not isinstance(name, str) or name not in self.routes:
+            raise ValueError("Choose a name from race_recordings")
+        route = self.routes[name]
+        checked(index, 1, checkpoint_count(route))
+        self.close()
+        self.player = self.stack.enter_context(self.factory(card=bool(route["card"])))
+        try:
+            state, result = drive(self.player, route, checkpoint=index)
+        except Exception:
+            self.close()
+            raise
+        return content({**state, "checkpoint": index, "recording": result})
 
     def call(self, name, args):
         props = self.tools[name]["inputSchema"]
         if (not isinstance(args, dict) or set(args) - props["properties"].keys()
                 or set(props["required"]) - args.keys()):
             raise ValueError("Check the argument names and required fields")
-        if name == "race_step":
-            step = (checked(args["frames"], 1, 7200), buttons(args.get("p1", [])), buttons(args.get("p2", [])))
+        if name == "race_recordings":
+            return content({"recordings": [
+                {"name": n, "level": r["level"], "frames": r["summary"][0],
+                 "checkpoints": checkpoint_count(r), "temporary_card": bool(r["card"])}
+                for n, r in sorted(self.routes.items())]})
+        if name == "race_checkpoint":
+            return self.checkpoint(args["recording"], args["checkpoint"])
+        if name in ("race_step", "race_sequence"):
+            commands = sequence([args] if name == "race_step" else args["steps"])
         if name == "race_reset":
             self.close()
         if self.player is None:
             self.player = self.stack.enter_context(self.factory())
-        images = []
-        if name == "race_step":
-            state = self.player.step(*step)
-        elif name == "race_screen":
+        if name in ("race_step", "race_sequence"):
+            for command in commands:
+                state = self.player.step(*command)
+            return content(state)
+        if name == "race_screen":
             state, path = self.player.shot()
-            images.append({"type": "image", "mimeType": "image/png", "data": screen(path)})
-        else:
-            state = self.player.state()
-        return {"content": [{"type": "text", "text": json.dumps(state, separators=(",", ":"))}, *images]}
+            return content(state, {"type": "image", "mimeType": "image/png", "data": screen(path)})
+        return content(self.player.state())
 
     def dispatch(self, message):
         if not isinstance(message, dict):
@@ -161,6 +245,14 @@ if __name__ == "__main__":
     parser.add_argument("--textures", type=Path)
     parser.add_argument("--coach", action="store_true")
     parser.add_argument("--allow-images", action="store_true", help="Permit this client to receive local game images")
+    parser.add_argument("--recordings", type=Path, help="Enable named checkpoints from an external recording folder")
     a = parser.parse_args()
-    serve(Bridge(lambda: Driver(a.player, a.disc, a.scratch, coach=a.coach, pack=a.textures),
-                 a.allow_images), sys.stdin.buffer, sys.stdout)
+    try:
+        routes = recordings(a.recordings) if a.recordings else {}
+    except (KeyError, ValueError, OSError, RecursionError) as exc:
+        parser.error(str(exc))
+
+    def player(card=False):
+        return Driver(a.player, a.disc, a.scratch, coach=a.coach, pack=a.textures, card=card)
+
+    serve(Bridge(player, a.allow_images, routes), sys.stdin.buffer, sys.stdout)

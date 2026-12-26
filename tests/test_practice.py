@@ -152,6 +152,81 @@ class Recordings(Scratch):
             with self.assertRaises(ValueError):
                 read(**bad)
 
+    def test_batched_input_validates_every_step_before_moving(self):
+        make = mock.MagicMock()
+        bridge = mcp.Bridge(make)
+        self.addCleanup(bridge.close)
+        self.assertNotIn("race_checkpoint", bridge.tools)
+        for steps in ([], None, "steps", [{"frames": 1}] * 129, [{"frames": 4000}, {"frames": 3201}],
+                      [{"frames": 2}, {"frames": True}], [{"frames": 2}, {"frames": 1, "p1": ["a", "a"]}],
+                      [{"frames": 1}, {"path": "x"}], [{"frames": 1}, {"frames": 1, "p2": ["missing"]}]):
+            with self.assertRaises(ValueError):
+                bridge.call("race_sequence", {"steps": steps})
+        make.assert_not_called()
+        player = make.return_value.__enter__.return_value
+        player.step.side_effect = [{"frame": 3}, {"frame": 7201}]
+        result = bridge.call("race_sequence", {"steps": [{"frames": 2, "p1": ["start"]},
+                                                        {"frames": 7198, "p2": ["a"]}]})
+        self.assertEqual(json.loads(result["content"][0]["text"]), {"frame": 7201})
+        self.assertEqual(player.step.call_args_list, [mock.call(2, 8, 0), mock.call(7198, 0, 4)])
+
+    def test_in_memory_recording_catalogue(self):
+        with self.assertRaisesRegex(ValueError, "No JSON"):
+            mcp.recordings(self.base)
+        sample = dict(schema=1, name="demo", description="test", level="case", card="a" * 64,
+                      events=[[9, 4, 0], ["shot", 10, 7, "f" * 64]], summary=[10, 7, 7, 0, 0, 0])
+        path = self.base / "wrong.json"
+        path.write_text(json.dumps(sample))
+        with self.assertRaisesRegex(ValueError, "matching"):
+            mcp.recordings(self.base)
+        path = path.rename(self.base / "demo.json")
+        make = mock.MagicMock()
+        bridge = mcp.Bridge(make, routes=mcp.recordings(self.base))
+        self.addCleanup(bridge.close)
+        path.write_text("replaced after setup")
+        listed = bridge.call("race_recordings", {})
+        self.assertEqual(json.loads(listed["content"][0]["text"])["recordings"],
+                         [dict(name="demo", level="case", frames=10, checkpoints=1, temporary_card=True)])
+        for name, index in [("demo", 2), ("demo", False), ("demo", 0), ("../demo", 1), ([], 1)]:
+            with self.assertRaises(ValueError):
+                bridge.call("race_checkpoint", dict(recording=name, checkpoint=index))
+        make.assert_not_called()
+        player = make.return_value.__enter__.return_value
+        player.state.return_value = {"frame": 1}
+        player.step.return_value = {"frame": 9}
+        with self.assertRaisesRegex(ValueError, "unexpected number"):
+            bridge.call("race_checkpoint", dict(recording="demo", checkpoint=1))
+        make.assert_called_once_with(card=True)
+        self.assertIsNone(bridge.player)
+        make.return_value.__exit__.assert_called_once()
+
+    def test_checkpoint_stops_before_next_event_and_allows_takeover(self):
+        picture = self.base / "frame.ppm"
+        picture.write_bytes(b"P6\n1 1\n255\n\x10\x80\x21")
+        digest = bd.file_hash(picture)
+        route = dict(name="demo", level="case", card=None,
+                     events=[[9, 4, 0], ["shot", 10, 7, digest], [2, 0, 0], ["shot", 12, 8, "f" * 64]])
+        make = mock.MagicMock()
+        player = make.return_value.__enter__.return_value
+        player.state.return_value = {"frame": 1}
+        state = dict(frame=10, renders=7, game=dict(active=True, course=2))
+        player.step.side_effect = [state, dict(frame=13)]
+        player.shot.return_value = state, picture
+        bridge = mcp.Bridge(make, routes={"demo": route})
+        self.addCleanup(bridge.close)
+        checkpoint = bridge.call("race_checkpoint", dict(recording="demo", checkpoint=1))
+        self.assertEqual(len(checkpoint["content"]), 1)
+        checked = json.loads(checkpoint["content"][0]["text"])
+        self.assertEqual(checked["recording"]["samples"], 1)
+        self.assertEqual(checked["recording"]["images_equal"], 1)
+        self.assertEqual(checked["recording"]["images_changed"], [])
+        player.step.assert_called_once_with(9, 4, 0)
+        with self.assertRaises(ValueError):
+            bridge.call("race_checkpoint", dict(recording="unknown", checkpoint=1))
+        bridge.call("race_step", dict(frames=3, p1=["left"]))
+        player.step.assert_called_with(3, 64, 0)
+        make.assert_called_once_with(card=False)
+
     def test_local_screen(self):
         path = self.base / "example.ppm"
         data = b"P6\n1 1\n255\n\x20\xff\x12"
@@ -183,7 +258,7 @@ class Recordings(Scratch):
         self.assertEqual(len(rows), 9)
         self.assertEqual(rows[0]["error"]["code"], -32700)
         self.assertIn("error", rows[1])
-        self.assertEqual(len(rows[3]["result"]["tools"]), 3)
+        self.assertEqual(len(rows[3]["result"]["tools"]), 4)
         for i in (4, 5):
             self.assertTrue(rows[i]["result"]["isError"])
         self.assertEqual(rows[6]["result"]["content"][0]["text"], '{"frame":2}')
