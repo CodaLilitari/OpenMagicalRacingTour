@@ -1,0 +1,52 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Walt Disney World Quest: Magical Racing Tour",
+  "wikidata": "Q7963953",
+  "system": "Dreamcast",
+  "type": [
+    "recomp",
+    "port"
+  ],
+  "original": {
+    "region": "USA",
+    "revision": "V1.001",
+    "serial": "T36804N"
+  },
+  "project": "OpenMagicalRacingTour",
+  "status": "in-progress",
+  "targets": [
+    "Linux",
+    "Android"
+  ],
+  "toolchain": "katana-recomp",
+  "approach": "The default build uses native C for the game and Dreamcast libraries. The --baseline option builds the static recompilation for comparison.",
+  "maintainers": [
+    {
+      "name": "Andrei Kiralv",
+      "link": "https://github.com/CodaLilitari"
+    }
+  ],
+  "links": [
+    {
+      "label": "Player guide",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/play.md"
+    },
+    {
+      "label": "Track tests",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/baseline.md"
+    },
+    {
+      "label": "Native port",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/port.md"
+    },
+    {
+      "label": "Android setup",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/android.md"
+    },
+    {
+      "label": "Windows recompilation",
+      "url": "https://github.com/CodaLilitari/wdwracing-recomp"
+    }
+  ],
+  "notes": "Use your own US Dreamcast disc. Linux tests reached the results screen on all ten circuits and all three arenas. A full Adventure campaign through the ending remains unverified. The Android arm64 package builds, with on-device play still to test."
+}

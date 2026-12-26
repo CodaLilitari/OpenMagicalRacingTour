@@ -53,6 +53,7 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 
 ## What is here
 
+- The [recomp.board manifest](.recomp.json) identifies the Dreamcast disc and records the status of both builds.
 - [docs/play.md](docs/play.md): player guide — one-command packaging, widescreen/resolution/MSAA, controls, 2–4 player split-screen, and optional Windows textures
 - [docs/android.md](docs/android.md): Android (`arm64-v8a`) OpenGL ES 3.0 port, multi-touch controls, `.chd` setup, and one-command APK build ([tools/package_android.py](tools/package_android.py), [`android/`](android/))
 - [docs/baseline.md](docs/baseline.md): full playable baseline verification across all 13/13 tracks and Adventure Mode
