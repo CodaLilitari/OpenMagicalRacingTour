@@ -1,5 +1,25 @@
 # Changes
 
+## v0.2.0 · Local HD packs and optional updates
+
+### Play
+
+- [HD Packs](docs/hd-packs.md) builds 5,987 replacements from your Dreamcast disc. Add the UK PC release for 334 higher-detail sources. Every selected image goes through a 2× local filter. The recipe ships with the launcher and source.
+- **HD movies** scales all seven videos in the player from decoded picture data, including the five language versions of the intro. No converted video files are needed.
+- [Movie Room](docs/hd-packs.md#movie-room) opens all seven films and an eighth intro stored as `VINTRO.BAK` on the Dreamcast disc. Pause and flip between native and HD without running the game.
+- [Updates](docs/updates.md) starts off. Check once, check when Setup opens, or automatically download verified releases to a new folder. Only the user can open a downloaded Setup.
+- **Clear** smooths diagonal edges and improves small details in the final picture. It works with the original and PC artwork, including split screen. **Original** keeps the previous presentation.
+- **HD** plays the entire mix at 48 kHz in stereo. Use only the Dreamcast disc or import the UK ISO for 237 matching effects and 21 higher-rate English lines. Change picture, artwork and sound independently in Settings. **Original** is the default for picture and sound.
+- [Build a Restored bank](docs/sound.md#build-a-restored-bank) locally to prepare each supported effect and voice at 48 kHz. High-frequency extension is optional and uses your own local model. No recordings, weights or game data are included.
+- Fixed a streaming fault that could repeat the first second and a half of speech or music. This fix also applies to Original.
+- The player reads disc music ahead during play to reduce interruptions on busy drives. This works with installed tracks and GDI files.
+- Upgrade from the previous player’s tracks/disc.toc in a fresh folder. You can copy VMU cards explicitly. Quick states stay with the build that made them.
+
+### Verify
+
+- [Replays and local MCP tools](docs/replays.md) can inspect the filtered picture, compare race observations and measure output rate, activity, peak level and source matches without opening a sound device.
+- The source and Windows bundles include the toolkit at `32898f6` with eleven project patches. See the [validation record](docs/validation.md) for the replay, mixer and graphics checks.
+
 ## v0.1.0 · 26 December 2026
 
 ### Play

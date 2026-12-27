@@ -20,6 +20,7 @@ Standard library only, Python 3.10+.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 import os
@@ -251,8 +252,8 @@ def read_vd3_detailed(data: bytes) -> list[WinEntry]:
 # ---- Pure-stdlib ISO9660 + PKR + GD-ROM source loaders --------------------------------------
 
 
-def read_iso9660_files(iso_path: Path) -> dict[str, bytes]:
-    """Read LEVEL.PKR (and any loose .DFX/.VD3 files) from a standard 2048-byte ISO9660 image."""
+def read_iso9660_files(iso_path: Path, *, audio: bool = False) -> dict[str, bytes]:
+    """Read only the requested artwork or audio banks from a 2048-byte ISO9660 image."""
     files: dict[str, bytes] = {}
     with iso_path.open("rb") as fp:
         fp.seek(16 * 2048)
@@ -265,7 +266,16 @@ def read_iso9660_files(iso_path: Path) -> dict[str, bytes]:
         root_lba = struct.unpack_from("<I", pvd, 156 + 2)[0]
         root_len = struct.unpack_from("<I", pvd, 156 + 10)[0]
 
+        visited = set()
+        size = iso_path.stat().st_size
+        remaining = 256 * 1024 * 1024
+
         def walk(lba: int, length: int, prefix: str) -> None:
+            nonlocal remaining
+            if (lba in visited or len(visited) >= 4096 or prefix.count("/") > 32
+                    or length > 8 * 1024 * 1024 or lba * 2048 + length > size):
+                raise PackError("Invalid ISO9660 directory")
+            visited.add(lba)
             fp.seek(lba * 2048)
             raw = fp.read(length)
             pos = 0
@@ -290,7 +300,12 @@ def read_iso9660_files(iso_path: Path) -> dict[str, bytes]:
                     walk(elba, esize, full)
                 else:
                     upper = clean.upper()
-                    if upper == "LEVEL.PKR" or upper.endswith((".DFX", ".VD3")):
+                    wanted = ((upper == "VOICE.PKR" or upper.endswith(".SD3")) if audio else
+                              (upper == "LEVEL.PKR" or upper.endswith((".DFX", ".VD3"))))
+                    if wanted:
+                        if esize > remaining or elba * 2048 + esize > size:
+                            raise PackError(f"Bad ISO9660 size for {clean}")
+                        remaining -= esize
                         fp.seek(elba * 2048)
                         files[full] = fp.read(esize)
 
@@ -914,6 +929,7 @@ def build_pack(
     max_mae: float = 20.0,
     toolkit: Path | None = None,
     quiet: bool = False,
+    on_image: Callable[[str, int, int, bytes], None] | None = None,
 ) -> BuildStats:
     out = outside_checkouts(out_dir)
     if detail_only and any(out.iterdir()):
@@ -1002,6 +1018,8 @@ def build_pack(
                 continue
             fname = texpack_filename(slot.texture.width, slot.texture.height, digest)
             (out / fname).write_bytes(fmt.png(win_entry.texture.width, win_entry.texture.height, out_rgba))
+            if on_image is not None:
+                on_image(fname, win_entry.texture.width, win_entry.texture.height, out_rgba)
             stats.written_images += 1
             level_written += 1
             if is_higher_res:

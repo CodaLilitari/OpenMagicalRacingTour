@@ -4,11 +4,12 @@ Play **Walt Disney World Quest: Magical Racing Tour** on Windows or Linux using 
 
 ## Get racing
 
-**[Download Windows Full for x64](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-windows-x64-full.zip)** · [All downloads and SHA-256 checksums](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/tag/v0.1.0) · [Player guide](docs/play.md)
+**[Download Windows Full for x64](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-windows-x64-full.zip)** · [All downloads and SHA-256 checksums](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/tag/v0.2.0) · [Player guide](docs/play.md)
 
 1. Extract the full ZIP to a short writable path outside Git, for example `D:\Games\TourSetup`. Open **Setup.exe**. The included compiler, Python runtime and libraries work offline.
 2. Drop in your Dreamcast **US V1.001** CHD or GDI with its track files. If you own the UK Windows disc, drop in its ISO or `LEVEL.PKR` too. **Best detail** selects 334 larger, closely matched textures. Keeping the original Dreamcast artwork is always an option.
-3. Choose **Set up & play**. Setup verifies and extracts 19 tracks, builds a private player, then remembers it. Next time choose **Play**. Add a Windows pack later without rebuilding or touching your saves.
+3. For enhanced graphics and sound, open **[HD Packs](docs/hd-packs.md)** and choose **Select HD packs**. Skip this step to keep your original settings.
+4. Choose **Build & play** or **Set up & play**. Setup verifies and extracts all 19 tracks, builds a private player and remembers it. Next time choose **Play**. You can add more packs later.
 
 ![One-time setup window with a Dreamcast image and the optional UK Windows artwork selected](docs/screenshots/setup.png)
 
@@ -16,9 +17,25 @@ Press **Enter** to skip the intro, **Space** to accelerate, **Left Shift** to br
 
 The [Windows recompilation lab](https://github.com/CodaLilitari/wdwracing-recomp) separately studies the original UK PC executable with [sp00nznet/pcrecomp](https://github.com/sp00nznet/pcrecomp). Playable Windows builds here run the Dreamcast game. The [Android ARM64 build](docs/android.md) is a private build from your own disc and still needs a device test.
 
+### HD packs you build locally
+
+Both downloads include a [recipe](recipes/hd-v1.json) for your own discs. **HD 2×** builds 5,987 double-size textures. **HD + PC** starts from higher-detail PC artwork for 334 of them. **HD movies** scales all seven original videos during playback, including the five language versions of the intro. It works independently of the artwork and sound.
+
+After installation, open [Movie Room](docs/hd-packs.md#movie-room) in Windows Full to watch the seven films and a bonus intro found on the disc. Pause with **Space** and tap **Tab** to compare the same frame at native resolution and in HD.
+
+![Local HD pack selections](docs/screenshots/setup-hd.png)
+
+In **Settings**, try **2× scale**, **4× MSAA** and **Clear**. The last option softens stair steps on diagonal edges and brings out small details. Change it independently of artwork and resolution.
+
+Choose **HD** for 48 kHz stereo. With the UK ISO, **HD + PC** uses 237 matching effects and 21 English lines from that disc. You can still choose Dreamcast-only HD. The [optional restoration tool](docs/sound.md#build-a-restored-bank) can prepare a **Restored** setting locally. Both picture and audio default to **Original**. All recordings stay on your machine.
+
+**[Updates](docs/updates.md)** starts off. Choose manual checks, checks on launch or automatic downloads to a separate folder. To upgrade from v0.1.0, choose your old player's `tracks/disc.toc` and a new destination. **Copy cards** is optional. Quick states stay with the original player.
+
+All v0.2.0 sound modes fix a playback fault that could repeat the start of a voice or music cue. See [the setup guide](docs/play.md#picture-and-sound) for details.
+
 ## Source builds and replays
 
-Use the [source bundle with the patched toolkit](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-source.zip) or a recursive clone. GitHub’s automatic source archives omit submodule contents. For Linux, install Python 3.10+, GCC or Clang, SDL3 development files, pkg-config, an OpenGL 3.3 display and Tk for the optional setup window. CHD extraction also uses libFLAC.
+Use the [source bundle with the patched toolkit](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-source.zip) or a recursive clone. GitHub’s automatic source archives omit submodule contents. For Linux, install Python 3.10+, GCC or Clang, SDL3 development files, pkg-config, an OpenGL 3.3 display and Tk for the optional setup window. CHD extraction also uses libFLAC.
 
 ```sh
 git clone --recursive https://github.com/CodaLilitari/OpenMagicalRacingTour
@@ -29,7 +46,7 @@ python3 -B tools/setup_player.py /path/to/game.chd /path/to/player --cc gcc
 /path/to/player/play.sh
 ```
 
-The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons and practice display. The optional [local MCP server](docs/replays.md#take-over-at-a-recorded-checkpoint) lets you take over at any of 368 checkpoints and try a different input sequence. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
+The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons and practice display. The optional [local MCP server](docs/replays.md#take-over-at-a-recorded-checkpoint) lets you take over at any of 368 checkpoints and try a different input sequence. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
 
 The seven [native library tables](docs/native-libraries.md) cover 164 addresses. The project maps all 1,425 statically reached game routines. Two are in the console table. The other 1,423 and 16 additional indirect entries make up [the 1,439 routines in `port/`](docs/port.md). Archived comparisons directly exercised 973 of those routines.
 

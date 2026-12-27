@@ -1,12 +1,67 @@
 # Sound
 
+## Optional sound in v0.2.0
+
+**Original** keeps the 44.1 kHz mixer. Every mode includes the [streaming fix](#stream-refills). **HD** and **Restored** change only what the host plays. Select the mode in [Settings](play.md#picture-and-sound). No audio files or models ship in the release. Keep the generated banks and any reports private.
+
+### What changes
+
+All enhanced sound reaches a 48 kHz signed 16-bit stereo output. The virtual mixer keeps its original 44,100 ticks per second, pan and volume controls, pitch, loop positions and release times. A separate output path uses a 48-tap windowed sinc with phase and pitch tables. Known sounds and live PCM are sampled directly at the output rate. The remaining inputs, including CD audio, movie audio and unrecognized ADPCM, stay on their original clock and pass through a 160:147 stereo converter. A common delay keeps the two paths in time. A stereo-linked peak limiter and final dither apply to the combined output. The filter and limiter add 79 output frames, about 1.65 ms, before device buffering. Each channel retains the game's routing, including the stereo question in the original research below.
+
+[tools/sound_pack.py](../tools/sound_pack.py) runs during desktop setup with no extra Python packages.
+
+| Input | Local result |
+| --- | --- |
+| US V1.001 Dreamcast | `sound.omra` holds 299 distinct bank waveforms. The 82 loops repeat their original periods without accumulating another ADPCM pass. |
+| Also using the original UK ISO | `sound-pc.omra` adds 21 higher-rate English lines and substitutes 237 matched mono PCM effects in the bank. The Dreamcast-only bank stays available. |
+| Optional offline restoration | `restored.omra` has 417 entries covering 299 bank waveforms, 105 PCM lines and 13 lower-rate mono STR lines. One Italian recording occurs in both a bank and a stream. |
+
+**Source matching.** For a PC sound effect the rates must agree. The comparison allows a measured 28-sample lead and up to eight samples of terminal padding. A waveform correlation of 0.98 or better qualifies, as does a sample-difference correlation of at least 0.96 with positive waveform correlation of at least 0.55. The second check catches a common effect of ADPCM clipping, where later samples carry a drifting bias. The importer limits gain changes, discards ambiguous takes and avoids splicing the noisy tail back into quiet padding. For English commentary it checks both PC channels are identical, aligns the recorded offset, compares coincident samples at 22,050 and 37,800 Hz and retains the original duration. A filename alone is insufficient.
+
+**Playback matching.** The mixer checks sound memory against SHA-256 keys. Static samples must match the complete encoded body. A streaming ring is checked again as each 8 KiB page comes into use. Unknown pages, repeated silence and incomplete tails retain live audio. Game code and controller recordings still follow the original source clock. The bank header contains a checksum and size. Setup and the native reader bound the recording count, sample durations, page tables and lengths before use.
+
+### Build a restored bank
+
+This step is optional. Ordinary HD works immediately after setup. For offline restoration, use a separate Python environment with NumPy, SciPy and soxr. Start in the source bundle or a recursive clone. Use a private, already extracted **v0.2.0** player and a new report path. The script can reuse its three verified data tracks and installed PC bank, so the original disc images can stay put. The embedded Windows interpreter is for setup and play. Use your own Python installation for this command.
+
+```powershell
+python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.2.0" --report "D:\Games\restoration.json"
+```
+
+This creates a high-quality 48 kHz bank with no neural processing. For optional high-frequency extension, choose the following command **instead** in an environment where PyTorch and `FlashSR.FlashSR` are importable. Supply your own existing local checkpoint directory containing `student_ldm.pth`, `sr_vocoder.pth` and `vae.pth`. No model downloads occur. Keep packages, model data, caches and outputs outside Git.
+
+```powershell
+python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.2.0" --weights "D:\Models\FlashSR" --device cuda --report "D:\Games\restoration.json"
+```
+
+- Add `--dreamcast-only` to ignore the installed PC bank, or `--windows PATH` to match a UK ISO again. An explicit GDI or CHD can precede the player path. CHD reading requires libFLAC.
+- Reopen Setup and select **Restored** in Settings. Return to Original or HD at any time. The tool refuses to overwrite `restored.omra` or an existing report. To keep two variants, switch to Original and store the first bank separately before preparing the next one.
+- The extension pass keeps the dry sound and blends in a gated band above the nominal source cutoff, with a stricter limit for loops. It can estimate missing treble. It cannot recover the original studio masters. The measured UK/US run processed 387 entries this way. Higher-rate sources, very short placeholders and identified musical cues use signal processing alone. Music and movies retain their original recordings in all modes.
+- Duration is checked against the source before activation. The report records fourfold oversampled peak estimates and relative K-weighted RMS, measured against each chosen source at 48 kHz. These measurements compare levels and do not represent integrated loudness. See [the validation record](validation.md) for the distinction between tests of the bank, mixer and actual play.
+
+For direct use, `--hd-sound` selects enhanced output, `--sound-pack FILE` selects output and a bank, and `--original-sound` switches back. With an unreadable bank the player logs the error and keeps the enhanced output using live sources.
+
+### Stream refills
+
+A trace of the native driver exposed a fault in v0.1.0. The game opened a stream, stopped a group of channels, requested a callback at sample 16,384 and started the group. The marker reached a stopped voice, so the driver discarded the request. Starting the channel cleared the marker again. A 64 KiB ring of 22,050 Hz mono PCM16 can repeat after about 1.49 seconds even while the sound meter shows activity.
+
+The [native adapter](../native/mrt_sound.c) now holds the request until the matching channel starts. Later callbacks arm the next half of the ring while the voice plays. Close, stop and replacement discard stale requests. The [synthetic test](../tests/stream_refill.c) uses the real mixer clock and checks the half and wrap boundaries, masked starts, a single start and cancellation. The new pending request is part of quick state data. Keep older quick states with their original player.
+
+A private Adventure trace saw only eight distinct 8 KiB pages over 191 observations of `JMC016.PCM` before the fix. The corrected run advanced through 69 consecutive source pages. This tests progress through the source separately from volume, resampling and page substitution.
+
+### Disc audio during play
+
+The real-time player reads file-backed audio tracks in two 512 KiB blocks, about three seconds each. While one plays, a worker can fill the other. This uses 1 MiB plus the worker and avoids a file seek on every small mixer request. The cache follows the track and byte position, so a pause, loop or quick load keeps the same samples. It drains before the disc is replaced and when the player closes. When the host cannot launch the worker, the next block loads on demand.
+
+Setup uses extracted tracks on Windows. This also works for direct GDI playback. Direct CHD playback uses the CHD reader's own cache. Reading the first block or loading a course can still take time. The [validation measurements](validation.md#disc-audio-and-pacing) separate those delays from the timed music reads. Offline sound checks use the direct reader.
+
 ## Native gameplay sound, 26 December 2026
 
 The movie driver shut down while the alternate DMA handler still pointed at its old registration. The second install at roughly 5.88 seconds returned zero. The native shutdown routine in [mrt_sound.c](../native/mrt_sound.c) now clears that registration. The next installation succeeds, and the gameplay driver starts mixing again.
 
 In the same 50-second `response_accel` run, the old mixer was silent from second six onwards. After the fix, each channel had more than 130,000 of 132,300 samples with an absolute magnitude of at least 64 in the final three seconds. The native checks now examine the end of the mix. They cannot establish how it sounds over speakers, or agreement with a Dreamcast. See [validation](validation.md).
 
-## Playback queue
+## Playback queue in v0.1.0
 
 The gameplay mixer and the output device are separate. In the first-place Adventure replay, the meter found activity in both channels for every one-second interval from the intro through the winning save, excluding three silent seconds at startup. Identical activity counts came from the independent headless run. A paced Windows trial can still run out of queued sound because the device consumes samples while the game loads a scene. In the lower-overhead CHD trial the queue restarted ten times, all outside the timed race. Two trials with the extracted tracks needed one restart during the race and zero across the repeat. See [the timing table](validation.md#paced-windows-playback) for the settings and controls.
 

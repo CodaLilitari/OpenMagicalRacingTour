@@ -161,7 +161,7 @@ Worked out from `amStreamOpen` (`0x8C0E2478`) and verified across all **165 / 16
   - Payload starts at `+0x800`; exact file size is `0x800 + sum(channels * chunks * chunk_size)`.
 - **`.PCM`**: headerless raw 16-bit signed little-endian PCM clips (Jiminy Cricket commentary and short loops such as `SMALLLOOP.PCM`).
 - **Music**: Red Book CD-DA audio tracks `4..18` on the GD-ROM, mapped by `cdda_track_table` (`0x8C13CEA8`).
-- **Video**: CRI Sofdec `.SFD` (7 files: `CRYLOGO.SFD`, `DISLOGO.SFD`, `EIDOS.SFD`, `CREDITS.SFD`, plus localized `VINTRO.SFD` in each of the 5 language folders).
+- The seven Dreamcast `.SFD` files are `/VLOGO.SFD`, `/VCREDITS.SFD` and one `VINTRO.SFD` in each of the five language folders. They contain CRI Sofdec video at 320 × 240. There is also an eighth complete stream, `/ENGLISH/VINTRO.BAK` (2,884 pictures at 30 fps). The regular English intro has 2,919 pictures at 30000/1001 fps. [Movie Room](hd-packs.md#movie-room) plays each separately. The Windows UK edition uses `.RPL` files with a different layout.
 
 ### Windows `.SD3` and `*.PKR` WAVs
 

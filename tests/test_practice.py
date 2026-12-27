@@ -258,6 +258,7 @@ class Recordings(Scratch):
         self.assertEqual(len(rows), 9)
         self.assertEqual(rows[0]["error"]["code"], -32700)
         self.assertIn("error", rows[1])
+        self.assertEqual(rows[2]["result"]["serverInfo"]["version"], setup.VERSION.removeprefix("v"))
         self.assertEqual(len(rows[3]["result"]["tools"]), 4)
         for i in (4, 5):
             self.assertTrue(rows[i]["result"]["isError"])

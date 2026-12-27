@@ -184,6 +184,8 @@ def package_player(
     extract_tracks: bool = False,
     prebuilt_player: Path | None = None,
     keep_build: bool = False,
+    prepare_sound: bool = False,
+    sound_source: Path | None = None,
     baseline: bool = False,
     no_port: bool = False,
 ) -> Path:
@@ -306,6 +308,16 @@ def package_player(
                 detail_only=detail_only,
             )
             textures_rel = "textures"
+
+        if prepare_sound:
+            import sound_pack
+            print("Preparing the local sound bank...", flush=True)
+            sound_pack.build(image, out / sound_pack.NAME, toolkit=toolkit)
+            sound_pack.verify(out / sound_pack.NAME)
+            if sound_pack.is_disc(sound_source):
+                report = sound_pack.build(image, out / sound_pack.PC_NAME, toolkit=toolkit, windows=sound_source)
+                sound_pack.verify(out / sound_pack.PC_NAME)
+                print(f"Sound ready. {report['pc_effects']} PC effects and {report['pc_lines']} PC lines.", flush=True)
 
         # Write options.txt, launcher script, and README.txt.
         options_text = format_options_txt(

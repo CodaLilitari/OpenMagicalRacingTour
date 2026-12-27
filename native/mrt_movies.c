@@ -36,6 +36,7 @@
 #define FN_GET_STAT         0x8C0276E2u
 
 #define TEX_DIM             512u
+#define FILM_TSP            0x20002036u
 #define WORK_TOTAL_BYTES    1024u
 
 #define KM_TEX_TWIDDLED_RGB565 0x0101u
@@ -64,6 +65,7 @@ static struct {
     uint64_t frames_shown;
     unsigned stat;
     unsigned volume;            /* 0..127 from sdSndSetMasterVolume */
+    uint32_t texture_word;
     int has_tex;
     int has_frame;
     int log_files;
@@ -165,6 +167,7 @@ static void upload_picture(kr_ctx *c, const struct kr_film_picture *pic) {
             kr_write32(c, mov.vram_addr + 2u * (ty | twid_x[x]), p0 | (p1 << 16));
         }
     }
+    kr_film_surface(pic, FILM_TSP, mov.texture_word, TEX_DIM, TEX_DIM);
     mov.has_frame = 1;
 }
 
@@ -186,6 +189,7 @@ static void write_vtx(kr_ctx *c, uint32_t addr, uint32_t pcw, float x, float y, 
 }
 
 static void close_movie(kr_ctx *c) {
+    kr_film_surface(NULL, 0, 0, 0, 0);
     kr_mixer_set_preclip(NULL, NULL);
     if (mov.film) {
         kr_film_close(mov.film);
@@ -307,8 +311,9 @@ void mrt_movies_start_fname(kr_ctx *c) {
     mov.vram_addr = 0xA4000000u | (p_surface & 0x007FFFFFu);
     kr_write32(c, mov.head_addr + 0u, 0x8008000Au);     /* PCW: opaque poly, strip len 4, tex+gouraud */
     kr_write32(c, mov.head_addr + 4u, 0xE2800000u);     /* ISP: ALWAYS, no cull, tex+gouraud */
-    kr_write32(c, mov.head_addr + 8u, 0x20002036u);     /* TSP: ONE/ZERO, bilinear, DECAL, 512x512 */
-    kr_write32(c, mov.head_addr + 12u, (1u << 27) | ((p_surface >> 3) & 0x1FFFFFu));
+    kr_write32(c, mov.head_addr + 8u, FILM_TSP);     /* TSP: ONE/ZERO, bilinear, DECAL, 512x512 */
+    mov.texture_word = (1u << 27) | ((p_surface >> 3) & 0x1FFFFFu);
+    kr_write32(c, mov.head_addr + 12u, mov.texture_word);
     for (uint32_t i = 16u; i < 32u; i += 4u) kr_write32(c, mov.head_addr + i, 0u);
 
     float u1 = (float)(mov.about.width ? mov.about.width : 320u) / (float)TEX_DIM;

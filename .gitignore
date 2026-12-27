@@ -23,8 +23,16 @@
 *.[sS][tT][rR]
 *.[xX][aA]
 *.[sS][fF][dD]
+*.[bB][aA][kK]
+*.[rR][pP][lL]
 *.[aA][dD][xX]
 *.[wW][aA][vV]
+*.[sS][dD]3
+*.[pP][cC][mM]
+*.[oO][mM][rR][aA]
+*.[sS]16
+*.[nN][pP][zZ]
+*.[pP][tT][hH]
 *.[pP][vV][rR]
 *.[mM][lL][tT]
 /disc/
@@ -39,3 +47,10 @@
 __pycache__/
 *.pyc
 /build/
+
+# Local update state and generated packs
+omrt-updates.json
+omrt-staged-*.json
+omrt-last-player.json
+omrt-player.json
+hd-pack.json

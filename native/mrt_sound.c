@@ -43,6 +43,7 @@
 static struct {
     uint32_t vblank_handle;
     uint16_t base_pitch[KR_VOICES];
+    uint32_t pending_mark[KR_VOICES];   /* an Audio64 request that preceded key-on */
     int installed;
     int int_installed;
     unsigned unknown_diag;
@@ -96,6 +97,7 @@ void mrt_sound_install_driver(kr_ctx *c) {
     }
 
     memset(sound.base_pitch, 0, sizeof sound.base_pitch);
+    memset(sound.pending_mark, 0, sizeof sound.pending_mark);
     sound.installed = 1;
     sound.unknown_diag = 0;
 
@@ -158,6 +160,7 @@ void mrt_sound_shutdown(kr_ctx *c) {
     kr_voice_end();
     sound.installed = 0;
     memset(sound.base_pitch, 0, sizeof sound.base_pitch);
+    memset(sound.pending_mark, 0, sizeof sound.pending_mark);
     /* acSystemShutdown releases the alternate DMA callback. Otherwise the
      * game's next Audio64 init (after a movie) rejects a second install. */
     kr_write32(c, AC_DMA_ALT, 0u);
@@ -185,6 +188,26 @@ void mrt_sound_get_position(kr_ctx *c) {
     }
     kr_write32(c, out, kr_voice_position(ch));
     c->r[0] = 1u;
+}
+
+/* The game submits open, group stop, mark, group start for its streams.
+ * kr_voice_mark applies to a running voice and key-on clears the old marker.
+ * Hold a pre-start request in the adapter until this specific channel starts.
+ * Later half-buffer callbacks set their next marker on the already live voice. */
+static void mark_sample(unsigned ch, uint32_t sample) {
+    if (ch >= KR_VOICES) return;
+    struct kr_voice_now v;
+    kr_voice_look(ch, &v);
+    sound.pending_mark[ch] = 0;
+    if (v.playing) kr_voice_mark(ch, sample);
+    else if (sample <= v.length) sound.pending_mark[ch] = sample;
+}
+
+static void apply_marker(unsigned ch, uint32_t explicit_mark) {
+    if (ch >= KR_VOICES) return;
+    uint32_t sample = explicit_mark ? explicit_mark : sound.pending_mark[ch];
+    sound.pending_mark[ch] = 0;
+    if (sample) kr_voice_mark(ch, sample);
 }
 
 /* 0x8C0DB310: acSendCommand(pkt_ptr) -> 1 on success
@@ -220,29 +243,37 @@ void mrt_sound_send_command(kr_ctx *c) {
         break;
     case 0x90: {
         unsigned pitch = ((unsigned)packet[13] << 8) | packet[14];
-        if (channel < KR_VOICES) sound.base_pitch[channel] = (uint16_t)pitch;
+        if (channel < KR_VOICES) {
+            sound.base_pitch[channel] = (uint16_t)pitch;
+            sound.pending_mark[channel] = 0;
+        }
         kr_voice_open(channel, words[1], words[2], packet[12], (int)(pitch >> 11), pitch);
         break;
     }
     case 0x91:
-        if (channel < KR_VOICES) sound.base_pitch[channel] = 0;
+        if (channel < KR_VOICES) {
+            sound.base_pitch[channel] = 0;
+            sound.pending_mark[channel] = 0;
+        }
         kr_voice_close(channel);
         break;
     case 0x92:
-        kr_voice_mark(channel, words[1]);
+        mark_sample(channel, words[1]);
         break;
     case 0x93:
         restore_base_pitch(channel);
         kr_voice_start(channel, (words[2] & 1u) != 0, words[3] & 0xFFFFu, words[3] >> 16);
+        apply_marker(channel, 0);
         break;
     case 0xAD:
         kr_voice_send(channel, packet[3] & 15u);
         kr_voice_side(channel, packet[4]);
         restore_base_pitch(channel);
         kr_voice_start(channel, words[3] != 0, words[3] & 0xFFFFu, words[3] >> 16);
-        if (words[2] & 0xFFFFu) kr_voice_mark(channel, words[2] & 0xFFFFu);
+        apply_marker(channel, words[2] & 0xFFFFu);
         break;
     case 0x94:
+        if (channel < KR_VOICES) sound.pending_mark[channel] = 0;
         kr_voice_stop(channel);
         break;
     case 0x95:
@@ -278,7 +309,9 @@ void mrt_sound_send_command(kr_ctx *c) {
             if (packet[0] == 0x9C) {
                 restore_base_pitch(i);
                 kr_voice_start_again(i, packet[2] & 1u);
+                apply_marker(i, 0);
             } else {
+                sound.pending_mark[i] = 0;
                 kr_voice_stop(i);
             }
         }

@@ -1,21 +1,48 @@
 # Play OpenMagicalRacingTour
 
-Build and run **Walt Disney World Quest: Magical Racing Tour** (Dreamcast USA V1.001) in an SDL3/OpenGL window from your own disc image, with higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 players split-screen, customizable keyboard and gamepad bindings, Dreamcast VMU saves, and an optional uncompressed Windows texture pack.
+Build and run **Walt Disney World Quest: Magical Racing Tour** (Dreamcast USA V1.001) in an SDL3/OpenGL window from your own disc image, with higher internal resolution, optional 16:9 widescreen and MSAA, 1 to 4 players split-screen, customizable keyboard and gamepad bindings, Dreamcast VMU saves, optional Windows artwork, final-picture filtering and 48 kHz stereo.
 
 > [!IMPORTANT]
-> Keep your disc image, extracted files, compiled player folder, and any texture pack **private and outside any Git checkout**. Both [tools/package_player.py](../tools/package_player.py) and [tools/win_textures.py](../tools/win_textures.py) refuse to write inside a Git working tree.
+> Keep your disc image, extracted files, compiled player folder, and all texture and sound packs **private and outside any Git checkout**. Both [tools/package_player.py](../tools/package_player.py) and [tools/win_textures.py](../tools/win_textures.py) refuse to write inside a Git working tree.
 
 ## One-time Windows setup
 
-Use [Windows Full v0.1.0](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-windows-x64-full.zip) on x64 Windows with .NET Framework 4.8 and an OpenGL 3.3 display. This community build is unsigned. [Compare its checksum](release.md) before use.
+Use [Windows Full v0.2.0](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-windows-x64-full.zip) on x64 Windows with .NET Framework 4.8 and an OpenGL 3.3 display. This community build is unsigned. [Compare its checksum](release.md) before use.
 
-1. Extract the **whole ZIP** into a writable folder outside Git, for example `D:\Games\TourSetup`. Keep at least **3 GiB free** on the destination drive. Short paths help older Windows tools. Leave `windows-x64.zip` inside the setup folder unopened.
-2. Double-click **Setup.exe**. Drag your Dreamcast US V1.001 CHD or GDI into the window, or click **Browse**. For GDI, leave the track files in their original locations. A PlayStation image or the PC edition alone cannot provide this player.
-3. Optionally drop in the UK Windows ISO or its original `LEVEL.PKR`. Both files can be selected together by dropping the two disc images. The comparison runs locally. You can install the game now and add this artwork later.
-4. Pick the **Install folder**. Choose an empty folder or a parent for a new `MagicalRacing-v0.1.0` folder. Choose **Settings** to adjust controls and rendering presets. **Done** returns to the main page.
-5. **Set up & play** verifies the discs, extracts three data tracks and sixteen audio tracks, builds the player and starts it. **Install only** leaves the player ready without opening a game window. Allow several minutes. **Details** shows the current work. Keep setup open while it runs.
+1. Extract the **whole ZIP** into a writable folder outside Git, for example `D:\Games\TourSetup`. Keep at least **3 GiB free** on the destination drive. Allow **4 GiB** for the HD packs. Short paths help older Windows tools. Leave `windows-x64.zip` inside the setup folder unopened.
+2. Double-click **Setup.exe**. Drag your Dreamcast US V1.001 CHD or GDI into the window, or click **Browse**. For GDI, leave the track files in their original locations. If you already have an installed player, [reuse its tracks](updates.md#reuse-a-player) by selecting `tracks/disc.toc`. A PlayStation image or the PC edition alone cannot provide this player.
+3. Optionally drop in the UK Windows ISO or its original `LEVEL.PKR`. Both files can be selected together by dropping the two disc images. The comparison runs locally. The ISO supplies optional sounds as well as artwork. `LEVEL.PKR` supplies only artwork. Both can be added later.
+4. Pick the **Install folder**. Choose an empty folder or a parent for a new `MagicalRacing-v0.2.0` folder. Choose **Settings** to adjust controls and rendering presets. **Done** returns to the main page.
+5. To make the [HD packs](hd-packs.md), choose **HD Packs** and **Select HD packs**. This returns to the main page. To set individual options, use the arrows in **HD Packs** and click **Done**. Originals are required for the first build.
+6. **Build & play** or **Set up & play** verifies the discs, extracts three data tracks and sixteen audio tracks, builds the player and starts it. **Install only** leaves the player ready without opening a game window. Allow several minutes. **Details** shows the current work. Keep setup open while it runs.
 
 ![Setup with optional UK artwork selected](screenshots/setup.png)
+
+### Picture and sound
+
+**HD movies** keeps the original frame rate and language. It draws directly from the decoded picture and upscales during playback. You can toggle it in **Settings** or **HD Packs**. Choose **Use originals** in HD Packs to reset the picture, movies, sound and artwork together. It keeps installed packs on disk.
+
+To watch a film outside the game, return to the installed player page in Windows Full and choose [Movie Room](hd-packs.md#movie-room). All eight entries play directly from the verified tracks, including the extra intro in the English folder. **Space** pauses, **Tab** swaps picture modes and **Esc** returns.
+
+Start with **2× scale**, **4× MSAA** and **Clear** for a 1280 × 960 window in classic mode. Try **Original** with the same resolution and MSAA to compare. Clear processes the finished game image once, including the game HUD and all split-screen views. It smooths diagonal steps and restores some local contrast. The final pass also averages samples when a large render is reduced to a smaller window. If the GPU cannot run the pass, the game keeps the original presentation.
+
+Sound and artwork are independent. Use the arrows next to **Sound** to cycle between available choices. Choose **Done**, then **Save settings** or **Play**.
+
+| Setting | What you hear |
+| --- | --- |
+| Original | The standard 44.1 kHz stereo mix. This is the default. |
+| HD | A 48 kHz mix of your Dreamcast recordings. Setup prepares this bank automatically. |
+| HD + PC | Available with the UK ISO. Uses matched, gain-adjusted PCM effects and higher-rate English lines. Other recordings use Dreamcast sources. |
+| HD • Dreamcast | With the PC bank installed, this choice plays Dreamcast-only HD. |
+| Restored | Available once you build [a local 48 kHz bank](sound.md#build-a-restored-bank). Select it after reopening Setup. |
+
+All modes fix a problem where long speech and other streamed sounds could repeat their opening instead of advancing.
+
+Setup keeps the Dreamcast bank in `sound.omra`, the optional UK matches in `sound-pc.omra` and a separately built restoration in `restored.omra`. Store these files with your private player. The lower-level developer command `tools/package_player.py` omits bank preparation.
+
+For the command line, `tools/setup_player.py` accepts `--clear-picture` and `--sound hd`. HD uses the best installed bank. Use `--sound hd-dc` to choose only the Dreamcast bank. For a single launch, append `--original-sound` or `--original-picture` to `play.bat` or `play.sh`. Returning both to Original leaves all installed packs and saves in place.
+
+[Updates](updates.md) is off by default. A newer Setup is downloaded and checked separately when requested. Upgrading from v0.1.0 requires a new player folder. When reusing tracks, **Copy cards** can copy your backed-up VMU cards. Quick states belong to their original build. The v0.2.0 player saves additional sound driver state.
 
 ### Which artwork should I choose?
 
@@ -23,19 +50,21 @@ Click the artwork button to cycle through the choices. You can change artwork in
 
 | Choice | What appears in the player | First use |
 | --- | --- | --- |
-| Dreamcast | The original presentation throughout | Dreamcast image only |
+| Dreamcast | The original textures | Dreamcast image only |
+| HD 2× | 5,987 double-size textures | Dreamcast image only |
+| HD + PC | Same coverage, using the higher-detail Windows sources for 334 images before upscaling | Dreamcast plus UK Windows disc or LEVEL.PKR |
 | Best detail | 334 replacements with more usable pixels, including 87 first seen on Haunted Mansion and 49 on Splash Mountain | UK Windows disc or `LEVEL.PKR` |
 | Full PC | 3,629 replacements including same-size uncompressed artwork and approximate visual matches | UK Windows disc or `LEVEL.PKR` |
 
-Best detail is selected when you first supply a Windows image. It keeps the Dreamcast texture unless the geometry agrees, at least one used dimension increases, neither decreases and mean sampled RGB difference is at most 12 out of 255. It also applies the usual cutout guards. Size and colour agreement do not guarantee an artistic improvement. Full PC can change colour, edges and fine details even when the source size stays the same. Neither option replaces course logic or audio.
+Best detail is selected when you first supply a Windows image. It keeps the Dreamcast texture unless the geometry agrees, at least one used dimension increases, neither decreases and mean sampled RGB difference is at most 12 out of 255. It also applies the usual cutout guards. Size and colour agreement do not guarantee an artistic improvement. Full PC can change colour, edges and fine details even when the source size stays the same. Artwork profiles leave course logic and the audio selection alone.
 
-Adding a missing pack later takes the three data tracks from your installation and the Windows image you choose. Pick **Add artwork** or **Add & play**. Each installed profile can be selected again without either disc. The launcher checks the UK image or archive by size and SHA-256. For a remastered ISO with a different file layout, try its unmodified `LEVEL.PKR` if it matches the UK release.
+Adding a missing pack later uses the three data tracks from your installation. Profiles with PC artwork also need the Windows image you choose. Use **Add artwork**, **Add sounds**, **Add both** or **Add & play** as appropriate. Each installed profile can be selected again without either disc. The launcher checks the UK image or archive by size and SHA-256. For a remastered ISO with a different file layout, try its unmodified `LEVEL.PKR` if it matches the UK release.
 
 ### Return to the track
 
-![Returning player with the Best detail pack installed](screenshots/setup-ready.png)
+![Returning player with HD + PC artwork installed](screenshots/setup-ready.png)
 
-Open **Setup.exe** again and select **Play**. The setup folder contains `omrt-last-player.json` with the last player location. The player has its own `omrt-player.json`, `options.txt` and private `tracks/` folder. You can move the player as a unit and use **Switch** or **Change** to select it. Choose **Save settings** or **Play** to remember the new location. **Check files** verifies the extracted track hashes and checks the presence of installed artwork. It never restores missing files automatically.
+Open **Setup.exe** again and select **Play**. The setup folder contains `omrt-last-player.json` with the last player location. The player has its own `omrt-player.json`, `options.txt` and private `tracks/` folder. You can move the player as a unit and use **Switch** or **Change** to select it. Choose **Save settings** or **Play** to remember the new location. **Check files** verifies the extracted track hashes and checks the installed sound banks and artwork files. It never restores missing files automatically.
 
 You can also run `play.bat` directly. It carries your practice setting into the game. Launching the raw player executable alone uses the normal HUD unless `OMRT_COACH=1` is set. Keep `saves/` and `states/` with your player and back them up before changing installations. Manual changes to managed options, the launcher script or the player are preserved. If you prefer editing `options.txt` directly, launch the standalone player.
 
@@ -45,7 +74,7 @@ Use Tab and Shift+Tab to focus controls, Space or Enter to activate, and the arr
 
 ### Setup from source
 
-Use the [source bundle](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.1.0/OpenMagicalRacingTour-v0.1.0-source.zip) or a recursive clone. `python3 -B Setup.pyw` opens the Tk setup window with compiler, SDL and direct-image options. On Windows the source version can download pinned portable tools on request. Windows Full already includes the offline tools. For Linux use the development packages described below, Tk for the window and libFLAC for compressed audio.
+Use the [source bundle](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-source.zip) or a recursive clone. `python3 -B Setup.pyw` opens the Tk setup window with compiler, SDL and direct-image options. On Windows the source version can download pinned portable tools on request. Windows Full already includes the offline tools. For Linux use the development packages described below, Tk for the window and libFLAC for compressed audio.
 
 ```sh
 python3 -B tools/setup_player.py /discs/game.chd /games/player --cc gcc \
@@ -91,7 +120,7 @@ Then start the game directly — no disc argument needed:
 | Path | Purpose |
 | --- | --- |
 | `OpenMagicalRacingTour` | Compiled player executable (`OpenMagicalRacingTour.exe` + `SDL3.dll` on Windows) |
-| `options.txt` | Default display, bindings, saves, states, and texture-pack options (CLI flags override) |
+| `options.txt` | Display, bindings, saves, states, artwork and sound options. Command-line flags override these. |
 | `disc.txt` | Path to your `.gdi`/`.chd` image (or local `tracks/` when built with `--extract-tracks`) |
 | `bindings/` | Tested 1P, 2P, 3P, and 4P keyboard + gamepad profiles copied from [bindings/](../bindings/) |
 | `saves/` | Dreamcast VMU memory unit folder (`--memory saves`, creates `saves/A1.bin`) |
@@ -122,7 +151,7 @@ Edit `options.txt` beside your packaged executable (or pass flags on the command
 
 ### Widescreen and classic presentation
 
-The 3D view opens out to 16:9. The HUD stays centered in the original 4:3 area. Outdoor tracks draw a gradient with the original screen width. In v0.1.0 the renderer continues the matching colour bands across the two side margins. The [early comparison](screenshots/widescreen-resolution.png) predates this fix. [Measurements on all 13 courses](validation.md#widescreen-margins) show where it changed the picture. Use `--classic` to keep the original presentation without the sky extension or the practice display.
+The 3D view opens out to 16:9. The HUD stays centered in the original 4:3 area. Outdoor tracks draw a gradient with the original screen width. Since v0.1.0 the renderer has continued the matching colour bands across the two side margins. The [early comparison](screenshots/widescreen-resolution.png) predates this fix. [Measurements on all 13 courses](validation.md#widescreen-margins) show where it changed the picture. Use `--classic` to keep the original presentation without the sky extension or the practice display.
 
 The game still culls some terrain near the far left and right using a 4:3 view. A track edge can disappear briefly. Menus such as the Park Map retain their side bars and a staged cursor can peek in at one edge. Split-screen uses a different background. Classic 4:3 at 2× remains the default.
 

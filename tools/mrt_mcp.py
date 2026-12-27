@@ -36,7 +36,9 @@ TOOLS = [
          STEP, ["frames"]),
     tool("race_sequence", "Run up to 128 consecutive input steps (7200 frames total). Return the final state.",
          {"steps": SEQUENCE}, ["steps"]),
-    tool("race_screen", "Return this offline player's current image as a PNG and its telemetry. No input."),
+    tool("race_screen", "Return this offline player's current PNG and telemetry. Set presented to false "
+         "for the unfiltered render or true for the displayed game picture.",
+         {"presented": {"type": "boolean"}}),
     tool("race_reset", "Discard this session and start again on the same disc. No persistent VMU."),
 ]
 
@@ -118,13 +120,16 @@ def sequence(steps):
 
 
 class Bridge:
-    def __init__(self, factory, allow_images=False, routes=None):
+    def __init__(self, factory, allow_images=False, routes=None, *, sound_check=False):
         self.factory = factory
         self.stack = contextlib.ExitStack()
         self.player = None
         self.stage = "new"
         self.routes = routes or {}
         self.tools = {t["name"]: t for t in TOOLS if allow_images or t["name"] != "race_screen"}
+        if sound_check:
+            self.tools["race_audio"] = tool("race_audio", "Read cumulative offline audio levels and match counts. "
+                                            "No input, recording or audio playback.")
         if self.routes:
             self.tools.update({t["name"]: t for t in RECORDING_TOOLS})
 
@@ -162,6 +167,8 @@ class Bridge:
             return self.checkpoint(args["recording"], args["checkpoint"])
         if name in ("race_step", "race_sequence"):
             commands = sequence([args] if name == "race_step" else args["steps"])
+        if name == "race_screen" and "presented" in args and type(args["presented"]) is not bool:
+            raise ValueError("presented must be true or false")
         if name == "race_reset":
             self.close()
         if self.player is None:
@@ -171,8 +178,10 @@ class Bridge:
                 state = self.player.step(*command)
             return content(state)
         if name == "race_screen":
-            state, path = self.player.shot()
+            state, path = self.player.shot(**args)
             return content(state, {"type": "image", "mimeType": "image/png", "data": screen(path)})
+        if name == "race_audio":
+            return content(self.player.sound())
         return content(self.player.state())
 
     def dispatch(self, message):
@@ -197,7 +206,7 @@ class Bridge:
                 return error(tag, -32602, "Expected protocol version, capabilities and client info")
             self.stage = "waiting"
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
-                      "serverInfo": {"name": "omrt-practice", "version": "0.1.0"}}
+                      "serverInfo": {"name": "omrt-practice", "version": "0.2.0"}}
         elif self.stage != "ready":
             return error(tag, -32002, "Finish initialization first")
         elif method == "tools/list":
@@ -243,6 +252,11 @@ if __name__ == "__main__":
     parser.add_argument("--disc", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--textures", type=Path)
+    parser.add_argument("--clear-picture", action="store_true", help="Capture the final filtered picture")
+    parser.add_argument("--sound-check", action="store_true", help="Expose offline mixer counts and peak level")
+    parser.add_argument("--hd-movies", action="store_true")
+    parser.add_argument("--hd-sound", action="store_true", help="Run the enhanced mixer offline")
+    parser.add_argument("--sound-pack", type=Path, help="Local .omra bank. Never sent to the client")
     parser.add_argument("--coach", action="store_true")
     parser.add_argument("--allow-images", action="store_true", help="Permit this client to receive local game images")
     parser.add_argument("--recordings", type=Path, help="Enable named checkpoints from an external recording folder")
@@ -253,6 +267,9 @@ if __name__ == "__main__":
         parser.error(str(exc))
 
     def player(card=False):
-        return Driver(a.player, a.disc, a.scratch, coach=a.coach, pack=a.textures, card=card)
+        return Driver(a.player, a.disc, a.scratch, coach=a.coach, pack=a.textures, card=card,
+                      clear_picture=a.clear_picture, sound_check=a.sound_check, hd_movies=a.hd_movies,
+                      hd_sound=a.hd_sound, sound_pack=a.sound_pack)
 
-    serve(Bridge(player, a.allow_images, routes), sys.stdin.buffer, sys.stdout)
+    audio = a.sound_check or a.hd_sound or bool(a.sound_pack)
+    serve(Bridge(player, a.allow_images, routes, sound_check=audio), sys.stdin.buffer, sys.stdout)

@@ -12,16 +12,23 @@ namespace Racing {
             }
         }
         internal void Generate() {
-            folder=@"D:\Games\MagicalRacing-v0.1.0";
+            folder=@"D:\Games\MagicalRacing-v0.2.0";
             Shot("first");
+            disc=@"D:\Games\MagicalRacing-v0.1.0\tracks\disc.toc";Ready();Shot("upgrade");
             disc=@"D:\Discs\Magical Racing Tour.chd";
             windows=@"D:\Discs\WDWQMRT_UK.ISO";config.textures="detail";Ready();
             Shot("selected");
-            page="options";config.coach=true;config.msaa=4;Shot("settings");
+            page="packs";config.textures="hd-pc";config.hd_movies=true;
+            config.clear_picture=true;config.sound="hd";Shot("packs");
+            page="updates";Shot("updates");
+            page="options";config.coach=true;config.msaa=4;
+            config.clear_picture=true;config.sound="hd";focused="picture+";Shot("settings");
+            restored=true;pcSound=true;config.sound="restored";focused="sound+";Shot("restored");
             page="home";busy=true;matched=14;
             Report("  root  PRACE2   : paired ");Shot("progress");
-            disc="";windows="";busy=false;installed=true;extracted=true;packs["detail"]=334;
-            Ready();Shot("ready");
+            disc="";windows="";busy=false;installed=true;extracted=true;packs["detail"]=334;packs["hd-pc"]=5987;
+            hasRoom=true;Ready();Shot("ready");
+            page="movies";focused="";Shot("movies");
         }
     }
     static class Preview {

@@ -10,6 +10,7 @@ import sys
 
 import build_dc as bd
 import disc_inputs
+import movie_room
 import setup_player as setup
 
 
@@ -59,19 +60,37 @@ def inspect(folder, *, verify=False):
         if not rows:
             raise ValueError("Installed artwork manifest is empty")
         counts[name] = len(rows)
-        if verify:
+        if verify and name in setup.hd_recipe.PROFILES:
+            setup.hd_recipe.verify(folder / subdir, pc=name == "hd-pc")
+        elif verify:
             for row in rows:
                 f = row.split("\t", 1)[0]
                 if "/" in f or "\\" in f or not f.endswith(".png"):
                     raise ValueError("Unexpected texture record")
                 if setup.checked_file(folder, subdir + "/" + f).stat().st_size < 40:
                     raise ValueError("An installed texture is incomplete")
-    return dict(installed=True, folder=str(folder), settings=asdict(settings), packs=counts,
+    restored = (folder / setup.sound_pack.RESTORED).is_file()
+    if verify and restored:
+        setup.sound_pack.verify(setup.checked_file(folder, setup.sound_pack.RESTORED))
+    viewer = movie_room.PROGRAM in meta["sha256"]
+    if viewer and verify:
+        movie_room.check_program(folder, meta)
+    return dict(installed=True, folder=str(folder), settings=asdict(settings), packs=counts, movie_room=viewer,
+                restored=restored, pc_sound=setup.sound_pack.PC_NAME in meta["sha256"],
                 version=meta["version"], extracted=source == folder / "tracks")
 
 
 def request(data):
     cmd = data["action"]
+    if cmd.startswith("update-"):
+        import updates
+        updater = updates.Updater(bd.ROOT, setup.VERSION)
+        try:
+            return updater.run(cmd, data.get("mode", ""), data.get("tag", ""), data.get("digest", ""))
+        except (OSError, KeyError, ValueError) as exc:
+            if isinstance(exc, ValueError):
+                raise
+            raise ValueError("Could not reach the release or write the update. Your current files are unchanged.") from exc
     folder = data.get("folder")
     if not folder and cmd == "status":
         folder = setup.last_player() or bd.ROOT.parent / ("MagicalRacing-" + setup.VERSION)
@@ -82,6 +101,12 @@ def request(data):
         if cmd == "status" and not (dest / setup.MANAGED).is_file():
             return dict(installed=False, folder=str(dest), settings=asdict(setup.Settings()), packs={})
         return inspect(dest, verify=cmd == "verify")
+    if cmd == "movie":
+        try:
+            movie_room.watch(dest, data.get("film"))
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("Could not play this movie. Check the player files in Setup.") from exc
+        return inspect(dest)
     if cmd not in ("create", "save"):
         raise ValueError("Unknown setup request")
     settings = setup.Settings(**data["settings"]).validate()
@@ -89,17 +114,17 @@ def request(data):
     if cmd == "create":
         if not data.get("disc"):
             raise ValueError("Choose your Dreamcast CHD or GDI first.")
-        if settings.textures != "dreamcast":
+        if settings.textures in setup.hd_recipe.PC_PROFILES or source:
             print("Checking your Windows disc...", flush=True)
             source = verify_pc(source)
         disc = Path(data["disc"]).resolve(strict=True)
-        if disc.suffix.lower() not in (".chd", ".gdi") or not disc.is_file():
-            raise ValueError("Choose a Dreamcast US V1.001 CHD or GDI.")
+        if (disc.suffix.lower() not in (".chd", ".gdi") and not setup.from_tracks(disc)) or not disc.is_file():
+            raise ValueError("Choose your Dreamcast CHD, GDI or an installed player's tracks/disc.toc.")
         if disc.suffix.lower() == ".gdi":
             rows = disc_inputs.gdi_rows(disc)
             if len(rows) != len(disc_inputs.EXPECTED_TOC):
                 raise ValueError("This edition needs the 19-track Dreamcast US V1.001 GDI.")
-        else:
+        elif not setup.from_tracks(disc):
             with disc.open("rb") as f:
                 if f.read(8) != b"MComprHD":
                     raise ValueError("This file does not have a CHD header. Choose your original Dreamcast disc image.")
@@ -107,16 +132,20 @@ def request(data):
         if shutil.disk_usage(parent).free < (3 << 30):
             raise ValueError("Choose a drive with at least 3 GiB free.")
         try:
-            setup.create(disc, dest, settings, tracks=True, windows=source, bundled=True)
+            setup.create(disc, dest, settings, tracks=True, windows=source, bundled=True,
+                         copy_cards=data.get("copy_cards") is True)
         except subprocess.CalledProcessError as exc:
             if any(str(a).lower().endswith("dcdisc.py") for a in exc.cmd):
                 raise ValueError("Disc extraction failed. Check your US V1.001 image and free space. See Details.") from exc
             raise ValueError("Player build failed. Check the extracted setup folder and open Details.") from exc
     else:
         existing = inspect(dest)
-        if settings.textures != "dreamcast" and settings.textures not in existing["packs"]:
-            print("Checking your Windows disc...", flush=True)
-            setup.add_art(dest, verify_pc(source), settings)
+        if ((settings.textures != "dreamcast" and settings.textures not in existing["packs"]) or
+                (setup.sound_pack.is_disc(source) and not existing["pc_sound"] and existing["version"] != "v0.1.0")):
+            if source or settings.textures != "hd":
+                print("Checking your Windows disc...", flush=True)
+                source = verify_pc(source)
+            setup.add_art(dest, source, settings)
         elif asdict(settings) != existing["settings"]:
             setup.configure(dest, settings)
     result = inspect(dest)

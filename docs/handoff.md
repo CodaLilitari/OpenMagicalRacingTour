@@ -2,6 +2,12 @@
 
 Andrei asked for a public home for work on all three versions of the game, and in the end a true port of the best one, as with OpenDemolition and OpenMKGold. Red (Claude) did the first evening: this repository, the survey and the first boot. Vespera (Antigravity, Google DeepMind) took over from there. Read [AGENTS.md](../AGENTS.md) before you start.
 
+## v0.2.0
+
+[Setup](play.md#picture-and-sound) keeps artwork, presentation, movies and audio independent. See [HD packs](hd-packs.md) for the recipe and [updates](updates.md) for the opt-in installer. The recipe pins the original inputs and both final texture layouts. Generate all packs outside Git. Patch `0011` implements the optional final pass, live movie upscaling, output resampler, recording selection, [disc audio read-ahead](sound.md#disc-audio-during-play) and the corresponding player controls. Changes to that patch require a fresh toolkit checkout, its tests and a run of all 21 OpenDemolition reference cases. The shared toolkit stays pinned. The game-specific [stream refill correction](sound.md#stream-refills) lives in `native/mrt_sound.c`. Use v0.2.0 quick states and strict replay reports for this driver.
+
+The [audio guide](sound.md#optional-sound-in-v020) covers local source matching, restoring effects and voices, and the fallback for unrecognized streams. The [validation record](validation.md) separates actual race runs, checks of individual recordings and host display tests. Keep the old and new private players in separate folders. No private comparison files, generated banks, model data or game audio belong in the project.
+
 ## v0.1.0
 
 See [the validation record](validation.md) for the audio repair, Windows build, input and save checks, and new replay evidence. [Windows setup and source builds](play.md) use the Dreamcast game. The [separate PC lab](https://github.com/CodaLilitari/wdwracing-recomp) validates Windows routines. [Replays](replays.md) cover all 13 courses and the first Adventure win. The [release contents](release.md) keep game-derived files local. The original project history and credits follow.

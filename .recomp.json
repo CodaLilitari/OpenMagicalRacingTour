@@ -51,7 +51,15 @@
     {
       "label": "Validation",
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/validation.md"
+    },
+    {
+      "label": "HD packs from original discs",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/hd-packs.md"
+    },
+    {
+      "label": "Optional updates",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/updates.md"
     }
   ],
-  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. Windows x64 setup can optionally import UK PC artwork. Full Adventure progression and on-device Android arm64 play remain unverified."
+  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. One-time setup, optional local HD packs, movie upscaling, 48 kHz stereo, matched UK PC artwork and sound, and opt-in updates. Full Adventure progression and on-device Android arm64 play remain unverified."
 }

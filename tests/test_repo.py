@@ -16,8 +16,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_dc  # noqa: E402
 
 GAME_EXTENSIONS = {".bin", ".iso", ".cue", ".gdi", ".cdi", ".chd", ".img", ".raw", ".exe", ".dll", ".drv", ".dat",
-                   ".drm", ".ddc", ".dfx", ".vrm", ".vdc", ".vd3", ".kat", ".snc", ".pkr", ".str", ".xa", ".sfd",
-                   ".adx", ".wav", ".pvr", ".mlt", ".zip", ".7z"}
+                   ".drm", ".ddc", ".dfx", ".vrm", ".vdc", ".vd3", ".kat", ".snc", ".pkr", ".str", ".xa", ".sfd", ".bak", ".rpl",
+                   ".adx", ".wav", ".pvr", ".mlt", ".zip", ".7z", ".omra", ".s16", ".npz", ".pcm", ".sd3", ".pth"}
 SCREENSHOTS = "docs/screenshots/"
 
 
@@ -120,6 +120,13 @@ class Repository(unittest.TestCase):
                                check=True, timeout=90)
                 subprocess.run([coach], cwd=folder, check=True, timeout=10,
                                env=dict(os.environ, OMRT_COACH="1"))
+                refill = Path(folder) / ("refill.exe" if os.name == "nt" else "refill")
+                sound = clone / "runtime/src"
+                subprocess.run([cc, "-std=c11", "-O1", "-I", play.parent / "include",
+                                ROOT / "tests/stream_refill.c", sound / "kr_voice.c", sound / "kr_mixer.c",
+                                *([] if os.name == "nt" else ["-lm"]), "-o", refill],
+                               cwd=folder, check=True, timeout=90)
+                subprocess.run([refill], cwd=folder, check=True, timeout=10)
             if clone == toolkit:
                 # A release supplies a prepatched, read-only toolkit with verified file hashes.
                 self.assertIsNotNone(build_dc.bundled_toolkit())

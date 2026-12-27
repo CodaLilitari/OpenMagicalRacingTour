@@ -14,7 +14,7 @@ using System.Web.Script.Serialization;
 
 [assembly: System.Reflection.AssemblyTitle("OpenMagicalRacingTour Setup")]
 [assembly: System.Reflection.AssemblyProduct("OpenMagicalRacingTour")]
-[assembly: System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.2.0.0")]
 
 namespace Racing {
     internal sealed class Options {
@@ -24,8 +24,11 @@ namespace Racing {
         public bool wide {get;set;}
         public bool fullscreen {get;set;}
         public bool coach {get;set;}
+        public bool clear_picture {get;set;}
+        public bool hd_movies {get;set;}
+        public string sound {get;set;}
         public string textures {get;set;}
-        public Options() { players=1; scale=2; textures="dreamcast"; }
+        public Options() { players=1; scale=2; textures="dreamcast"; sound="original"; }
     }
 
     internal sealed class Result {
@@ -34,23 +37,33 @@ namespace Racing {
         public bool installed {get;set;}
         public bool extracted {get;set;}
         public Options settings {get;set;}
+        public bool restored {get;set;}
+        public bool pc_sound {get;set;}
+        public bool movie_room {get;set;}
         public Dictionary<string,int> packs {get;set;}
         public string warning {get;set;}
+        public string mode {get;set;}
+        public string tag {get;set;}
+        public string digest {get;set;}
+        public long size {get;set;}
+        public string path {get;set;}
+        public bool ready {get;set;}
     }
 
     internal sealed partial class Window : Form {
         const int W=Art.W, H=Art.H;
-        const string Version="v0.1.0";
+        const string Version="v0.2.0";
         static readonly Color Navy=Art.C(0x071533), Soft=Art.C(0xb9cee8), Sky=Art.C(0x74e8ff);
         static readonly Color Gold=Art.C(0xffd863), White=Art.C(0xf6fbff), Edge=Art.C(0x304c78);
         static readonly Color Mint=Art.C(0x70f7c5), Coral=Art.C(0xffac99);
         static readonly string Root=AppDomain.CurrentDomain.BaseDirectory;
-        static readonly string[] Profiles={"dreamcast","detail","full"};
+        static readonly string[] Profiles={"dreamcast","detail","full","hd","hd-pc"};
         static readonly int[] Samples={0,2,4,8};
         readonly Bitmap banner=Art.Banner(2);
         string folder=Path.GetFullPath(Path.Combine(Root,"..","MagicalRacing-"+Version));
         string disc="", windows="", notice="";
-        bool busy, installed, extracted, error, keyboard, grabbed, inGame;
+        bool busy, installed, extracted, error, keyboard, grabbed, inGame, copyCards;
+        bool FromTracks() { return !installed && String.Equals(Path.GetFileName(disc),"disc.toc",StringComparison.OrdinalIgnoreCase); }
         string hot="", focused="primary", page="home";
         int progress;
         Point dragAt;
@@ -120,7 +133,7 @@ namespace Racing {
             }
         }
         void Button(Graphics g,string key,string caption,float x,float y,float w,float h,
-                    int type=0,bool enabled=true) {
+                    int type=0,bool enabled=true,RectangleF? hitArea=null) {
             var box=new RectangleF(x,y,w,h);
             bool ok=enabled && (!busy || key=="log" || key=="backlog") && (!inGame || key=="log" || key=="backlog");
             bool over=ok && (hot==key || (keyboard && focused==key));
@@ -139,7 +152,7 @@ namespace Racing {
             }
             float fs=type==1?23:h>47?18:h>=36?16:14;
             Label(g,caption,x+4,y-1,w-(type==1 && ok?43:8),h,fs,ink.text,true,1,type==1);
-            Area(g,key,box,ok);
+            Area(g,key,hitArea??box,ok);
         }
         void WindowControls(Graphics g) {
             foreach (var key in new[] {"min","close"}) {
@@ -174,13 +187,134 @@ namespace Racing {
             Art.Dot(g,Navy,x,y,3);
             Art.Star(g,White,x+15,y-14,7);
         }
+        bool restored, pcSound, legacy;
+        bool WindowSound() { return pcSound || windows.EndsWith(".iso",StringComparison.OrdinalIgnoreCase); }
+        bool AddingAudio() {return installed && !pcSound && !legacy && WindowSound();}
         bool MissingArt() {return config.textures!="dreamcast" && !packs.ContainsKey(config.textures);}
+        bool NeedsPC() { return MissingArt() && config.textures!="hd"; }
+        bool IsHD() { return config.textures=="hd" || config.textures=="hd-pc"; }
+        void SelectPack(bool enabled) {
+            if(legacy)return;
+            config.textures=!enabled?"dreamcast":(windows!="" || packs.ContainsKey("hd-pc")?"hd-pc":"hd");
+            config.sound=!enabled?"original":restored?"restored":"hd";
+            config.clear_picture=enabled;
+            config.hd_movies=enabled;
+            page="home";focused="primary";Ready();
+        }
+        string MovieTitle() { return legacy?"New player needed":config.hd_movies?"HD movies":"Original movies"; }
+        void PackCard(Graphics g,int y,int step,string title,string note,string key,string option,bool active) {
+            Card(g,y,83,active?Art.C(0x387b82):Edge);
+            Label(g,step.ToString("00"),50,y+9,58,59,28,active?Sky:Soft,true,1,true);
+            Label(g,title,123,y+9,532,31,19,White,true);
+            Label(g,note,123,y+37,542,32,15,Soft);
+            Button(g,key,option+"   ›",680,y+19,230,44,active?2:0,!legacy);
+        }
+        void Packs(Graphics g) {
+            Heading(g,"HD PACKS","Built locally from your own discs");
+            PackCard(g,236,1,"Track and character artwork",config.textures=="hd-pc"?
+                "Upscale every texture, including 334 higher-detail PC matches.":config.textures=="detail"?
+                "Use larger Windows artwork on its own.":config.textures=="full"?
+                "Also use same-size and visually matched Windows artwork.":
+                "Build 5,987 double-size textures from the Dreamcast game.","profile",ProfileTitle(),config.textures!="dreamcast");
+            PackCard(g,331,2,"Sound and voices",restored?
+                "A restored bank is ready. You can still use the original mix.":
+                "Play at 48 kHz. A UK ISO can add matching sounds and voices.","packaudio",Setting("sound"),config.sound!="original");
+            PackCard(g,426,3,"Movies","Upscale the decoded picture during play. Keep every language.","packfilm",MovieTitle(),config.hd_movies);
+            Label(g,legacy?"Keep this player intact and set up a new one for HD packs.":
+                "Select HD packs for all three plus Clear picture. Use the arrows above for a custom mix.",30,519,901,29,16,Sky,true);
+            Label(g,"Return to the main screen to build or save. Original settings keep installed packs on disk.",30,546,900,28,15,Soft);
+            Button(g,"back","Done",30,602,167,54);
+            Button(g,"plain","Use originals",213,602,261,54,0,!legacy);
+            Button(g,"enhance","Select HD packs",491,601,439,55,1,!legacy);
+        }
+
+        bool hasRoom;
+        string film="";
+        static readonly string[] FilmKeys={"logos","credits","english","french","german","italian","spanish","backup"};
+        void Movies(Graphics g) {
+            Heading(g,"MOVIE ROOM","8 films    /    Dreamcast    /    4:3");
+            Label(g,"Watch from the installed disc. The Movie Room opens in HD and leaves your game settings alone.",
+                   30,225,900,30,16,Soft);
+            string[] titles={"Opening logos","End credits","English intro","French intro",
+                             "German intro","Italian intro","Spanish intro","Disc extra  /  VINTRO.BAK"};
+            for(int i=0;i<FilmKeys.Length;++i) {
+                int x=30+(i%2)*455,y=269+(i/2)*70;
+                var bounds=new RectangleF(x,y,445,59);
+                bool active=busy && film==FilmKeys[i];
+                Art.Panel(g,bounds,11,Art.C(0x183359),Art.C(0x0c1e3c),active?Gold:Edge);
+                Label(g,(i+1).ToString("00"),x+15,y,36,59,18,i==7?Gold:Sky,true,1,true);
+                Label(g,titles[i],x+58,y,245,59,17,White,true);
+                Button(g,"film-"+FilmKeys[i],active?"Playing":(i==0?"0:57":i==1?"1:47":i==7?"1:36":"1:37")+"   ›",
+                       x+323,y+9,108,41,2,true,bounds);
+            }
+            Label(g,busy || error?notice:"The disc extra is a separate intro in the English folder. It never replaces the game intro.",
+                   30,552,901,28,15,error?Gold:Sky,true);
+            Label(g,"Space   Pause        Tab   HD or native        M   Mute",30,597,599,28,16,White,true);
+            Label(g,"F11   Full screen        Esc   Return to Movie Room",30,625,599,28,15,Soft);
+            Button(g,"back","Done",640,600,290,55,1);
+        }
+
+        bool updating, autoStarted, staged;
+        string updateMode="off", offered="", offeredHash="", updateNote="Check for a newer Windows release when you want.";
+        long offerBytes;
+        void Updates(Graphics g) {
+            Heading(g,"PLAYER UPDATES","Windows x64    /    "+Version);
+            Card(g,236,149,Edge);
+            Label(g,"When Setup opens",54,249,487,31,19,White,true);
+            Label(g,"Off keeps Setup offline. Check asks GitHub for the latest version.",54,278,829,26,15,Soft);
+            Button(g,"update-off","Off",54,320,154,43,updateMode=="off"?2:0,!updating);
+            Button(g,"update-ask","Check only",222,320,217,43,updateMode=="check"?2:0,!updating);
+            Button(g,"update-auto","Download automatically",454,320,307,43,updateMode=="stage"?2:0,!updating);
+            Card(g,397,116,staged?Art.C(0x387b82):Edge);
+            string title=offered==""?"Current installation":staged?"Ready to open":"New release";
+            Label(g,title,54,409,220,31,19,White,true);
+            Label(g,offered==""?Version:offered+"   /   "+(offerBytes/1048576.0).ToString("0.0")+" MiB",274,409,457,31,18,staged?Mint:Gold,true);
+            Label(g,updateNote,54,441,854,55,15,Sky);
+            Label(g,"Automatic downloads are checked and unpacked in a new folder. You choose when to open it.",30,525,900,26,15,Soft);
+            Label(g,"Open new Setup can reuse your installed tracks. You decide whether to copy your memory cards.",30,548,900,26,15,Soft);
+            Button(g,"back","Done",30,602,168,54);
+            Button(g,"checknow",updating?"Working…":"Check now",214,602,258,54,0,!updating);
+            Button(g,"getupdate",staged?"Open new Setup":"Get update",490,601,440,55,1,!updating && offered!="");
+        }
+        void UpdateFinished(string command, Result state, string fault) {
+            updating=false;
+            if(!String.IsNullOrEmpty(fault) || state==null) {
+                updateNote=String.IsNullOrEmpty(fault)?"Could not check the release. Your player is unchanged.":fault;
+                Append(updateNote);Invalidate();return;
+            }
+            updateMode=state.mode;
+            offered=state.tag??"";offeredHash=state.digest??"";offerBytes=state.size;staged=state.ready;
+            updateNote=command=="update-mode"?(state.mode=="off"?"Automatic checks are off.":state.mode=="check"?
+                "Setup will check when it opens. You control downloads.":"Setup will download new releases on launch. It will never run them by itself."):
+                staged?"SHA-256 verified. Open the new Setup when you are ready.":
+                offered!=""?"Choose Get update to download and verify this release.":
+                command=="update-start" && state.mode=="off"?"Automatic checks are off.":"You have the latest release.";
+            if(command=="update-open" && staged) {
+                try {
+                    string expected=Path.GetFullPath(Path.Combine(Root,"..","OpenMagicalRacingTour-Setup-"+offered));
+                    if(!Regex.IsMatch(offered,@"^v[0-9]+\.[0-9]+\.[0-9]+$") ||
+                       !String.Equals(expected,state.path,StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("Unexpected update folder.");
+                    string toc=Path.Combine(folder,"tracks","disc.toc");
+                    string args=installed && extracted && File.Exists(toc)?"--upgrade \""+toc+"\"":"";
+                    using(var process=Process.Start(new ProcessStartInfo(Path.Combine(expected,"Setup.exe"),args) {
+                        UseShellExecute=false, WorkingDirectory=expected
+                    })) { }
+                } catch(Exception ex) {updateNote=ex.Message;}
+            }
+            Append(updateNote);Invalidate();
+        }
+
         string ProfileTitle() {
+            if(config.textures=="hd")return "HD 2×";
+            if(config.textures=="hd-pc")return "HD + PC";
             if(config.textures=="detail")return "Best detail";
             if(config.textures=="full")return "Full PC";
             return "Dreamcast";
         }
         string ArtworkHint() {
+            if(config.textures=="hd")return "HD 2× builds double-size artwork on your computer using only the Dreamcast disc.";
+            if(config.textures=="hd-pc")return "HD + PC doubles the higher-detail matches and the remaining Dreamcast artwork.";
             if(config.textures=="detail")return "Only larger, closely matched artwork. Everything else keeps its Dreamcast look.";
             if(config.textures=="full")return "Use the broader Windows pack, including same-size artwork and visual matches.";
             return "Optional  •  Your UK Windows image can add higher-detail scenery. You can also add it later.";
@@ -193,12 +327,17 @@ namespace Racing {
                 case "screen":return config.fullscreen?"Fullscreen":"Windowed";
                 case "players":return config.players+(config.players==1?" player":" players");
                 case "coach":return config.coach?"On":"Off";
+                case "picture":return legacy?"New player needed":config.clear_picture?"Clear":"Original";
+                case "sound":return legacy?"New player needed":config.sound=="restored"?"Restored  •  48 kHz":
+                    config.sound=="hd-dc"?"HD   \u2022   Dreamcast":
+                    config.sound=="hd"?(WindowSound()?"HD + PC  •  48 kHz":"HD  •  48 kHz"):"Original  •  44.1 kHz";
             }
             return "";
         }
         string Summary() {
             return config.scale+"×   /   "+Setting("shape")+"   /   "+Setting("screen")+
-                "   /   "+Setting("players")+(config.coach?"   /   Coach":"")+(config.msaa>0?"   /   "+Setting("msaa"):"");
+                "   /   "+Setting("players")+(config.coach?"   /   Coach":"")+(config.msaa>0?"   /   "+Setting("msaa"):"")+
+                (config.clear_picture?"   /   Clear":"")+(config.sound=="hd"?"   /   HD audio":config.sound=="hd-dc"?"   /   HD-DC":config.sound=="restored"?"   /   Restored":"");
         }
         void Heading(Graphics g,string title,string right) {
             for(int i=0;i<3;i++) Art.Line(g,Color.FromArgb(98+77*i,Gold),5,30+9*i,219,37+9*i,201);
@@ -210,22 +349,32 @@ namespace Racing {
         }
         void Home(Graphics g) {
             Heading(g,installed?"READY TO RACE":busy && progress>0?"SETTING UP":"ONE-TIME SETUP",
-                "OpenMagicalRacingTour    /    "+Version+"    /    Windows x64");
+                "");
+            Label(g,Version+"   /   Windows x64",530,190,238,42,14,Soft,false,2);
+            Button(g,"updates",staged?"Update ready":offered!=""?"New version":"Updates",788,195,142,32,offered!=""?2:0);
             Card(g,236,79,disc!="" || installed?Art.C(0x307377):Edge);
             Disc(g,74,275,Sky,installed);
             Label(g,installed?"Dreamcast game":"Dreamcast disc",113,245,205,28,19,White,true);
             Label(g,installed?(extracted?"19 TRACKS INSTALLED":"DIRECT READ"):"US   •   V1.001",315,247,365,25,13,installed?Mint:Sky,true);
             Label(g,installed?(extracted?"The original disc image is no longer needed to play.":"Keep your Dreamcast image in its original location."):
-                disc!=""?Path.GetFileName(disc):"Drop your CHD or GDI here, or choose a file.",113,274,632,28,16,Soft);
+                FromTracks()?"Previous player  /  "+Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(disc))):
+                disc!=""?Path.GetFileName(disc):"Choose a CHD, GDI or a previous player's tracks\\disc.toc.",113,274,FromTracks()?457:632,28,16,Soft);
+            if(installed && hasRoom && !FromTracks())Button(g,"movies","Movie Room",593,254,169,43);
+            if(FromTracks())Button(g,"cards",copyCards?"Copy cards   ON":"Copy cards   OFF",593,254,169,43,copyCards?2:0);
             Button(g,installed?"verify":"disc",installed?"Check files":"Browse…",776,254,136,43,installed?0:2);
             Card(g,325,83,config.textures=="dreamcast"?Edge:Art.C(0x79724f));
             bool local=config.textures!="dreamcast" && !MissingArt();
             Disc(g,74,366,Gold,local);
-            Label(g,"Windows artwork",113,335,196,28,19,White,true);
+            Label(g,IsHD()?"HD artwork":"Windows disc",113,335,196,28,19,White,true);
             Label(g,local?packs[config.textures].ToString("N0")+" TEXTURES":windows!=""?Path.GetFileName(windows):
                 "OPTIONAL   •   UK",310,337,263,26,13,local?Mint:Gold,true);
-            Label(g,local?"Installed. Switch profiles anytime without changing your saves.":
-                config.textures=="dreamcast"?"Drop a UK ISO or LEVEL.PKR for higher-detail scenery.":
+            Label(g,AddingAudio()?"Save to add matched PC effects and voices.":
+                local && IsHD()?(config.textures=="hd"?"Dreamcast HD pack installed.":"HD pack and higher-detail PC artwork installed."):
+                config.textures=="hd"?"Built from Dreamcast. The UK disc is optional.":
+                config.textures=="hd-pc"?"Upscale the best matches and the Dreamcast artwork.":
+                local?(pcSound?"PC art and matching sounds installed.":"Installed. Switch profiles without changing your saves."):
+                pcSound && config.textures=="dreamcast"?"Matching PC sounds installed. Switch audio in Settings.":
+                config.textures=="dreamcast"?"UK ISO adds detail and audio. LEVEL.PKR adds art only.":
                 config.textures=="detail"?"Use only larger, closely matched Windows textures.":
                 "Also include same-size images and approximate matches.",113,364,463,29,15,Soft);
             Button(g,"profile",ProfileTitle()+"   ›",593,345,169,43,config.textures=="dreamcast"?0:2);
@@ -245,12 +394,13 @@ namespace Racing {
             Label(g,Summary(),29,490,722,34,15,Sky,true);
             Button(g,"log","Details",819,494,111,30);
             Status(g);
-            bool add=MissingArt();
-            bool ready=(installed || disc!="") && (!add || windows!="");
+            bool add=MissingArt() || AddingAudio();
+            bool ready=(installed || disc!="") && (!NeedsPC() || windows!="");
             Button(g,"options","Settings",30,602,177,55);
-            Button(g,"save",installed?(add?"Add artwork":"Save settings"):"Install only",395,602,199,55,0,ready);
+            Button(g,"packs","HD Packs",220,602,161,55,IsHD()?2:0,!legacy);
+            Button(g,"save",installed?(AddingAudio()?(MissingArt()?"Add both":"Add sounds"):add?"Add artwork":"Save settings"):"Install only",395,602,199,55,0,ready);
             string action=!installed && disc==""?"Choose disc":!ready?"Choose PC disc":
-                installed?(add?"Add & play":"Play"):"Set up & play";
+                installed?(add?"Add & play":"Play"):IsHD()?"Build & play":"Set up & play";
             Button(g,"primary",inGame?"Playing…":busy?"Working…":action,611,601,319,55,1);
         }
         void Status(Graphics g) {
@@ -258,11 +408,15 @@ namespace Racing {
             string preview="";
             if(!busy && !error) {
                 if(hot=="profile" || (keyboard && focused=="profile"))preview=ArtworkHint();
+                else if(hot=="cards" || (keyboard && focused=="cards"))preview="Copy memory cards into the new player. No quick states or settings will be copied.";
                 else if(hot=="folder")preview="Select an existing player or a new location for your installation.";
                 else if(hot=="verify")preview="Check all track hashes and look for missing artwork.";
-                else if(hot=="options")preview="Choose the screen size, players and practice display.";
+                else if(hot=="options")preview="Set picture, sound, local players and the practice display.";
+                else if(hot=="packs")preview="Build artwork and sound from your discs and upscale the movies during playback.";
+                else if(hot=="movies")preview="Screen the logos, credits, five intros and a disc extra without loading a card.";
+                else if(hot=="updates")preview="Manage optional checks and side-by-side downloads.";
                 else if(hot=="save" && !installed)preview="Set up the game without launching it.";
-                else if(hot=="windows")preview="Use your own UK Windows disc image or its original LEVEL.PKR.";
+                else if(hot=="windows")preview="UK ISO adds art and matching sounds. LEVEL.PKR contains only artwork.";
             }
             if(preview!="")message=preview;
             Color accent=preview!=""?Sky:error?Coral:busy?Gold:installed?Mint:Sky;
@@ -274,26 +428,34 @@ namespace Racing {
                 busy?Gold:Mint,busy?Art.C(0xff9939):Art.C(0x27aabc),accent);
         }
         void Option(Graphics g,int x,int y,string key,string caption) {
-            var box=new RectangleF(x,y,435,84);
+            var box=new RectangleF(x,y,435,70);
             Art.Panel(g,box,12,Art.C(0x162e57),Art.C(0x102344),Edge);
-            Label(g,caption,x+10,y+5,415,25,15,Sky,true,1);
-            Label(g,Setting(key),x+62,y+27,311,44,20,White,true,1);
-            Button(g,key+"-","‹",x+17,y+23,42,41);
-            Button(g,key+"+","›",x+376,y+23,42,41);
+            Label(g,caption,x+10,y+4,415,23,15,Sky,true,1);
+            Label(g,Setting(key),x+62,y+25,311,38,20,White,true,1);
+            Button(g,key+"-","‹",x+17,y+14,42,42);
+            Button(g,key+"+","›",x+376,y+14,42,42);
         }
         void Settings(Graphics g) {
             Heading(g,"RACE SETTINGS","Use the arrows to change a setting.");
             Option(g,30,236,"scale","Render scale");
             Option(g,495,236,"shape","Aspect ratio");
-            Option(g,30,330,"msaa","Anti-aliasing");
-            Option(g,495,330,"screen","Display");
-            Option(g,30,424,"players","Local players");
-            Option(g,495,424,"coach","Practice coach   •   solo");
-            Label(g,"High scales and MSAA need more graphics memory. The coach shows lap pace and nearby pickups.",
-                29,516,910,27,15,Soft);
-            Label(g,"Enter   Start       Arrows   Steer       Space   Gas       Left Shift   Brake       E   Hop",
-                29,548,909,31,16,Sky,true);
-            Label(g,"Your choices are saved when you install, save or play.",29,601,534,55,16,Soft);
+            Option(g,30,314,"msaa","Anti-aliasing");
+            Option(g,495,314,"screen","Display");
+            Option(g,30,392,"picture","Final picture");
+            Option(g,495,392,"sound","Sound");
+            Option(g,30,470,"players","Local players");
+            Option(g,495,470,"coach","Practice coach   •   solo");
+            string which=(hot!=""?hot:focused);
+            string hint=legacy?"Use a new player folder to enable the latest picture and sound options.":
+                which.StartsWith("sound")?(config.sound=="restored"?"Uses your local restored bank. Music and movies keep the original recordings.":
+                    WindowSound()?"HD + PC uses verified PC matches. HD Dreamcast keeps the disc sounds at 48 kHz.":
+                    "HD plays at 48 kHz. Add a UK Windows ISO for matched PC sounds."):
+                which.StartsWith("coach")?"The solo coach shows lap pace and nearby pickups.":
+                which.StartsWith("scale") || which.StartsWith("msaa")?"Higher settings use more graphics memory. Try 2× scale with 4× MSAA first.":
+                "Clear smooths jagged edges and sharpens details. Sound can be changed separately.";
+            Label(g,hint,30,550,900,30,16,Sky,true);
+            Button(g,"packfilm",MovieTitle()+"   ›",30,602,221,54,config.hd_movies?2:0,!legacy);
+            Label(g,"Save or play to apply your choices.",261,601,340,55,15,Soft);
             Button(g,"back","Done",611,601,319,55,1);
         }
         int scroll;
@@ -316,6 +478,9 @@ namespace Racing {
             g.Clear(Navy);
             g.DrawImage(banner,new Rectangle(0,0,W,185));
             if(page=="options")Settings(g);
+            else if(page=="packs")Packs(g);
+            else if(page=="movies")Movies(g);
+            else if(page=="updates")Updates(g);
             else if(page=="log")Details(g);
             else Home(g);
             WindowControls(g);
@@ -366,7 +531,7 @@ namespace Racing {
         protected override bool ProcessCmdKey(ref Message msg,Keys code) {
             if(code==Keys.Escape) {
                 if(page=="log")Activate("backlog");
-                else if(page=="options")Activate("back");
+                else if(page=="options" || page=="packs" || page=="movies" || page=="updates")Activate("back");
                 else Close();
                 return true;
             }
@@ -427,6 +592,7 @@ namespace Racing {
         static int Kind(string path) {
             switch(Path.GetExtension(path).ToLowerInvariant()) {
                 case ".chd":case ".gdi":return 1;
+                case ".toc":return String.Equals(Path.GetFileName(path),"disc.toc",StringComparison.OrdinalIgnoreCase)?1:0;
                 case ".iso":case ".pkr":return 2;
                 default:return 0;
             }
@@ -435,8 +601,9 @@ namespace Racing {
             if(!Path.IsPathRooted(f) || !File.Exists(f)){Problem("Choose a local file with a full path.");return false;}
             if(Kind(f)==2) {
                 windows=f;
-                if(!MissingArt())config.textures=packs.ContainsKey("detail") && !packs.ContainsKey("full")?"full":"detail";
-            } else if(Kind(f)==1 && !installed)disc=f;
+                if(config.textures=="hd")config.textures="hd-pc";
+                else if(!MissingArt() && !(AddingAudio() && packs.Count>0))config.textures=packs.ContainsKey("detail") && !packs.ContainsKey("full")?"full":"detail";
+            } else if(Kind(f)==1 && !installed){disc=f;copyCards=false;}
             else if(Kind(f)==1) {Problem("To use a different disc, first select a new player folder.");return false;}
             else {Problem("Choose a Dreamcast CHD or GDI, UK Windows ISO or LEVEL.PKR.");return false;}
             Ready();return true;
@@ -444,8 +611,12 @@ namespace Racing {
         void Ready() {
             error=false;
             if(!installed && disc=="")notice="Choose your Dreamcast image to get started.";
-            else if(MissingArt() && windows=="")notice="Choose your UK Windows disc, or switch the artwork back to Dreamcast.";
-            else if(!installed)notice="Ready to install. Allow several minutes and at least 3 GiB of free space.";
+            else if(NeedsPC() && windows=="")notice="Choose your UK Windows disc, or switch the artwork back to Dreamcast.";
+            else if(FromTracks())notice=copyCards?"Close the previous player first. Its memory cards will be copied to the new player.":
+                "Reuse all 19 tracks. Your previous player and saves will stay where they are.";
+            else if(!installed)notice=IsHD()?"Ready to build HD packs. Allow several minutes and 4 GiB of free space.":
+                "Ready to install. Allow several minutes and at least 3 GiB of free space.";
+            else if(AddingAudio())notice="Add matching Windows sounds now. Choose your sound in Settings.";
             else if(MissingArt())notice="New artwork will be added alongside your current files.";
             else notice="Your player is ready. Use Settings to change how you race.";
             progress=installed?100:0;
@@ -455,7 +626,7 @@ namespace Racing {
             using(var d=new OpenFileDialog()) {
                 d.Title=pc?"Select your UK Windows image or LEVEL.PKR":"Select your Dreamcast US V1.001 disc";
                 d.Filter=pc?"UK Windows disc or archive (*.iso, *.pkr)|*.iso;*.pkr":
-                    "Dreamcast disc (*.chd, *.gdi)|*.chd;*.gdi";
+                    "Dreamcast disc or installed tracks (*.chd, *.gdi, disc.toc)|*.chd;*.gdi;disc.toc";
                 d.RestoreDirectory=true;
                 if(d.ShowDialog(this)==DialogResult.OK)Pick(d.FileName);
             }
@@ -473,7 +644,8 @@ namespace Racing {
             }
         }
         void Cycle(int n) {
-            config.textures=Profiles[(Array.IndexOf(Profiles,config.textures)+n+3)%3];
+            int count=legacy?3:Profiles.Length;
+            config.textures=Profiles[(Array.IndexOf(Profiles,config.textures)+n+count)%count];
             Ready();
         }
         void Step(string k,int n) {
@@ -484,6 +656,14 @@ namespace Racing {
                 case "screen":config.fullscreen=!config.fullscreen;break;
                 case "players":config.players=(config.players-1+n+4)%4+1;break;
                 case "coach":config.coach=!config.coach;break;
+                case "picture":if(!legacy)config.clear_picture=!config.clear_picture;break;
+                case "sound":
+                    if(legacy)break;
+                    var modes=new List<string>{"original","hd"};
+                    if(WindowSound() || config.sound=="hd-dc")modes.Add("hd-dc");
+                    if(restored)modes.Add("restored");
+                    config.sound=modes[(modes.IndexOf(config.sound)+n+modes.Count)%modes.Count];
+                    break;
             }
             Invalidate();
         }
@@ -495,17 +675,35 @@ namespace Racing {
                 if(key=="log"){page="log";scroll=0;focused="backlog";Invalidate();return;}
                 if(key=="backlog"){page="home";focused="primary";Invalidate();return;}
                 if(inGame || busy)return;
+                if(key.StartsWith("film-",StringComparison.Ordinal) && page=="movies" && installed && hasRoom) {
+                    film=key.Substring(5);
+                    if(Array.IndexOf(FilmKeys,film)>=0)Run("movie",false,folder);
+                    return;
+                }
                 switch(key) {
+                    case "movies":if(installed && hasRoom){page="movies";focused="film-logos";Ready();}break;
                     case "disc":Choose(false);break;
+                    case "cards":if(FromTracks()){copyCards=!copyCards;Ready();}break;
                     case "windows":Choose(true);break;
                     case "folder":Folder();break;
                     case "profile":Cycle(1);break;
                     case "options":page="options";focused="scale+";break;
+                    case "packs":if(!legacy){page="packs";focused="enhance";}break;
+                    case "plain":SelectPack(false);break;
+                    case "enhance":SelectPack(true);break;
+                    case "packfilm":if(!legacy)config.hd_movies=!config.hd_movies;break;
+                    case "packaudio":Step("sound",1);break;
+                    case "updates":page="updates";focused="checknow";break;
+                    case "update-off":Run("update-mode",false,"off");break;
+                    case "update-ask":Run("update-mode",false,"check");break;
+                    case "update-auto":Run("update-mode",false,"stage");break;
+                    case "checknow":Run("update-check",false,"");break;
+                    case "getupdate":if(offered!="")Run(staged?"update-open":"update-stage",false,"");break;
                     case "back":page="home";focused="primary";Ready();break;
                     case "verify":Run("verify",false,folder);break;
                     case "primary":case "save":
                         if(!installed && disc=="")Choose(false);
-                        else if(MissingArt() && windows=="")Choose(true);
+                        else if(NeedsPC() && windows=="")Choose(true);
                         else Run(installed?"save":"create",key=="primary",folder);
                         break;
                     default:
@@ -547,28 +745,50 @@ namespace Racing {
             } else if(p.Success) {
                 matched=Math.Min(36,matched+1);
                 int start=installed?10:76;
-                next=start+matched*(98-start)/36;
+                next=start+matched*((IsHD()?85:98)-start)/36;
                 notice="Matching Windows artwork   •   "+matched+" of 36   /   "+p.Groups[2].Value;
-            } else if(line.StartsWith("Checking installed")) {next=6;notice="Checking installed Dreamcast data…";}
+            } else if(line.StartsWith("HD artwork ")) {
+                var hd=Regex.Match(line,@"^HD artwork (\d+)/36");
+                if(hd.Success) {
+                    int done=int.Parse(hd.Groups[1].Value);
+                    int start=config.textures=="hd-pc"?85:installed?9:74;
+                    next=start+done*(98-start)/36;
+                    notice="Building HD artwork   •   "+done+" of 36";
+                }
+            } else if(page=="movies" && line.StartsWith("Playing ")) {notice=line;}
+            else if(line.StartsWith("Checking installed")) {next=6;notice="Checking installed Dreamcast data…";}
             else if(line.StartsWith("Checking all")) {next=25;notice="Verifying 19 Dreamcast tracks and installed artwork…";}
             else if(line.StartsWith("Checking your Windows")) {next=2;notice="Checking your Windows disc…";}
             else if(line.StartsWith("Checking disc")) {next=4;notice="Checking your Dreamcast disc…";}
             else if(line.StartsWith("Build directory")) {next=51;notice="Preparing native code from your disc…";}
             else if(line.StartsWith("Compiling")) {next=config.textures=="dreamcast"?73:62;notice="Building your player. This can take a few minutes…";}
             else if(line.StartsWith("Building optional")) {next=76;notice="Comparing Dreamcast and Windows artwork…";}
-            else if(line.StartsWith("Packaged player")) {next=99;notice="Saving your settings…";}
+            else if(line.StartsWith("Preparing the local sound")) {next=IsHD()?69:98;notice="Matching effects and voice recordings…";}
+            else if(line.StartsWith("Packaged player")) {next=IsHD()?73:99;notice=IsHD()?"Preparing artwork…":"Saving your settings…";}
             progress=Math.Max(next,progress);
             Invalidate();
         }
         void Run(string command,bool play,string dest) {
             if(busy || inGame)return;
-            busy=true;error=false;matched=0;progress=command=="status"?0:1;
-            notice=command=="status"?"Looking for your player…":command=="verify"?"Checking files…":
-                command=="create"?"Opening included tools…":"Applying settings…";
-            Append(notice);
+            bool update=command.StartsWith("update-",StringComparison.Ordinal);
+            if(update) {
+                if(updating)return;
+                updating=true;
+                updateNote=command=="update-mode"?"Saving your preference…":command=="update-stage"?
+                    "Downloading and verifying the new Setup…":command=="update-open"?
+                    "Checking the staged files…":"Checking for a published release…";
+            } else {
+                busy=true;error=false;matched=0;progress=command=="status"?0:1;
+                notice=command=="status"?"Looking for your player…":command=="verify"?"Checking files…":
+                    command=="movie"?"Checking the original movie track…":
+                    command=="create"?"Opening included tools…":"Applying settings…";
+                Append(notice);
+            }
             Invalidate();
             string input=new JavaScriptSerializer().Serialize(new {
-                action=command,folder=dest,disc=disc,windows=windows,settings=config
+                action=command,folder=dest,disc=disc,windows=windows,settings=config,
+                copy_cards=copyCards && FromTracks(), film=film,
+                mode=update?dest:"",tag=offered,digest=offeredHash
             });
             ThreadPool.QueueUserWorkItem(delegate {
                 Result state=null;
@@ -602,7 +822,8 @@ namespace Racing {
                         if(worker.ExitCode!=0 && fault=="")fault="Setup exited with code "+worker.ExitCode+". See Details.";
                     }
                 } catch(Exception ex) { fault=ex.Message; }
-                Post(()=>Finished(command,state,fault,play));
+                if(update)Post(()=>UpdateFinished(command,state,fault));
+                else Post(()=>Finished(command,state,fault,play));
             });
         }
         void Finished(string command,Result state,string fault,bool play) {
@@ -611,20 +832,31 @@ namespace Racing {
                (command!="status" && !state.installed)) {
                 Problem(fault);return;
             }
+            if(command=="movie") {Ready();return;}
+            hasRoom=state.movie_room;
             bool changed=installed && !state.installed;
             folder=state.folder;installed=state.installed;extracted=state.extracted;
             packs=state.packs;
+            restored=state.restored;pcSound=state.pc_sound;legacy=installed && state.version=="v0.1.0";
             if(command!="verify" && (installed || changed))config=state.settings;
             if(installed && command!="verify"){disc="";windows="";}
             if(changed)windows="";
             Ready();
             if(command=="create")notice="Setup complete. Your player is ready.";
             if(command=="save")notice="Settings saved. Your player is ready.";
-            if(command=="verify")notice=extracted?"All 19 track hashes match. Player and artwork files are present.":"Player files and direct disc path checked.";
+            if(command=="verify")notice=extracted?"All 19 track hashes match. Player, sound and art files checked.":"Player files and direct disc path checked.";
             if(!String.IsNullOrEmpty(state.warning))notice=state.warning;
             Append(notice);
             if(page=="home")focused=installed?"primary":disc==""?"disc":"primary";
             if(installed && play)StartPlayer();
+            if(command=="status" && !autoStarted) {
+                autoStarted=true;
+                string[] args=Environment.GetCommandLineArgs();
+                if(!installed && args.Length==3 && args[1]=="--upgrade" &&
+                   String.Equals(Path.GetFileName(args[2]),"disc.toc",StringComparison.OrdinalIgnoreCase) &&
+                   Path.IsPathRooted(args[2]) && File.Exists(args[2]))Pick(args[2]);
+                if(File.Exists(Path.Combine(Root,"omrt-updates.json")))Run("update-start",false,"");
+            }
             Invalidate();
         }
         ProcessStartInfo PlayerStart() {

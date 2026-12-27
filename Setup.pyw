@@ -71,6 +71,8 @@ class Launcher:
         self.text(1, "Dreamcast US V1.001    /    Build from your own disc or open an existing player.", SUB)
         self.out = tk.StringVar(value=str(setup.last_player() or ROOT.parent / ("MagicalRacing-" + setup.VERSION)))
         self.disc = tk.StringVar()
+        self.copy_cards = tk.BooleanVar()
+        self.disc.trace_add("write", self.source_changed)
         self.win = tk.StringVar()
         self.sdl = tk.StringVar()
         self.cc = tk.StringVar()
@@ -81,13 +83,23 @@ class Launcher:
         self.wide = tk.BooleanVar()
         self.full = tk.BooleanVar()
         self.coach = tk.BooleanVar()
+        self.picture = tk.BooleanVar()
+        self.movies = tk.BooleanVar()
+        self.update_box = None
+        self.offer = {}
+        self.updating = False
+        self.update_title = tk.StringVar(value="Updates")
+        self.update_status = tk.StringVar(value="Automatic checks are off.")
+        self.update_mode = tk.StringVar(value="off")
+        self.download_title = tk.StringVar(value="Get update")
+        self.sound = tk.StringVar(value="original")
         self.direct = tk.BooleanVar()
         self.bundled = (ROOT / setup.portable.KIT_NAME).is_file()
         self.auto = tk.BooleanVar(value=os.name == "nt")
         self.field(2, "Player folder", self.out, self.select_out, "Choose")
-        self.field(3, "Dreamcast disc", self.disc, lambda: self.browse(self.disc, "*.gdi *.chd"))
+        self.field(3, "Dreamcast disc", self.disc, lambda: self.browse(self.disc, "*.gdi *.chd disc.toc"))
         self.field(4, "Windows disc", self.win, lambda: self.browse(self.win, "*.iso *.pkr"))
-        self.text(5, "WINDOWS ARTWORK     Optional. Detail uses larger structural matches. Full also replaces same-size images.", SUB)
+        self.text(5, "OPTIONAL     The UK ISO adds art and matching sounds. LEVEL.PKR provides artwork only.", SUB)
         line = ttk.Frame(card)
         line.grid(row=6, columnspan=3, sticky="ew", pady=(5, 6))
         for col, (label, value, items, width) in enumerate((
@@ -101,7 +113,19 @@ class Launcher:
         for i, (label, value) in enumerate((("Widescreen", self.wide), ("Fullscreen", self.full),
                                              ("Practice display", self.coach), ("Read disc directly", self.direct))):
             ttk.Checkbutton(flags, text=label, variable=value).grid(row=0, column=i, padx=(0, 14))
-        self.text(8, "Single-player practice compares lap splits or points to the nearest pickup. Direct reading saves disk space.", SUB)
+        ttk.Checkbutton(flags, text="Clear picture", variable=self.picture).grid(row=1, column=0, sticky="w")
+        tk.Label(flags, bg=BG, fg=INK, text="Sound").grid(row=1, column=1, sticky="w")
+        self.audio = ttk.Combobox(flags, state="readonly", textvariable=self.sound, values=("original", "hd", "hd-dc"), width=11)
+        self.audio.grid(row=1, column=2, sticky="w")
+        ttk.Checkbutton(flags, text="HD movies", variable=self.movies).grid(row=1, column=3, sticky="w")
+        ttk.Button(line, text="HD Packs", command=self.hd_packs).grid(row=0, column=8)
+        ttk.Button(line, textvariable=self.update_title, command=self.update_panel).grid(row=0, column=9, padx=(5, 0))
+        self.source_note = tk.Label(card, bg=BG, fg=SUB, text="Upgrading? Choose tracks/disc.toc from your old player instead of a disc image.")
+        self.source_note.grid(row=8, columnspan=3, sticky="w", pady=5)
+        self.card_button = ttk.Checkbutton(card, text="Copy VMU cards from the previous player. Close it first. Quick states stay behind.",
+                                           variable=self.copy_cards)
+        self.card_button.grid(row=8, columnspan=3, sticky="w", pady=5)
+        self.card_button.grid_remove()
         if os.name == "nt":
             caption = ("Use included Windows tools offline" if self.bundled else
                        "Download verified portable tools for Windows x64 on build (up to 198 MB)")
@@ -130,6 +154,112 @@ class Launcher:
         self.tools()
         if (Path(self.out.get()) / setup.MANAGED).is_file():
             self.reload()
+        elif (len(sys.argv) == 3 and sys.argv[1] == "--upgrade" and setup.from_tracks(sys.argv[2])
+              and Path(sys.argv[2]).is_absolute() and Path(sys.argv[2]).is_file()):
+            self.disc.set(sys.argv[2])
+
+        if (setup.state_path().parent / "omrt-updates.json").is_file():
+            self.request_update("update-start")
+
+    def source_changed(self, *_):
+        self.copy_cards.set(False)
+        if setup.from_tracks(self.disc.get()):
+            self.source_note.grid_remove()
+            self.card_button.grid()
+            self.direct.set(False)
+        else:
+            self.card_button.grid_remove()
+            self.source_note.grid()
+
+    def update_panel(self):
+        import updates
+        if self.update_box is not None and self.update_box.winfo_exists():
+            self.update_box.lift()
+            return
+        panel = self.update_box = tk.Toplevel(self.root)
+        panel.title("Player updates")
+        panel.configure(bg=BG, padx=22, pady=16)
+        panel.transient(self.root)
+        tk.Label(panel, text="PLAYER UPDATES    /    " + setup.VERSION, bg=BG, fg=GOLD,
+                 font=("TkDefaultFont", 13, "bold")).pack(anchor="w")
+        tk.Label(panel, text="When Setup opens", bg=BG, fg=INK).pack(anchor="w", pady=(11, 4))
+        row = ttk.Frame(panel)
+        row.pack(fill="x")
+        for value, label in (("off", "Off"), ("check", "Check only"), ("stage", "Download automatically")):
+            ttk.Radiobutton(row, text=label, variable=self.update_mode, value=value,
+                            command=lambda m=value: self.request_update("update-mode", m)).pack(side="left", padx=4)
+        full = updates.Updater(ROOT, setup.VERSION).full
+        description = ("Windows Full" if full else "the source and patched toolkit")
+        tk.Label(panel, bg=BG, fg=SUB, justify="left", wraplength=450,
+                 text=f"Checks use public releases on GitHub. Downloads include {description}. "
+                      "Each update is verified and extracted beside this copy. "
+                      "Your current player, cards and quick states stay in place.").pack(anchor="w", pady=12)
+        tk.Label(panel, bg=MUTED, fg=TEAL, textvariable=self.update_status, wraplength=450,
+                 justify="left", padx=10, pady=8).pack(fill="x")
+        buttons = ttk.Frame(panel)
+        buttons.pack(fill="x", pady=(14, 0))
+        ttk.Button(buttons, text="Check now", command=lambda: self.request_update("update-check")).pack(side="left")
+        ttk.Button(buttons, textvariable=self.download_title, command=self.get_update).pack(side="left", padx=10)
+        ttk.Button(buttons, text="Done", command=panel.destroy).pack(side="right")
+
+    def get_update(self):
+        self.request_update("update-open" if self.offer.get("ready") else
+                            "update-stage" if self.offer.get("tag") else "update-check")
+
+    def request_update(self, action, mode=""):
+        import updates
+        if self.updating:
+            self.update_mode.set(self.offer.get("mode", "off"))
+            return
+        self.updating = True
+        self.update_status.set("Working…")
+        result = queue.Queue()
+        tag, digest = self.offer.get("tag", ""), self.offer.get("digest", "")
+
+        def worker():
+            try:
+                data = updates.Updater(ROOT, setup.VERSION).run(action, mode, tag, digest)
+                result.put((data, ""))
+            except Exception as exc:
+                result.put(({}, str(exc)))
+
+        def finish():
+            if result.empty():
+                self.root.after(150, finish)
+                return
+            data, error = result.get()
+            self.updating = False
+            if error:
+                self.update_mode.set(self.offer.get("mode", "off"))
+                self.update_status.set("Update unavailable. " + error)
+                return
+            self.offer = data
+            self.update_mode.set(data["mode"])
+            self.download_title.set("Open new Setup" if data["ready"] else "Get update")
+            self.update_title.set("Update ready" if data["ready"] else "New version" if data["tag"] else "Updates")
+            if action == "update-open":
+                location = Path(data["path"])
+                prior = Path(self.out.get()) / "tracks" / "disc.toc"
+                args = ["--upgrade", str(prior)] if prior.is_absolute() and prior.is_file() else []
+                try:
+                    if data["full"]:
+                        subprocess.Popen([str(location / "Setup.exe"), *args], cwd=location)
+                    else:
+                        subprocess.Popen([sys.executable, "-B", str(location / "Setup.pyw"), *args], cwd=location)
+                    text = f"Opened the new setup in {location}"
+                except OSError:
+                    text = f"Open the downloaded setup in {location}"
+            elif data["tag"]:
+                text = "{}   /   {:.1f} MiB  •  {}".format(data["tag"], data["size"] / 1048576,
+                    "Verified. You choose when to open it." if data["ready"] else "Choose Get update to download.")
+            elif action == "update-mode" or data["mode"] == "off" and action == "update-start":
+                text = "Preference saved." if action == "update-mode" else "Automatic checks are off."
+            else:
+                text = "No newer release."
+            self.update_status.set(text)
+
+        threading.Thread(target=worker, daemon=False).start()
+        self.root.after(150, finish)
 
     def text(self, row, msg, color):
         tk.Label(self.panel, bg=BG, fg=color, text=msg, justify="left", anchor="w",
@@ -154,8 +284,8 @@ class Launcher:
                 if pattern else filedialog.askdirectory(parent=self.root))
         if path:
             var.set(path)
-            if var is self.win and self.tex.get() == "dreamcast":
-                self.tex.set("detail")
+            if var is self.win and self.tex.get() in ("dreamcast", "hd"):
+                self.tex.set("hd-pc" if self.tex.get() == "hd" else "detail")
 
     def select_out(self):
         if self.busy:
@@ -174,8 +304,10 @@ class Launcher:
             meta, cfg = setup.load(self.out.get())
             for var, value in ((self.players, cfg.players), (self.scale, cfg.scale), (self.msaa, cfg.msaa),
                                (self.wide, cfg.wide), (self.full, cfg.fullscreen), (self.coach, cfg.coach),
-                               (self.tex, cfg.textures)):
+                               (self.tex, cfg.textures), (self.picture, cfg.clear_picture), (self.sound, cfg.sound), (self.movies, cfg.hd_movies)):
                 var.set(value)
+            self.audio.configure(values=setup.SOUND_CHOICES if (Path(self.out.get()) / setup.sound_pack.RESTORED).is_file()
+                                 else ("original", "hd", "hd-dc"))
             installed = ", ".join(["dreamcast", *setup.packs(meta)])
             self.status.set(f"Player {meta['version']} ready. Available profiles include {installed}.")
         except (ValueError, KeyError, TypeError, OSError) as exc:
@@ -183,7 +315,8 @@ class Launcher:
 
     def config(self):
         return setup.Settings(int(self.players.get()), int(self.scale.get()), int(self.msaa.get()), self.wide.get(),
-                              self.full.get(), self.coach.get(), self.tex.get()).validate()
+                              self.full.get(), self.coach.get(), self.tex.get(), self.picture.get(),
+                              self.sound.get(), self.movies.get()).validate()
 
     def remember(self):
         try:
@@ -198,11 +331,13 @@ class Launcher:
             folder = Path(self.out.get()).resolve(strict=True)
             meta, current = setup.load(folder)
             config = self.config()
-            if config.textures != "dreamcast" and config.textures not in setup.packs(meta):
-                if not self.win.get().strip():
+            if ((config.textures != "dreamcast" and config.textures not in setup.packs(meta)) or
+                    (setup.sound_pack.is_disc(self.win.get()) and setup.sound_pack.PC_NAME not in meta["sha256"]
+                     and meta["version"] != "v0.1.0")):
+                if not self.win.get().strip() and config.textures != "hd":
                     raise ValueError("Choose your UK Windows disc or LEVEL.PKR to install this profile.")
                 job = dict(action="save", folder=str(folder), settings=asdict(config),
-                           windows=str(Path(self.win.get()).absolute()))
+                           windows=str(Path(self.win.get()).absolute()) if self.win.get().strip() else "")
                 cmd = [self.python(), "-B", "-u", "-X", "utf8", str(ROOT / "tools/desktop.py")]
                 self.start(cmd, folder, job=job, play=play)
                 return False
@@ -231,6 +366,25 @@ class Launcher:
         exe = Path(sys.executable)
         return str(exe.with_name("python.exe") if exe.name.lower() == "pythonw.exe" else exe)
 
+    def hd_packs(self):
+        existing = {}
+        folder = Path(self.out.get())
+        if (folder / setup.MANAGED).is_file():
+            try:
+                meta, _ = setup.load(folder)
+                if meta["version"] == "v0.1.0":
+                    self.status.set("Choose a new player folder for HD. You can reuse tracks/disc.toc.")
+                    return
+                existing = setup.packs(meta)
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                self.status.set(str(exc))
+                return
+        self.tex.set("hd-pc" if self.win.get().strip() or "hd-pc" in existing else "hd")
+        self.picture.set(True)
+        self.movies.set(True)
+        self.sound.set("restored" if (folder / setup.sound_pack.RESTORED).is_file() else "hd")
+        self.status.set("HD artwork, Clear, movies and sound selected. Build or save to apply.")
+
     def command(self):
         if not self.disc.get().strip() or not self.out.get().strip():
             raise ValueError("Select your Dreamcast image and a new player folder.")
@@ -240,7 +394,16 @@ class Launcher:
         cmd = [str(exe), "-B", "-u", str(ROOT / "tools/setup_player.py"), str(Path(self.disc.get()).absolute()),
                str(dest), "--textures", cfg.textures, "--scale", str(cfg.scale), "--msaa", str(cfg.msaa),
                "--players", str(cfg.players)]
-        if cfg.textures != "dreamcast":
+        if cfg.sound == "restored":
+            raise ValueError("Choose original or hd for a new player. Add the restored bank after installation.")
+        cmd.extend(["--sound", cfg.sound])
+        if cfg.clear_picture:
+            cmd.append("--clear-picture")
+        if cfg.hd_movies:
+            cmd.append("--hd-movies")
+        if self.copy_cards.get() and setup.from_tracks(self.disc.get()):
+            cmd.append("--copy-cards")
+        if cfg.textures in setup.hd_recipe.PC_PROFILES or self.win.get().strip():
             if not self.win.get().strip():
                 raise ValueError("Select your Windows disc for this texture profile.")
             cmd.extend(["--windows", str(Path(self.win.get()).absolute())])

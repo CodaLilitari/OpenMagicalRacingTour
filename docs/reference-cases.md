@@ -5,7 +5,7 @@ This document defines the deterministic regression suite for the recompiled Drea
 ## Pinned Baseline Provenance
 
 - **Game executable & disc:** Dreamcast USA V1.001 (`T36804N`), verified against [data/known-files.json](../data/known-files.json) and the 19-track US `disc.toc` layout (`track01.iso`, `track03.iso`, `track19.iso` SHA-256 checked before any run).
-- The historical JSON references record `katana-recomp` commit `ded8f8b9b6e783b43e2337fc9ee16ad482dafffe` with patches `0001` through `0003`. The current submodule is `32898f6` with six carried patches. A native run checks behavior against the criteria below and leaves these historical references intact.
+- The historical JSON references record `katana-recomp` commit `ded8f8b9b6e783b43e2337fc9ee16ad482dafffe` with patches `0001` through `0003`. The current submodule is `32898f6` with eleven carried patches. A native run checks behavior against the criteria below and leaves these historical references intact.
 - **Host & compiler used for pinning:** Linux x86-64, GCC 15.2.0 (`kr_headless` trace build + `kr_play` SDL3/OpenGL build under Xvfb/Mesa llvmpipe).
 - **Pinned reference files:**
   - [data/summary-sha256-us-v1.001.json](../data/summary-sha256-us-v1.001.json) — cycle/frame/render/polygon/audio FNV-64 counters and full canonical summary SHA-256 per case

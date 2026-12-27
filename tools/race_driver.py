@@ -29,7 +29,8 @@ def checked(value, low, high):
     return value
 
 
-def launch_args(player, disc, scale=1, msaa=0, wide=False, pack=None, classic=False):
+def launch_args(player, disc, scale=1, msaa=0, wide=False, pack=None, classic=False,
+                clear_picture=False, sound_check=False, hd_sound=False, sound_pack=None, hd_movies=False):
     player = Path(player).resolve(strict=True)
     disc = Path(disc).resolve(strict=True)
     if not player.is_file() or not (disc.is_file() and disc.suffix.lower() in (".gdi", ".chd")
@@ -48,6 +49,19 @@ def launch_args(player, disc, scale=1, msaa=0, wide=False, pack=None, classic=Fa
         if not folder.is_dir():
             raise ValueError("Expected a texture folder")
         args += ["--textures", str(folder), "--wait-for-textures"]
+    if clear_picture:
+        args += ["--clear-picture"]
+    if hd_movies:
+        args += ["--hd-movies"]
+    if sound_check or hd_sound or sound_pack:
+        args += ["--sound-check"]
+    if hd_sound or sound_pack:
+        args += ["--hd-sound"]
+    if sound_pack:
+        bank = Path(sound_pack).resolve(strict=True)
+        if not bank.is_file() or bank.suffix.lower() != ".omra":
+            raise ValueError("Expected a local .omra sound bank")
+        args += ["--sound-pack", str(bank)]
     if classic:
         args += ["--classic"]
     return args
@@ -117,10 +131,26 @@ class Driver:
     def step(self, frames, p1=0, p2=0):
         return self._ask(f"step {checked(frames, 1, 7200)} {checked(p1, 0, 262143)} {checked(p2, 0, 262143)}")
 
-    def shot(self):
+    def sound(self):
+        """Read cumulative offline meters without exposing any audio or paths."""
+        if "--sound-check" not in self.args:
+            raise ValueError("Enable the offline sound check first")
+        state = self._ask("sound")
+        result = state.get("sound")
+        names = {"hz", "frames", "active", "clipped", "peak", "bank_starts", "stream_pages"}
+        if (not isinstance(result, dict) or set(result) != names or
+                any(type(n) is not int or n < 0 for n in result.values()) or
+                result["hz"] not in (44100, 48000) or result["peak"] > 32768):
+            raise ValueError("Malformed sound meters")
+        return {"frame": state["frame"], "sound": result}
+
+    def shot(self, *, presented=None):
+        # The raw probe retains the reference raster even with post-processing.
+        if presented is None:
+            presented = "--clear-picture" in self.args
         frame = self.folder / "frame.ppm"
         frame.unlink(missing_ok=True)
-        state = self._ask("shot")
+        state = self._ask("picture" if presented else "shot")
         if not frame.is_file() or frame.is_symlink() or frame.stat().st_size > 80_000_000:
             raise ValueError("No fresh picture available")
         return state, frame

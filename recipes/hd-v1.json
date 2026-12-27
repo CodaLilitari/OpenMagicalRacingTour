@@ -1,0 +1,183 @@
+{
+  "schema": 1,
+  "game": "dreamcast-us",
+  "data_sha256": {
+    "track01.iso": "f05c62ad4125c0b8b0ab82e9a044329987aa0e58ea25c557509ce5dba71cf620",
+    "track03.iso": "77253d9f84def89aac4b20f7a94e59b19ad87e7bcb0366d846f6e161d7650344",
+    "track19.iso": "12745522caf9f50a15655621da65deec6bdc6230aff07e90d0603444df3d181c"
+  },
+  "scaler": "edge-cubic-2x-v1",
+  "audio_hz": 48000,
+  "movie": "bounded-luma-v1",
+  "movies": [
+    "/VLOGO.SFD",
+    "/VCREDITS.SFD",
+    "/ENGLISH/VINTRO.SFD",
+    "/FRENCH/VINTRO.SFD",
+    "/GERMAN/VINTRO.SFD",
+    "/ITALIAN/VINTRO.SFD",
+    "/SPANISH/VINTRO.SFD"
+  ],
+  "images": 5987,
+  "pc_detail": 334,
+  "windows": {
+    ".iso": {
+      "bytes": 605708288,
+      "sha256": "414dde0c9dd7b81de990f2dc6863dd9ecbfdd7dbd5e55d8ecd4558e06e9af3e3"
+    },
+    ".pkr": {
+      "bytes": 35151898,
+      "sha256": "2c0a6fe4353241fd73de77926899b573678bd665ed650ef6f8bf7ed927e4edba"
+    }
+  },
+  "vdc": {
+    "/AUTO01.VDC": {
+      "bytes": 1326612,
+      "sha256": "87351e1a070c00699d672df8e3bba1d5754fcf05fffb08d67cea3a88aacb380e"
+    },
+    "/BLIZZ01.VDC": {
+      "bytes": 1356540,
+      "sha256": "cd940381415943e55d53dca1c3d3d3a33d7992e7ed24ee2de33f1c5bacaccc04"
+    },
+    "/CARIB1.VDC": {
+      "bytes": 1717796,
+      "sha256": "65144d0991a36212987ff261369dcfd0c2275cc520fe22d091cee5e1ac9b94de"
+    },
+    "/CTX1.VDC": {
+      "bytes": 1687252,
+      "sha256": "bee495bd52f1c5e4245cfafbf227a64e7ace05c81ac937eea81a45046c798e79"
+    },
+    "/HAUNTM01.VDC": {
+      "bytes": 2339612,
+      "sha256": "d63e44873f37cbde8e1ff0796b5b5aa9b30d61a96dc78aae94ae2958e3a2383e"
+    },
+    "/JUNGLE01.VDC": {
+      "bytes": 1407572,
+      "sha256": "13420b23a3da31fe819a2d879d3780c9e3d2458f38d26377008253878dea0fa8"
+    },
+    "/MAIN01.VDC": {
+      "bytes": 1313988,
+      "sha256": "505aec6c4d141079fbbae50e43149cc6ac818e1b969ff280ef803b6b5feafa53"
+    },
+    "/MGMHW1.VDC": {
+      "bytes": 1900636,
+      "sha256": "8441979ce0841cc3cd1c7be3e7e8a7544fb76d01ad718c0dbececd5c81c99277"
+    },
+    "/NIGHT01.VDC": {
+      "bytes": 1159780,
+      "sha256": "11ed88fa4bbae52d881e990bc8509da50cb7ee19ca016747f18f71e81b057937"
+    },
+    "/PRACE3.VDC": {
+      "bytes": 1340844,
+      "sha256": "eeb6c468e52f47a10e74617866cee09cb0a2d4ad9f9e042336e1837f9cc2e817"
+    },
+    "/ROKNROL1.VDC": {
+      "bytes": 1610828,
+      "sha256": "854edfeaf51b7d1b4036eb4b1ad19efad48882fcf5f89f58241e6c529ea19bd8"
+    },
+    "/SELECT1.VDC": {
+      "bytes": 909500,
+      "sha256": "f8edebab9f70ba7d299b34d9ba9b6d416587f04f6d641e9231f32a53ca209b37"
+    },
+    "/SELECT2.VDC": {
+      "bytes": 1750092,
+      "sha256": "b74facce6e94e6f9b40b226ae5e3f62c33542dae4109fd5d355baea7ec96c53b"
+    },
+    "/SMALL/AUTO01.VDC": {
+      "bytes": 1216228,
+      "sha256": "4ebf635e1759394bff336d7c0b8694d958bed68fdb9b9d6f0b799eb7074fcf30"
+    },
+    "/SMALL/BLIZZ01.VDC": {
+      "bytes": 1266748,
+      "sha256": "2e621c716a58a818815f5d77ebe9a99357730704a075c005000ae340cad1b7c9"
+    },
+    "/SMALL/CARIB1.VDC": {
+      "bytes": 1607412,
+      "sha256": "e3c7d8cac8f10b29aff6db2f08cb419bf85d89fe0d4fdc79ac9ba68064e3c060"
+    },
+    "/SMALL/CTX1.VDC": {
+      "bytes": 1443052,
+      "sha256": "28e9a72450bfdcbb8ba250a98e7473391082ca6eca16d4581e12c40b89de3b9d"
+    },
+    "/SMALL/HAUNTM01.VDC": {
+      "bytes": 2227396,
+      "sha256": "a2c6007690e0ad902a9cda320ff8b093eda41f3b4a2a728ec898ab6214c8cd36"
+    },
+    "/SMALL/JUNGLE01.VDC": {
+      "bytes": 1177308,
+      "sha256": "2bf8687815553cbeced6474cadbe2fd5583812408c179c16f2481ae6d319327a"
+    },
+    "/SMALL/MAIN01.VDC": {
+      "bytes": 1311324,
+      "sha256": "0a8635fb9392a607de5340528752c7869e5a41ca34b37973611e2e98ea60d46f"
+    },
+    "/SMALL/MGMHW1.VDC": {
+      "bytes": 1780724,
+      "sha256": "3ef009e5b6c7bc333d1618f3ed7539b5ef21cd7d18891e2210d483aef87acaf3"
+    },
+    "/SMALL/NIGHT01.VDC": {
+      "bytes": 1168220,
+      "sha256": "fd2a0c3239ad21ee488f766ca2adc2d7ea2456b109ad1f3f5a619758e9aa76d3"
+    },
+    "/SMALL/PRACE3.VDC": {
+      "bytes": 1233900,
+      "sha256": "684853f3a420b078bd974c085068264f0195df3d3199aa99349d2e2c66d9a8f8"
+    },
+    "/SMALL/ROKNROL1.VDC": {
+      "bytes": 1496348,
+      "sha256": "987dbdbd220fcc6f2b2f3a20ad89d820182e6f8a60225fbcef477581e953a813"
+    },
+    "/SMALL/SELECT1.VDC": {
+      "bytes": 620524,
+      "sha256": "e420124984f3e684c9d45f69449eeba0e529182086abbf388deeb40725994cb6"
+    },
+    "/SMALL/SELECT2.VDC": {
+      "bytes": 1750092,
+      "sha256": "b74facce6e94e6f9b40b226ae5e3f62c33542dae4109fd5d355baea7ec96c53b"
+    },
+    "/SMALL/SPLASH01.VDC": {
+      "bytes": 1611340,
+      "sha256": "4646eef13e3fca7c2790af96ecae116e10ecd11e0845fad76e3d7b2ff8e8cca7"
+    },
+    "/SMALL/THUNDER1.VDC": {
+      "bytes": 1502204,
+      "sha256": "e69c3dd0de40ec2756d6bac7161993a97c19073bb87bee402d9c0d200fdf2539"
+    },
+    "/SMALL/TTRACK1.VDC": {
+      "bytes": 1281108,
+      "sha256": "57db2481365821973d4e04948936c1af99cc2b4bc28eb861724900dac2942261"
+    },
+    "/SMALL/TYPHOON1.VDC": {
+      "bytes": 1111828,
+      "sha256": "3233aa16227ca14bdf8af7f98f4b76993a6dbb5603d36061a5a2de0459fbd9c9"
+    },
+    "/SMALL/WINNER1.VDC": {
+      "bytes": 664180,
+      "sha256": "ee28c63b04b24fc22ebe744125ea6710bf50587a4c8d5a12a03c8374886c5078"
+    },
+    "/SPLASH01.VDC": {
+      "bytes": 1788940,
+      "sha256": "8cfd4e6fd0cbd0e34d8641bd4868bc62e11226537aec7b685955439178b00717"
+    },
+    "/THUNDER1.VDC": {
+      "bytes": 1632628,
+      "sha256": "fd55a76181a138676c433e2e0083ea726a971d20161a5549b68ec24ce5032e49"
+    },
+    "/TTRACK1.VDC": {
+      "bytes": 1391500,
+      "sha256": "d99f46267eccffef1ab3643b0b9be40e74d53301ecbc4b37e506736722d45515"
+    },
+    "/TYPHOON1.VDC": {
+      "bytes": 1222212,
+      "sha256": "46422dd11184ca850cd24edd4659ae46ff03df4757385994c66dd5376fedb22e"
+    },
+    "/WINNER1.VDC": {
+      "bytes": 897012,
+      "sha256": "323eb47bd3e6769f4064226c0d7cd0ed77cd7d29ad4af462a6e93eea3e09d767"
+    }
+  },
+  "layouts": {
+    "hd": "e3aa979654bd6c41b3bd6130b8ec58b9f7b555b29310e5d4545472525d61682b",
+    "hd-pc": "59d88baed75fc1e4b815650139699595cbbd892c4479f64f4f344afd35f29f5d"
+  }
+}

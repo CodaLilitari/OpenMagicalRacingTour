@@ -101,7 +101,9 @@ def play(route, args):
         folder = external_folder(args.keep_frames) / target
         folder.mkdir(exist_ok=False)
     with Driver(args.player, args.disc, args.scratch, card=bool(route["card"]), coach=args.coach,
-                pack=args.textures, wide=args.wide, scale=args.scale, msaa=args.msaa) as session:
+                pack=args.textures, wide=args.wide, scale=args.scale, msaa=args.msaa,
+                clear_picture=args.clear_picture, sound_check=args.sound_check, hd_movies=args.hd_movies,
+                hd_sound=args.hd_sound, sound_pack=args.sound_pack) as session:
         _, results = drive(session, route, folder=folder)
         log = session.finish()
         if route["card"]:
@@ -115,6 +117,22 @@ def play(route, args):
     pack = PACK.findall(log)
     if args.textures:
         require(pack and int(pack[-1][0]) and not int(pack[-1][2]), "no pack use or failed texture reads")
+    if args.clear_picture:
+        require("clear picture active" in log, "no final picture pass")
+    if args.sound_check or args.hd_sound or args.sound_pack:
+        meter = re.search(r"offline sound: (\d+) Hz, (\d+) frames, (\d+) active, (\d+) at rail, peak (\d+)", log)
+        require(meter, "missing audio check")
+        hz, samples, active, clipped, peak = map(int, meter.groups())
+        enhanced = args.hd_sound or bool(args.sound_pack)
+        require(hz == (48000 if enhanced else 44100) and active > 0, "silent or wrong rate")
+        require(not enhanced or clipped == 0, "HD sound reached a digital rail")
+        found = re.search(r"audio matches: (\d+) bank starts, (\d+) stream pages", log)
+        require(found, "no sound report")
+        starts, pages = map(int, found.groups())
+        if args.sound_pack:
+            require(starts > 0 and "invalid or missing sound pack" not in log, "sound bank was not used")
+        results["audio"] = dict(hz=hz, frames=samples, active=active, clipped=clipped, peak=peak,
+                                bank_starts=starts, stream_pages=pages)
     return {**results, "summary": route["summary"], "card_sha256": route["card"], "course": peaks[0],
             "pack": list(map(int, pack[-1])) if pack else None}
 
@@ -134,6 +152,11 @@ def main():
     p.add_argument("--scale", type=int, default=1)
     p.add_argument("--msaa", type=int, default=0)
     p.add_argument("--textures", type=Path)
+    p.add_argument("--clear-picture", action="store_true", help="Capture the actual filtered window, use --timing-only")
+    p.add_argument("--sound-check", action="store_true", help="Check audio without playing or exporting it")
+    p.add_argument("--hd-movies", action="store_true")
+    p.add_argument("--hd-sound", action="store_true")
+    p.add_argument("--sound-pack", type=Path, help="Enable HD audio with this local bank")
     args = p.parse_args()
     if args.report:
         external_folder(args.report.parent)

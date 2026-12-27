@@ -1,0 +1,1693 @@
+Subject: [PATCH] Optional post-resolve presentation and high-quality audio output
+
+Add independent, opt-in host features. Never filter the source framebuffer
+or change the 44100 Hz clock used by the game. Keep the original path, controls
+and snapshot layout. Only use local PCM replacements for an exact match.
+Read file-backed CD audio ahead in the SDL player to avoid on-demand
+seeks for individual samples. The drive and mixer clocks are unchanged.
+Display live YCbCr surfaces at output resolution through a bounded movie scaler
+when requested. Fall back to the guest texture if the driver rejects the shader.
+
+diff --git a/runtime/include/kr/kr_disc.h b/runtime/include/kr/kr_disc.h
+index ff2a5fc188fb916c767ced03d2acb56c40eaf683..cb12e7b5e72bab2e9a9259e8a9e7d9824d2002c4 100644
+--- a/runtime/include/kr/kr_disc.h
++++ b/runtime/include/kr/kr_disc.h
+@@ -26,6 +26,12 @@ void kr_disc_cdda(const char *dir);
+ /* Optional host file opener for platform URIs (e.g. Android content:// CHD handles).
+  * Returning a stdio FILE* transfers ownership to the disc layer. */
+ void kr_disc_set_open_hook(void *(*hook)(const char *path));
++/* Optional read-ahead for audio tracks in files. Call on the mixing thread. A host can
++ * start a job and return a handle, or return NULL without starting it. join waits for
++ * completion. Pass zero to drain and release both buffers before shutting the host down. */
++typedef void *(*kr_disc_start_job)(int (*work)(void *), void *arg);
++void kr_disc_read_ahead(unsigned bytes, kr_disc_start_job start, void (*join)(void *));
++
+ /* A file in the root directory of the disc's ISO 9660 file system: 1, with its first
+  * sector and its size in bytes. Case does not matter, nor a version (";1"). */
+ int kr_disc_find(const char *name, uint32_t *lba, uint32_t *size);
+diff --git a/runtime/include/kr/kr_film.h b/runtime/include/kr/kr_film.h
+index ed467b8068e628acdf801d3821128da033f7e825..26f6c5aef5f4b50115a776244b2281d350aefd90 100644
+--- a/runtime/include/kr/kr_film.h
++++ b/runtime/include/kr/kr_film.h
+@@ -41,6 +41,15 @@ struct kr_film_picture {
+ };
+ const struct kr_film_picture *kr_film_next(kr_film *film);
+ 
++/* A native player that also writes a picture to a guest texture can identify its
++ * surface for high-precision display. The sink borrows the planes only for the call.
++ * Pass NULL instead of a picture when the surface is no longer a movie. */
++typedef void (*kr_film_sink)(const struct kr_film_picture *picture, uint32_t tsp, uint32_t tcw,
++                             unsigned texture_width, unsigned texture_height);
++void kr_film_set_sink(kr_film_sink sink);
++void kr_film_surface(const struct kr_film_picture *picture, uint32_t tsp, uint32_t tcw,
++                     unsigned texture_width, unsigned texture_height);
++
+ /* The next samples, `count` for each channel; returns how many there were. A film with one channel gives the same twice. */
+ unsigned kr_film_sound(kr_film *film, int16_t *left, int16_t *right, unsigned count);
+ 
+diff --git a/runtime/include/kr/kr_mixer.h b/runtime/include/kr/kr_mixer.h
+index 7c76fbb188512f5e461f9e8038d1e2fd688bd41e..0a4f374c594f2e928e52aea763f65b192df7058d 100644
+--- a/runtime/include/kr/kr_mixer.h
++++ b/runtime/include/kr/kr_mixer.h
+@@ -4,7 +4,7 @@
+  * (a sample in sound memory, a format, a pitch word, a level, a pan, loop points, key
+  * on and off, and the disc's audio with a level and a pan for each side) and mixes on
+  * the caller's clock: the caller says "render up to tick N".
+- * All arithmetic is integer, so a scripted run produces the same samples on every
++ * In the default path arithmetic is integer, so a run produces the same samples on every
+  * host. With no sink set it does nothing and costs nothing.
+  *
+  * It mixes; it does not model a sound chip. There are no registers, no envelope
+@@ -29,6 +29,23 @@ enum { KR_MIXER_PCM16, KR_MIXER_PCM8, KR_MIXER_ADPCM, KR_MIXER_ADPCM_STREAM };
+ /* Interleaved signed 16-bit stereo, left first. */
+ typedef void (*kr_mixer_sink)(const int16_t *frames, unsigned count, void *user);
+ 
++/* Optional host-only output. The game and its preclip callback still run at
++ * 44100 Hz. Enabling this sends 48000 Hz stereo to the sink instead. The
++ * resolver may provide immutable little-endian PCM16 for a complete, known
++ * sample or a verified page of a streaming ring. It owns all referenced data.
++ * Use a null resolver for high-quality output with no replacements. */
++#define KR_MIXER_HD_RATE 48000u
++#define KR_MIXER_PAGE 8192u
++typedef struct {
++    const uint8_t *pcm;
++    unsigned frames, original;   /* whole recording in replacement and source samples */
++    unsigned offset;             /* this page's first sample in the original */
++} kr_mixer_clip;
++typedef int (*kr_mixer_lookup)(const uint8_t *data, unsigned bytes, unsigned format,
++                               int page, kr_mixer_clip *clip);
++void kr_mixer_output(int enhanced, kr_mixer_lookup lookup);
++void kr_mixer_flush_output(void); /* after loading state or skipping output */
++
+ /* Forget every voice and use this caller-owned sound memory for sample data. */
+ void kr_mixer_reset(const uint8_t *memory, uint32_t size);
+ 
+diff --git a/runtime/play/kr_gl.c b/runtime/play/kr_gl.c
+index 490364f1cdbaa70c0909e4aaa1c1533e3fea8129..1605e7c024004a3c8dc29b9061f2026139470bfb 100644
+--- a/runtime/play/kr_gl.c
++++ b/runtime/play/kr_gl.c
+@@ -39,6 +39,7 @@
+ #include "kr/kr_state.h"
+ #include "kr/kr_overlay.h"
+ #include "kr/kr_texture.h"
++#include "kr/kr_film.h"
+ #include "kr_geometry.h"
+ #include "kr_material.h"
+ #include "kr_raster.h"
+@@ -129,6 +130,8 @@ uint8_t *kr_vram_ptr(void);
+     X(void, CompileShader, (GLuint)) \
+     X(GLuint, CreateProgram, (void)) \
+     X(GLuint, CreateShader, (GLenum)) \
++    X(void, DeleteProgram, (GLuint)) \
++    X(void, DeleteShader, (GLuint)) \
+     X(void, DeleteTextures, (GLsizei, const GLuint *)) \
+     X(void, DepthFunc, (GLenum)) \
+     X(void, DepthMask, (GLboolean)) \
+@@ -214,7 +217,7 @@ static const char vertex_source[] =
+     "}\n";
+ 
+ /* u_flags: 1 textured, 2 offset colour, 4 use vertex alpha, 8 ignore texture alpha,
+- * 16 punch-through, 32 colour clamp. The order of operations follows kr_shade and
++ * 16 punch-through, 32 colour clamp, 64 decoded film. The order of operations follows kr_shade and
+  * kr_fog in the CPU reference.
+  *
+  * v_rect, when its low u is not above its high u, is the texture rectangle of a sprite
+@@ -237,6 +240,39 @@ static const char fragment_source[] =
+     "uniform vec4 u_clamp_min;\n"
+     "uniform vec4 u_clamp_max;\n"
+     "out vec4 o_color;\n"
++    "#ifdef KR_HD_MOVIES\n"
++    "vec4 cubic(float f) {\n"
++    "    float s = f * f;\n"
++    "    return vec4(-0.5 * f + s - 0.5 * f * s, 1.0 - 2.5 * s + 1.5 * f * s,\n"
++    "                0.5 * f + 2.0 * s - 1.5 * f * s, 0.5 * s * (f - 1.0));\n"
++    "}\n"
++    "vec4 film_pixel(vec2 uv) {\n"
++    "    ivec2 wh = textureSize(u_texture, 0);\n"
++    "    vec2 pixel = uv * vec2(wh) - 0.5;\n"
++    "    ivec2 base = ivec2(floor(pixel));\n"
++    "    vec2 f = fract(pixel);\n"
++    "    vec4 wx = cubic(f.x), wy = cubic(f.y);\n"
++    "    float y = 0.0, lo = 1.0, hi = 0.0;\n"
++    "    for (int j = 0; j < 4; j++) {\n"
++    "        vec4 row;\n"
++    "        for (int i = 0; i < 4; i++) {\n"
++    "            ivec2 xy = clamp(base + ivec2(i - 1, j - 1), ivec2(0), wh - 1);\n"
++    "            row[i] = texelFetch(u_texture, xy, 0).r;\n"
++    "        }\n"
++    "        y += dot(row, wx) * wy[j];\n"
++    "        if (j == 1 || j == 2) {\n"
++    "            lo = min(lo, min(row.y, row.z));\n"
++    "            hi = max(hi, max(row.y, row.z));\n"
++    "        }\n"
++    "    }\n"
++    "    vec2 half_pixel = 0.5 / vec2(wh);\n"
++    "    vec2 c = textureLod(u_texture, clamp(uv * 0.5, half_pixel, 0.5 - half_pixel), 0.0).gb;\n"
++    "    c = c * 255.0 - 128.0;\n"
++    "    float l = (clamp(y, lo, hi) * 255.0 - 16.0) * 298.0;\n"
++    "    vec3 rgb = l + vec3(409.0 * c.y, -100.0 * c.x - 208.0 * c.y, 516.0 * c.x);\n"
++    "    return vec4(clamp(rgb / (256.0 * 255.0), 0.0, 1.0), 1.0);\n"
++    "}\n"
++    "#endif\n"
+     "float fog_alpha(float q) {\n"
+     "    float z = q * u_fog_density;\n"
+     "    if (!(z > 1.0)) return texelFetch(u_fog_table, ivec2(0, 0), 0).r;\n"
+@@ -255,6 +291,10 @@ static const char fragment_source[] =
+     "    if ((u_flags & 1) != 0) {\n"
+     "        vec2 dx = dFdx(v_uv), dy = dFdy(v_uv);\n"
+     "        vec4 t;\n"
++    "#ifdef KR_HD_MOVIES\n"
++    "        if ((u_flags & 64) != 0) t = film_pixel(v_uv);\n"
++    "        else\n"
++    "#endif\n"
+     "        if (v_rect.x <= v_rect.z) {\n"
+     "            vec2 half_texel = 0.5 / vec2(textureSize(u_texture, 0));\n"
+     "            vec2 low = v_rect.xy + half_texel;\n"
+@@ -350,6 +390,9 @@ typedef struct {
+ 
+ static struct {
+     int ready;
++    int clear_picture;
++    GLuint picture, picture_vao;
++    GLint u_screen_pixel;
+     unsigned scale, width, height;           /* internal frame: view_width x grid_height times scale */
+     unsigned grid_width, grid_height;        /* the tile grid in pixels, 640 x 480 for most games */
+     unsigned view_width;                     /* grid_width in 4:3, or widened 16:9 width (854 for 480p) */
+@@ -424,7 +467,87 @@ void kr_gl_texture_hooks_set(const kr_gl_texture_hooks *hooks) {
+     else memset(&g.hooks, 0, sizeof g.hooks);
+ }
+ 
++/* A movie uses the game's existing quad. Only its exact live surface receives the
++ * decoded planes. Red holds full-size luma. Green and blue in the upper-left quarter
++ * hold the two half-size chroma planes. This keeps a single clamp-to-edge sampler.
++ * The display shader interpolates luma at render resolution before RGB565 rounding,
++ * limits it to the central four samples, and centres chroma between luma pixels. */
++static struct {
++    int enabled, active, dirty;
++    unsigned width, height;
++    uint32_t tsp, tcw;
++    float u_scale, v_scale;
++    uint8_t *planes;
++    size_t capacity;
++    GLuint texture;
++    uint64_t uploads;
++} movie;
++
++static void movie_surface(const struct kr_film_picture *pic, uint32_t tsp, uint32_t tcw,
++                          unsigned tw, unsigned th) {
++    movie.active = 0;
++    if (!pic || !pic->y || !pic->cb || !pic->cr) return;
++    unsigned w = pic->width, h = pic->height;
++    if (!w || !h || ((w | h) & 1u) || w > tw || h > th || tw > 1024u || th > 1024u ||
++        pic->stride < w || pic->chroma_stride < w / 2u) return;
++    size_t need = (size_t)w * h * 4u;
++    if (need > movie.capacity) {
++        uint8_t *p = calloc(need, 1);
++        if (!p) return;                         /* the guest texture is still there */
++        free(movie.planes);
++        movie.planes = p;
++        movie.capacity = need;
++    }
++    for (unsigned y = 0; y < h; y++) {
++        uint8_t *row = movie.planes + (size_t)y * w * 4u;
++        const uint8_t *luma = pic->y + (size_t)y * pic->stride;
++        for (unsigned x = 0; x < w; x++) row[4u * x] = luma[x];
++        if (y < h / 2u) {
++            const uint8_t *cb = pic->cb + (size_t)y * pic->chroma_stride;
++            const uint8_t *cr = pic->cr + (size_t)y * pic->chroma_stride;
++            for (unsigned x = 0; x < w / 2u; x++) {
++                row[4u * x + 1u] = cb[x];
++                row[4u * x + 2u] = cr[x];
++            }
++        }
++    }
++    movie.width = w;
++    movie.height = h;
++    movie.u_scale = (float)tw / (float)w;
++    movie.v_scale = (float)th / (float)h;
++    movie.tsp = tsp;
++    movie.tcw = tcw;
++    movie.active = movie.dirty = 1;
++}
++
++void kr_gl_hd_movies(int enabled) {
++    movie.enabled = enabled != 0;
++    movie.active = 0;
++    kr_film_set_sink(enabled ? movie_surface : NULL);
++}
++
++uint64_t kr_gl_movie_uploads(void) { return movie.uploads; }
++
++static int use_movie(uint32_t tsp, uint32_t tcw) {
++    if (!movie.active || tsp != movie.tsp || tcw != movie.tcw) return 0;
++    if (movie.dirty) {
++        if (!movie.texture) gl.GenTextures(1, &movie.texture);
++        if (!movie.texture) return 0;
++        gl.ActiveTexture(GL_TEXTURE0);
++        gl.BindTexture(GL_TEXTURE_2D, movie.texture);
++        gl.TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)movie.width, (GLsizei)movie.height,
++                      0, GL_RGBA, GL_UNSIGNED_BYTE, movie.planes);
++        movie.dirty = 0;
++        movie.uploads++;
++    }
++    return 1;
++}
++
+ void kr_gl_finish(void) {
++    kr_film_set_sink(NULL);
++    if (movie.texture) gl.DeleteTextures(1, &movie.texture);
++    free(movie.planes);
++    memset(&movie, 0, sizeof movie);
+     if (gl.Finish) gl.Finish();
+ }
+ 
+@@ -457,19 +580,135 @@ void kr_gl_pvr_write(uint32_t address, uint32_t value) {
+ 
+ static GLuint compile(GLenum type, const char *source) {
+     GLuint shader = gl.CreateShader(type);
+-    gl.ShaderSource(shader, 1, &source, NULL);
++    if (movie.enabled && source == fragment_source) {
++        const char *parts[] = { KR_GLSL_FRAG, "#define KR_HD_MOVIES 1\n", source + sizeof(KR_GLSL_FRAG) - 1u };
++        gl.ShaderSource(shader, 3, parts, NULL);
++    } else {
++        gl.ShaderSource(shader, 1, &source, NULL);
++    }
+     gl.CompileShader(shader);
+     GLint ok = 0;
+     gl.GetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+     if (!ok) {
+         char log[2048];
+         gl.GetShaderInfoLog(shader, sizeof log, NULL, log);
++        gl.DeleteShader(shader);
+         fprintf(stderr, "katana-recomp: shader compilation failed:\n%s\n", log);
+         return 0;
+     }
+     return shader;
+ }
+ 
++/* Presentation only. The game's frame buffer, read-backs and raw probes all stay
++ * unfiltered. Compose the last completed image once, even for split screen. */
++static GLuint picture_program(void) {
++    static const char vert[] =
++        KR_GLSL_VERT
++        "out vec2 uv;\n"
++        "void main() {\n"
++        "    vec2 v = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
++        "    uv = v;\n"
++        "    gl_Position = vec4(2.0 * v - 1.0, 0.0, 1.0);\n"
++        "}\n";
++    static const char frag[] =
++        KR_GLSL_FRAG
++        "uniform sampler2D color_tex;\n"
++        "uniform vec2 screen_pixel;\n"
++        "in vec2 uv;\n"
++        "out vec4 frag;\n"
++        "\n"
++        "float light(vec3 c) { return dot(c, vec3(0.25, 0.625, 0.125)); }\n"
++        "vec3 pixel(vec2 p) { return textureLod(color_tex, p, 0.0).rgb; }\n"
++        "\n"
++        "void main() {\n"
++        "    vec2 texel = 1.0 / vec2(textureSize(color_tex, 0));\n"
++        "    float scale = screen_pixel.x / texel.x;\n"
++        "    vec3 c = pixel(uv);\n"
++        "    if (scale > 1.001) {\n"
++        "        // A small window can collapse many internal pixels into one.\n"
++        "        // Integrate across the footprint before details can turn into moire.\n"
++        "        int n = clamp(int(ceil(scale)), 2, 6);\n"
++        "        vec3 area = vec3(0.0);\n"
++        "        for (int y = 0; y < n; ++y) {\n"
++        "            for (int x = 0; x < n; ++x) {\n"
++        "                vec2 p = (vec2(x, y) + 0.5) / float(n) - 0.5;\n"
++        "                area += pixel(uv + p * screen_pixel);\n"
++        "            }\n"
++        "        }\n"
++        "        c = mix(c, area / float(n*n), smoothstep(1.0, 1.7, scale));\n"
++        "    }\n"
++        "\n"
++        "    vec2 dx = vec2(max(texel.x, screen_pixel.x), 0.0);\n"
++        "    vec2 dy = vec2(0.0, max(texel.y, screen_pixel.y));\n"
++        "    vec3 w = pixel(uv-dx), e = pixel(uv+dx), s = pixel(uv-dy), n = pixel(uv+dy);\n"
++        "    vec3 lo = min(c, min(min(w,e), min(s,n)));\n"
++        "    vec3 hi = max(c, max(max(w,e), max(s,n)));\n"
++        "    float span = light(hi-lo);\n"
++        "    float l = light(c);\n"
++        "    vec4 axis = vec4(light(w), light(e), light(s), light(n));\n"
++        "    vec4 delta = abs(axis-l);\n"
++        "    float corner = min(max(delta.x, delta.y), max(delta.z, delta.w));\n"
++        "    float edge = smoothstep(0.075, 0.31, span) * smoothstep(0.024, 0.19, corner);\n"
++        "    float shrink = smoothstep(1.0, 1.9, scale);\n"
++        "    // Sharpen only small variations. Constrain each channel to local colors:\n"
++        "    // no dark contour outside lettering or bright halo in a black sky.\n"
++        "    // Do not undo partial coverage from multisampling on hard silhouettes.\n"
++        "    float jump = max(max(delta.x,delta.y), max(delta.z,delta.w));\n"
++        "    float strength = 0.64 * (1.0 - smoothstep(0.12, 0.53, span));\n"
++        "    strength *= 1.0 - smoothstep(0.085, 0.26, jump);\n"
++        "    vec3 detail = c - 0.25 * (w + e + s + n);\n"
++        "    vec3 result = clamp(c + strength * (1.0 - shrink) * detail, lo, hi);\n"
++        "\n"
++        "    if (edge > 0.001 && shrink < 1.0) {\n"
++        "        // Look along a diagonal, never straight across a thin stripe.\n"
++        "        float nw = light(pixel(uv-dx+dy)), ne = light(pixel(uv+dx+dy));\n"
++        "        float sw = light(pixel(uv-dx-dy)), se = light(pixel(uv+dx-dy));\n"
++        "        vec2 slope = 2.0 * (axis.yw-axis.xz) + vec2(ne+se-nw-sw, nw+ne-sw-se);\n"
++        "        float len = length(slope);\n"
++        "        vec2 tangent = vec2(slope.y, -slope.x) / max(0.001, len);\n"
++        "        float diagonal = smoothstep(0.06, 0.46, min(abs(tangent.x), abs(tangent.y)));\n"
++        "        vec2 offset = 0.83 * tangent * (dx + dy);\n"
++        "        vec3 along = (pixel(uv-offset) + pixel(uv+offset)) * 0.5;\n"
++        "        result = mix(result, clamp(along,lo,hi), 0.59 * edge * diagonal * (1.0-shrink));\n"
++        "    }\n"
++        "    frag = vec4(result, 1.0);\n"
++        "}\n";
++    GLuint vs = compile(GL_VERTEX_SHADER, vert);
++    GLuint fs = compile(GL_FRAGMENT_SHADER, frag);
++    if (!vs || !fs) return 0;
++    GLuint program = gl.CreateProgram();
++    gl.AttachShader(program, vs);
++    gl.AttachShader(program, fs);
++    gl.LinkProgram(program);
++    GLint ok = 0;
++    gl.GetProgramiv(program, GL_LINK_STATUS, &ok);
++    if (!ok) return 0;
++    gl.UseProgram(program);
++    gl.Uniform1i(gl.GetUniformLocation(program, "color_tex"), 0);
++    g.u_screen_pixel = gl.GetUniformLocation(program, "screen_pixel");
++    gl.GenVertexArrays(1, &g.picture_vao);
++    return program;
++}
++
++void kr_gl_clear_picture(int enabled) { g.clear_picture = enabled != 0; }
++
++static void draw_picture(int x, int y, int w, int h) {
++    gl.Viewport(x, y, w, h);
++    gl.Disable(GL_DEPTH_TEST);
++    gl.Disable(GL_CULL_FACE);
++    gl.Disable(GL_BLEND);
++    gl.ActiveTexture(GL_TEXTURE0);
++    gl.BindTexture(GL_TEXTURE_2D, g.images[g.shown].color);
++    gl.BindSampler(0, 0);
++    gl.UseProgram(g.picture);
++    gl.Uniform2f(g.u_screen_pixel, 1.0f / (float)w, 1.0f / (float)h);
++    gl.BindVertexArray(g.picture_vao);
++    gl.DrawArrays(GL_TRIANGLES, 0, 3);
++    gl.BindVertexArray(g.vao);
++    gl.UseProgram(g.program);
++    gl.BindTexture(GL_TEXTURE_2D, 0);
++}
++
+ static GLuint target(GLuint id, GLenum internal, GLenum format, GLenum type, unsigned w, unsigned h) {
+     GLint filter = (format == GL_DEPTH_COMPONENT) ? GL_NEAREST : GL_LINEAR;
+     if (!id) gl.GenTextures(1, &id);
+@@ -563,20 +802,32 @@ int kr_gl_init(void *(*load)(const char *name), unsigned scale) {
+ #undef X
+ 
+     GLuint vs = compile(GL_VERTEX_SHADER, vertex_source);
+-    GLuint fs = compile(GL_FRAGMENT_SHADER, fragment_source);
+-    if (!vs || !fs) return 0;
+-    g.program = gl.CreateProgram();
+-    gl.AttachShader(g.program, vs);
+-    gl.AttachShader(g.program, fs);
+-    gl.LinkProgram(g.program);
+-    GLint ok = 0;
+-    gl.GetProgramiv(g.program, GL_LINK_STATUS, &ok);
+-    if (!ok) {
+-        char log[2048];
+-        gl.GetProgramInfoLog(g.program, sizeof log, NULL, log);
+-        fprintf(stderr, "katana-recomp: shader link failed:\n%s\n", log);
+-        return 0;
++    if (!vs) return 0;
++    for (;;) {
++        GLuint fs = compile(GL_FRAGMENT_SHADER, fragment_source);
++        if (fs) {
++            g.program = gl.CreateProgram();
++            gl.AttachShader(g.program, vs);
++            gl.AttachShader(g.program, fs);
++            gl.LinkProgram(g.program);
++            gl.DeleteShader(fs);
++            GLint linked = 0;
++            gl.GetProgramiv(g.program, GL_LINK_STATUS, &linked);
++            if (linked) break;
++            char log[2048];
++            gl.GetProgramInfoLog(g.program, sizeof log, NULL, log);
++            fprintf(stderr, "katana-recomp: shader link failed:\n%s\n", log);
++            gl.DeleteProgram(g.program);
++            g.program = 0;
++        }
++        if (!movie.enabled) {
++            gl.DeleteShader(vs);
++            return 0;
++        }
++        fprintf(stderr, "katana-recomp: HD movie shader unavailable, using original textures\n");
++        kr_gl_hd_movies(0);
+     }
++    gl.DeleteShader(vs);
+     gl.UseProgram(g.program);
+     g.u_view = gl.GetUniformLocation(g.program, "u_view");
+     g.u_uv_scale = gl.GetUniformLocation(g.program, "u_uv_scale");
+@@ -665,6 +916,12 @@ int kr_gl_init(void *(*load)(const char *name), unsigned scale) {
+     g.half_offset = 7;
+     register_state();
+     g.ready = 1;
++    if (g.clear_picture) {
++        g.picture = picture_program();
++        fprintf(stderr, "katana-recomp: %s\n", g.picture ? "clear picture active" :
++                "clear picture unavailable, using original presentation");
++        gl.UseProgram(g.program);
++    }
+     fprintf(stderr, "katana-recomp: OpenGL %s on %s, %u x %u%s%s, %s %gx\n", (const char *)gl.GetString(GL_VERSION),
+             (const char *)gl.GetString(GL_RENDERER), g.width, g.height,
+             g.wide ? " (16:9)" : "",
+@@ -1241,10 +1498,18 @@ static void draw(const batch *b, unsigned fb_x0, unsigned fb_y0, unsigned fb_x1,
+     if (!only_inside(x0, y0, x1, y1)) return;
+ 
+     int flags = 0;
+-    float u_scale = 1.0f;
++    float u_scale = 1.0f, v_scale = 1.0f;
+     GLuint id = g.white, sampler = g.samplers[0][0][2][2];
+     if (b->pcw & 8u) {
+-        texture *t = lookup(b->tsp, b->tcw);
++        int video = use_movie(b->tsp, b->tcw);
++        if (video) {
++            flags |= 64;
++            id = movie.texture;
++            sampler = g.samplers[0][1][2][2];
++            u_scale = movie.u_scale;
++            v_scale = movie.v_scale;
++        }
++        texture *t = video ? NULL : lookup(b->tsp, b->tcw);
+         if (t && t->known && !t->frame_copy && !t->dump_later && g.hooks.use) note_use(t, b);   /* listed once dumped */
+         if (t) {
+             unsigned format = (b->tcw >> 27) & 7u, filter = (b->tsp >> 13) & 3u;
+@@ -1269,7 +1534,7 @@ static void draw(const batch *b, unsigned fb_x0, unsigned fb_y0, unsigned fb_x1,
+     gl.Uniform1i(g.u_flags, flags);
+     gl.Uniform1i(g.u_shading, (GLint)((b->tsp >> 6) & 3u));
+     gl.Uniform1i(g.u_fog, (GLint)((b->tsp >> 22) & 3u));
+-    gl.Uniform2f(g.u_uv_scale, u_scale, 1.0f);
++    gl.Uniform2f(g.u_uv_scale, u_scale, v_scale);
+ 
+     if (b->background) {
+         gl.BlendFunc(GL_ONE, GL_ZERO);
+@@ -1762,7 +2027,7 @@ void kr_gl_frame_read(uint32_t lo, uint32_t hi) {
+     g.read_back[slot_back].height = k->height;
+ }
+ 
+-void kr_gl_present(int window_width, int window_height) {
++static void present(int window_width, int window_height, int advance) {
+     if (!g.ready || window_width <= 0 || window_height <= 0) return;
+     /* The largest rectangle of the frame's shape that fits, centred. */
+     int w = window_width, h = window_height;
+@@ -1774,12 +2039,24 @@ void kr_gl_present(int window_width, int window_height) {
+     gl.Viewport(0, 0, window_width, window_height);
+     gl.ClearColor(0, 0, 0, 1);
+     gl.Clear(GL_COLOR_BUFFER_BIT);
+-    if (g.waited++ > 5) g.shown = g.drawn;          /* No other part has come for a tenth of a second: that was all of it. */
+-    gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g.images[g.shown].fbo);
+-    gl.BlitFramebuffer(0, 0, (GLint)g.width, (GLint)g.height, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++    if (advance && g.waited++ > 5) g.shown = g.drawn;          /* No other part has come for a tenth of a second: that was all of it. */
++    if (g.picture && w > 0 && h > 0) {
++        draw_picture(x, y, w, h);
++        gl.Viewport(0, 0, window_width, window_height);
++    } else {
++        gl.BindFramebuffer(GL_READ_FRAMEBUFFER, g.images[g.shown].fbo);
++        gl.BlitFramebuffer(0, 0, (GLint)g.width, (GLint)g.height, x, y, x + w, y + h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
++    }
+     gl.BindFramebuffer(GL_FRAMEBUFFER, g.fbo);
+ }
+ 
++void kr_gl_present(int w, int h) { present(w, h, 1); }
++
++int kr_gl_presented_rgb(int w, int h, uint8_t *out) {
++    present(w, h, 0);
++    return kr_gl_read_screen_rgb(w, h, out);
++}
++
+ uint64_t kr_gl_shown(void) { return g.images[g.shown].render; }
+ 
+ int kr_gl_read_rgb(uint8_t *out, int shown) {
+diff --git a/runtime/play/kr_gl.h b/runtime/play/kr_gl.h
+index 21e2e7b4dd00735fb9d5883c1a4060fb7bae1f30..334f8df8621c5723dbecc15ed9f19990846be581 100644
+--- a/runtime/play/kr_gl.h
++++ b/runtime/play/kr_gl.h
+@@ -27,6 +27,12 @@ typedef struct {
+  * multisample anti-aliasing; wide widens the horizontal render canvas to 16:9 around the
+  * centred 4:3 coordinate space so 3D geometry fills widescreen while 2D HUD stays unstretched. */
+ void kr_gl_configure(unsigned msaa, int wide);
++void kr_gl_clear_picture(int enabled);
++void kr_gl_hd_movies(int enabled);
++uint64_t kr_gl_movie_uploads(void);
++/* Redraw and read the actual presentation pass, including its aspect bars,
++ * without a swap or advancing the split-screen wait counter. */
++int kr_gl_presented_rgb(int w, int h, uint8_t *out);
+ 
+ /* Resolve OpenGL entry points with load (a wrapper around SDL_GL_GetProcAddress) on the
+  * current context and create the renderer. scale multiplies the internal resolution,
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+index 8e095c3ee216aa05bf54557a507641244cb79b02..fd054dde45cae657cfc696603d174cc1f4f03573 100644
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -111,6 +111,14 @@ static SDL_Window *window;
+ static SDL_GLContext context;
+ static int unthrottled, fullscreen, vsync = 1, mute;
+ static unsigned ramp_frames;
++static int hd_sound, check_sound;
++static const char *sound_bank;
++static int output_rate = (int)KR_MIXER_RATE;
++static struct {
++    uint64_t frames, active, clipped;
++    int peak;
++} meter;
++#include "kr_sound_pack.h"
+ static SDL_AudioStream *audio;
+ static struct { unsigned starts, drops; int least, most; float slowest, fastest; } audio_stats =
+     {0, 0, 1 << 30, 0, 1.0f, 1.0f};
+@@ -133,7 +141,7 @@ static char saved_boot[2048];                /* active boot path (non-player mod
+ static char saved_bindings[2048];            /* active bindings path */
+ static char saved_textures[2048];            /* active texture pack path */
+ static unsigned saved_scale = 2, saved_msaa;
+-static int saved_wide;
++static int saved_wide, clear_picture, hd_movies;
+ static int online_relaunch_pending;
+ static kr_online_launch_req online_relaunch_req;
+ static int leave_online_pending;
+@@ -258,7 +266,7 @@ static void *android_open_content_file(const char *uri) {
+  * value is a path, which options.txt gives relative to the program's folder. */
+ static int takes_value(const char *a) {
+     static const char *const all[] = {"--bindings", "--disc", "--memory", "--textures", "--dump-textures",
+-        "--cdda", "--ramp", "--scale", "--msaa", "--frames", "--load-address", "--states", "--host", "--join",
++        "--sound-pack", "--cdda", "--ramp", "--scale", "--msaa", "--frames", "--load-address", "--states", "--host", "--join",
+         "--relay", "--room", "--online-players", "--input-delay", "--rollback", "--rollback-check", "--load-state",
+         "--save-state", "--probe", "--shot"};
+     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+@@ -268,7 +276,7 @@ static int takes_value(const char *a) {
+ 
+ static int takes_path(const char *a) {
+     static const char *const all[] = {"--bindings", "--disc", "--memory", "--textures", "--dump-textures",
+-        "--cdda", "--states", "--load-state"};
++        "--sound-pack", "--cdda", "--states", "--load-state"};
+     for (size_t i = 0; i < sizeof all / sizeof all[0]; i++)
+         if (!strcmp(a, all[i])) return 1;
+     return 0;
+@@ -825,6 +833,7 @@ static int open_pack(void) {
+  * leaves the context to the driver's own end, which can come with drawing still queued: Mesa's
+  * llvmpipe then has one thread wait for another that has gone, and the program never ends. */
+ static void close_window(void) {
++    kr_disc_read_ahead(0, NULL, NULL);
+     if (context) {
+         kr_gl_finish();
+         SDL_GL_DestroyContext(context);
+@@ -855,12 +864,24 @@ static void finish(int status) {
+         fprintf(stderr, "katana-recomp: %llu frames the game read back, drawn again on the CPU%s\n",
+                 (unsigned long long)s->frames_read_back,
+                 s->frames_not_read_back ? " (and some whose lists were gone: left as they were)" : "");
++    if (hd_movies)
++        fprintf(stderr, "katana-recomp: HD movies: %llu decoded pictures drawn\n",
++                (unsigned long long)kr_gl_movie_uploads());
+     if (audio && audio_stats.starts)
+         fprintf(stderr, "katana-recomp: sound: started %u times, dropped late sound %u times, "
+                 "%d to %d ms queued at a frame, played at %.4f to %.4f of its speed\n",
+                 audio_stats.starts, audio_stats.drops,
+-                audio_stats.least * 1000 / (int)KR_MIXER_RATE, audio_stats.most * 1000 / (int)KR_MIXER_RATE,
++                audio_stats.least * 1000 / output_rate, audio_stats.most * 1000 / output_rate,
+                 (double)audio_stats.slowest, (double)audio_stats.fastest);
++    if (check_sound || hd_sound) {
++        fprintf(stderr, "katana-recomp: audio matches: %llu bank starts, %llu stream pages\n",
++                (unsigned long long)sounds.hits, (unsigned long long)sounds.streamed);
++        if (check_sound)
++            fprintf(stderr, "katana-recomp: offline sound: %d Hz, %llu frames, %llu active, %llu at rail, peak %d\n",
++                    output_rate, (unsigned long long)meter.frames, (unsigned long long)meter.active,
++                    (unsigned long long)meter.clipped, meter.peak);
++    }
++    close_sounds();
+     if (texture_pack) {
+         unsigned threads = readers.count;
+         stop_readers();
+@@ -932,6 +953,16 @@ static int write_ppm(const char *path, const uint8_t *rgb, unsigned w, unsigned
+     return ok;
+ }
+ 
++static int save_picture(const char *path) {
++    int w = 0, h = 0;
++    SDL_GetWindowSizeInPixels(window, &w, &h);
++    if (w < 1 || h < 1 || (size_t)w * (size_t)h > 26600000u) return 0;
++    uint8_t *rgb = malloc((size_t)w * h * 3u);
++    int ok = rgb && kr_gl_presented_rgb(w, h, rgb) && write_ppm(path, rgb, (unsigned)w, (unsigned)h);
++    free(rgb);
++    return ok;
++}
++
+ static int save_ppm(const char *path, int shown) {
+     unsigned w, h;
+     kr_gl_size(&w, &h);
+@@ -1266,7 +1297,7 @@ static uint64_t first_wrong(void) {
+ }
+ 
+ static void execute_relaunch(const kr_online_launch_req *req) {
+-    char *argv_new[32];
++    char *argv_new[40];
+     int n = 0;
+     char port_buf[16], room_buf[16], players_buf[16], delay_buf[16], rb_buf[16], scale_buf[16], msaa_buf[16];
+     argv_new[n++] = saved_exe;
+@@ -1285,6 +1316,12 @@ static void execute_relaunch(const kr_online_launch_req *req) {
+         argv_new[n++] = "--msaa"; argv_new[n++] = msaa_buf;
+     }
+     if (saved_wide) argv_new[n++] = "--wide";
++    if (clear_picture) argv_new[n++] = "--clear-picture";
++    if (hd_movies) argv_new[n++] = "--hd-movies";
++    if (hd_sound) {
++        argv_new[n++] = "--hd-sound";
++        if (sound_bank) { argv_new[n++] = "--sound-pack"; argv_new[n++] = (char *)sound_bank; }
++    }
+     if (fullscreen) argv_new[n++] = "--fullscreen";
+     if (!vsync) argv_new[n++] = "--no-vsync";
+     if (mute) argv_new[n++] = "--mute";
+@@ -1690,11 +1727,11 @@ static void on_audio(const int16_t *frames, unsigned count, void *user) {
+     /* Fast-forward, frames played again after a rollback, or what a loaded state had to make up for. */
+     if (audio_skip || again || sound_settling) return;
+     int queued = SDL_GetAudioStreamQueued(audio) / 4;
+-    if (queued > AUDIO_LIMIT_MS * (int)KR_MIXER_RATE / 1000) {
++    if (queued > AUDIO_LIMIT_MS * output_rate / 1000) {
+         SDL_ClearAudioStream(audio);
+         audio_stats.drops++;
+         if (audio_log) fprintf(stderr, "sound: frame %llu dropped %d ms\n", (unsigned long long)frame,
+-                               queued * 1000 / (int)KR_MIXER_RATE);
++                               queued * 1000 / output_rate);
+     }
+     /* "Nothing to hand over" is the test, not "nothing queued": a stream that is changing
+      * the sample rate keeps a few of the last samples back until more arrive. */
+@@ -1716,6 +1753,7 @@ static void pace_audio(int fast) {
+     if (!audio) return;
+     if (fast != audio_skip) {
+         audio_skip = fast;
++        if (hd_sound) kr_mixer_flush_output();
+         if (fast) SDL_ClearAudioStream(audio);
+     }
+     if (fast || !audio_stats.starts) return;
+@@ -1723,19 +1761,51 @@ static void pace_audio(int fast) {
+     if (queued < audio_stats.least) audio_stats.least = queued;
+     if (queued > audio_stats.most) audio_stats.most = queued;
+     audio_fill += (queued - audio_fill) / 32.0;
+-    double ratio = 1.0 + (audio_fill - audio_target) / (4.0 * KR_MIXER_RATE);
++    double ratio = 1.0 + (audio_fill - audio_target) / (4.0 * output_rate);
+     float speed = (float)(ratio < 0.99 ? 0.99 : ratio > 1.01 ? 1.01 : ratio);
+     SDL_SetAudioStreamFrequencyRatio(audio, speed);
+     if (speed < audio_stats.slowest) audio_stats.slowest = speed;
+     if (speed > audio_stats.fastest) audio_stats.fastest = speed;
+     if (audio_log && frame % 60u == 0)
+         fprintf(stderr, "sound: frame %llu queue %d ms (smoothed %d) speed %.4f\n", (unsigned long long)frame,
+-                queued * 1000 / (int)KR_MIXER_RATE, (int)(audio_fill * 1000.0 / KR_MIXER_RATE), (double)speed);
++                queued * 1000 / output_rate, (int)(audio_fill * 1000.0 / output_rate), (double)speed);
++}
++
++static void inspect_audio(const int16_t *frames, unsigned count, void *user) {
++    (void)user;
++    meter.frames += count;
++    for (unsigned i = 0; i < 2u * count; i++) {
++        int peak = abs((int)frames[i]);
++        if (peak > meter.peak) meter.peak = peak;
++        if (frames[i] == -32768 || frames[i] == 32767) meter.clipped++;
++        if (peak >= 64) meter.active++;
++    }
++}
++
++static void *start_music_read(int (*work)(void *), void *arg) {
++    return SDL_CreateThread(work, "CD audio", arg);
++}
++
++static void join_music_read(void *job) {
++    SDL_WaitThread(job, NULL);
+ }
+ 
+ static void open_audio(void) {
+-    const SDL_AudioSpec spec = {SDL_AUDIO_S16LE, 2, (int)KR_MIXER_RATE};
+-    if (mute || unthrottled) return;             /* faster than real time has nothing to listen to */
++    if (!check_sound && (mute || unthrottled)) return;
++    if (hd_sound) {
++        output_rate = (int)KR_MIXER_HD_RATE;
++        if (sound_bank && !open_sounds(sound_bank))
++            fprintf(stderr, "katana-recomp: invalid or missing sound pack, keeping native sources\n");
++        fprintf(stderr, "katana-recomp: HD sound at %d Hz, %u bank recordings, %u stream pages\n",
++                output_rate, sounds.banks, sounds.pages);
++        kr_mixer_output(1, sounds.keys ? find_sound : NULL);
++    }
++    if (check_sound) {
++        kr_mixer_set_ramp(ramp_frames);
++        kr_mixer_set_sink(inspect_audio, NULL);
++        return;
++    }
++    const SDL_AudioSpec spec = {SDL_AUDIO_S16LE, 2, output_rate};
+     if (SDL_InitSubSystem(SDL_INIT_AUDIO))
+         audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
+     if (!audio || !SDL_ResumeAudioStreamDevice(audio)) {
+@@ -1750,13 +1820,14 @@ static void open_audio(void) {
+     if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(audio), &device, &piece) && device.freq > 0)
+         piece_ms = piece * 1000 / device.freq;
+     int target_ms = 40 + piece_ms < 60 ? 60 : 40 + piece_ms > 200 ? 200 : 40 + piece_ms;
+-    audio_target = target_ms * (int)KR_MIXER_RATE / 1000;
++    audio_target = target_ms * output_rate / 1000;
+     audio_log = getenv("KR_LOG_SOUND") != NULL;
+     fprintf(stderr, "katana-recomp: sound: %s, %d Hz in pieces of %d ms, %d ms kept queued\n",
+             SDL_GetCurrentAudioDriver(), device.freq, piece_ms, target_ms);
+     if (ramp_frames)
+         fprintf(stderr, "katana-recomp: sound: level and pan changes ramp over %u samples\n", ramp_frames);
+     kr_mixer_set_ramp(ramp_frames);
++    kr_disc_read_ahead(512u * 1024u, start_music_read, join_music_read);
+     kr_mixer_set_sink(on_audio, NULL);
+ }
+ 
+@@ -1842,6 +1913,7 @@ static void save_quickly(kr_ctx *c) {
+  * is not to be heard. */
+ static void loaded(void) {
+     sound_settling = 1;                          /* until the next frame */
++    kr_mixer_flush_output();
+     check_from = 0;                              /* the rewind checkpoints start again too */
+     if (audio) SDL_ClearAudioStream(audio);
+     pace.deadline = 0;
+@@ -1905,6 +1977,7 @@ static void go_back(kr_ctx *c, uint64_t to) {
+         fprintf(stderr, "katana-recomp: frame %llu is no longer kept to go back to\n", (unsigned long long)to);
+         finish(1);
+     }
++    kr_mixer_flush_output();
+     rollback_stats.rewind_ns += SDL_GetTicksNS() - took;
+     if (!again) rollback_stats.again_since = took;      /* else further back, still catching up */
+     again = 1;
+@@ -2052,8 +2125,16 @@ static void agent_input(kr_ctx *c) {
+             agent_report(c);
+             continue;
+         }
+-        if (!strcmp(line, "shot")) {
+-            if (save_ppm("frame.ppm", 1)) agent_report(c);
++        if (!strcmp(line, "sound") && check_sound) {
++            printf("{\"frame\":%llu,\"renders\":%llu,\"game\":{},"
++                   "\"sound\":{\"hz\":%d,\"frames\":%llu,\"active\":%llu,"
++                   "\"clipped\":%llu,\"peak\":%d,\"bank_starts\":%llu,\"stream_pages\":%llu}}\n",
++                   (unsigned long long)frame, (unsigned long long)requests,
++                   output_rate, (unsigned long long)meter.frames, (unsigned long long)meter.active,
++                   (unsigned long long)meter.clipped, meter.peak,
++                   (unsigned long long)sounds.hits, (unsigned long long)sounds.streamed);
++        } else if (!strcmp(line, "shot") || !strcmp(line, "picture")) {
++            if (line[0] == 'p' ? save_picture("frame.ppm") : save_ppm("frame.ppm", 1)) agent_report(c);
+             else puts("{\"error\":\"frame unavailable\"}");
+         } else {
+             unsigned count;
+@@ -2062,7 +2143,7 @@ static void agent_input(kr_ctx *c) {
+                 remaining = count;
+                 break;
+             }
+-            puts("{\"error\":\"expected state, shot, step FRAMES P1 P2 or quit\"}");
++            puts("{\"error\":\"expected state, shot, picture, step FRAMES P1 P2 or quit\"}");
+         }
+         fflush(stdout);
+     }
+@@ -2198,6 +2279,9 @@ static int usage(const char *program) {
+             "usage: %s [DISC | 1ST_READ.BIN --disc DISC] [--cdda AUDIO] [--ramp MS] [--bindings FILE]\n"
+             "       [--memory FOLDER] [--textures FOLDER [--wait-for-textures]] [--dump-textures FOLDER]\n"
+             "       [--scale N] [--msaa 0|2|4|8] [--wide] [--fullscreen] [--no-vsync] [--mute] [--unthrottled]\n"
++            "       [--hd-sound [--sound-pack FILE] | --original-sound]\n"
++            "       [--clear-picture | --original-picture]\n"
++            "       [--hd-movies | --original-movies]\n"
+             "       [--agent-stdio]  (isolated offline driver, explicit disc required)\n"
+             "       [--frames N] [--shot REQUEST=FILE.ppm] [--probe X,Y] [--load-address ADDR]\n"
+             "       [--states FOLDER] [--load-state FILE] [--save-state N:FILE]\n"
+@@ -2439,11 +2523,23 @@ int main(int argc, char **argv) {
+         if (agent_stdio && a[0] == '-' && strcmp(a, "--agent-stdio") &&
+             strcmp(a, "--mute") && strcmp(a, "--unthrottled") && strcmp(a, "--no-vsync") &&
+             strcmp(a, "--scale") && strcmp(a, "--wide") && strcmp(a, "--msaa") &&
++            strcmp(a, "--clear-picture") && strcmp(a, "--original-picture") &&
++            strcmp(a, "--hd-movies") && strcmp(a, "--original-movies") &&
++            strcmp(a, "--hd-sound") && strcmp(a, "--sound-pack") && strcmp(a, "--sound-check") &&
++            strcmp(a, "--original-sound") &&
+             strcmp(a, "--classic") && strcmp(a, "--textures") &&
+             strcmp(a, "--wait-for-textures")) return usage(argv[0]);
+         if (!strcmp(a, "--agent-stdio") && !in_file) continue;
+         if (!strcmp(a, "--fullscreen")) fullscreen = 1;
+         else if (!strcmp(a, "--wide")) wide = 1;
++        else if (!strcmp(a, "--clear-picture")) clear_picture = 1;
++        else if (!strcmp(a, "--original-picture")) clear_picture = 0;
++        else if (!strcmp(a, "--hd-movies")) hd_movies = 1;
++        else if (!strcmp(a, "--original-movies")) hd_movies = 0;
++        else if (!strcmp(a, "--hd-sound")) hd_sound = 1;
++        else if (!strcmp(a, "--original-sound")) hd_sound = 0;
++        else if (!strcmp(a, "--sound-pack") && value) { sound_bank = value; hd_sound = 1; i++; }
++        else if (!strcmp(a, "--sound-check") && agent_stdio) check_sound = 1;
+         else if (!strcmp(a, "--touch")) touch_mode = 1;
+         else if (!strcmp(a, "--no-touch")) touch_mode = 0;
+         else if (!strcmp(a, "--classic")) classic_mode = 1;
+@@ -2707,6 +2803,8 @@ int main(int argc, char **argv) {
+      * tearing; the deadline below already accounts for the time a swap takes. */
+     follow_display(0);
+     kr_gl_configure(msaa, wide);
++    kr_gl_clear_picture(clear_picture);
++    kr_gl_hd_movies(hd_movies);
+     if (!kr_gl_init(load_gl, scale) || (texture_pack && !open_pack())) {
+         close_window();
+         return 1;
+diff --git a/runtime/play/kr_sound_pack.h b/runtime/play/kr_sound_pack.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b95a172f7759765f69fa5db8f0767d825e1a87f
+--- /dev/null
++++ b/runtime/play/kr_sound_pack.h
+@@ -0,0 +1,116 @@
++/* Optional local PCM bank, keyed by SHA-256 of sound memory at playback.
++ * Included by kr_play.c. All sizes are checked before a pointer is retained.
++ * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
++ */
++typedef struct {
++    uint8_t digest[32];
++    unsigned bytes, bits;
++    kr_mixer_clip clip;
++} sound_key;
++
++static struct {
++    uint8_t *raw;
++    sound_key *keys;
++    unsigned banks, pages;
++    uint64_t hits, streamed;
++} sounds;
++
++static uint32_t sound_word(const uint8_t *p) {
++    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
++}
++
++static int compare_key(const void *a, const void *b) {
++    return memcmp(((const sound_key *)a)->digest, ((const sound_key *)b)->digest, 32);
++}
++
++static void close_sounds(void) {
++    free(sounds.raw);
++    free(sounds.keys);
++    memset(&sounds, 0, sizeof sounds);
++}
++
++static int index_sounds(size_t bytes) {
++    const uint8_t *p = sounds.raw, *end = p + bytes;
++    if (bytes < 48 || memcmp(p, "KRSOUND1", 8) || sound_word(p + 12) != bytes - 48) return 0;
++    unsigned count = sound_word(p + 8);
++    if (!count || count > 4096) return 0;
++    uint8_t sha[32];
++    kr_sha256(p + 48, bytes - 48, sha);
++    if (memcmp(sha, p + 16, 32)) return 0;
++    p += 48;
++    /* First pass bounds the index allocation, including page counts. */
++    unsigned n = 0;
++    for (unsigned i = 0; i < count; i++) {
++        if (end - p < 56) return 0;
++        unsigned type = sound_word(p), bits = sound_word(p + 4), source = sound_word(p + 8);
++        unsigned frames = sound_word(p + 12), rate = sound_word(p + 16), pages = sound_word(p + 20);
++        if (type > 2 || (bits != 4 && bits != 16) || !source || source > 64u*1024*1024 ||
++            (bits == 16 && source % 2) || !frames || frames > 24u*1024*1024 ||
++            rate < 4000 || rate > 48000 || (type == 1 && bits != 16) || (type == 2 && bits != 4) ||
++            (!type && pages) || (type && (!pages || pages != source / KR_MIXER_PAGE))) return 0;
++        unsigned samples = source * 8u / bits;
++        if (frames < samples || frames > (uint64_t)samples * 12) return 0;
++        size_t size = 56u + 32u*pages + 2u*frames;
++        if (size > (size_t)(end - p)) return 0;
++        if (type) n += pages;
++        else sounds.banks++;
++        if (n > 65536) return 0;
++        p += size;
++    }
++    if (p != end) return 0;
++    sounds.pages = n;
++    sounds.keys = calloc(sounds.banks + n, sizeof *sounds.keys);
++    if (!sounds.keys) return 0;
++    unsigned b = 0, s = sounds.banks;
++    p = sounds.raw + 48;
++    for (unsigned i = 0; i < count; i++) {
++        unsigned bits = sound_word(p + 4), source = sound_word(p + 8);
++        unsigned frames = sound_word(p + 12), pages = sound_word(p + 20);
++        const uint8_t *pcm = p + 56u + 32u*pages;
++        for (unsigned j = 0; j < (pages ? pages : 1u); j++) {
++            sound_key *key = &sounds.keys[pages ? s++ : b++];
++            memcpy(key->digest, p + (pages ? 56u + 32u*j : 24u), 32);
++            key->bits = bits;
++            key->bytes = pages ? KR_MIXER_PAGE : source;
++            key->clip.pcm = pcm;
++            key->clip.original = source * 8u / bits;
++            key->clip.frames = frames;
++            key->clip.offset = j * KR_MIXER_PAGE * 8u / bits;
++        }
++        p = pcm + 2u*frames;
++    }
++    qsort(sounds.keys, sounds.banks, sizeof *sounds.keys, compare_key);
++    qsort(sounds.keys + sounds.banks, sounds.pages, sizeof *sounds.keys, compare_key);
++    return 1;
++}
++
++static int open_sounds(const char *path) {
++    close_sounds();
++    SDL_IOStream *fp = SDL_IOFromFile(path, "rb");
++    if (!fp) return 0;
++    Sint64 bytes = SDL_GetIOSize(fp);
++    if (bytes >= 48 && bytes <= 192*1024*1024) sounds.raw = malloc((size_t)bytes);
++    int ok = sounds.raw && SDL_ReadIO(fp, sounds.raw, (size_t)bytes) == (size_t)bytes &&
++             index_sounds((size_t)bytes);
++    SDL_CloseIO(fp);
++    if (!ok) close_sounds();
++    return ok;
++}
++
++static int find_sound(const uint8_t *data, unsigned bytes, unsigned format,
++                      int page, kr_mixer_clip *clip) {
++    unsigned n = page ? sounds.pages : sounds.banks;
++    if (!n || format == KR_MIXER_PCM8 || !bytes) return 0;
++    const sound_key *first = sounds.keys + (page ? sounds.banks : 0);
++    sound_key query;
++    kr_sha256(data, bytes, query.digest);
++    const sound_key *match = bsearch(&query, first, n, sizeof query, compare_key);
++    /* Repeated pages, especially silence, cannot identify a unique cue. */
++    if (!match || bytes != match->bytes || match->bits != (format == KR_MIXER_PCM16 ? 16u : 4u) ||
++        (match > first && !compare_key(match - 1, match)) ||
++        (match + 1 < first + n && !compare_key(match + 1, match))) return 0;
++    *clip = match->clip;
++    if (page) sounds.streamed++;
++    else sounds.hits++;
++    return 1;
++}
+diff --git a/runtime/src/kr_disc.c b/runtime/src/kr_disc.c
+index 64c015711f3929ae918e2c0cfff3e0ded820e3f9..9d9eaef75a562da0cd462033f033912f5bb1df23 100644
+--- a/runtime/src/kr_disc.c
++++ b/runtime/src/kr_disc.c
+@@ -229,6 +229,101 @@ static uint32_t read_data(struct track *t, uint32_t k, uint32_t n, uint8_t *dst)
+     return done;
+ }
+ 
++/* File-backed music often arrives one stereo frame at a time. Keep a playing block and
++ * fetch its successor while the first one plays. A track has a dedicated FILE. Only the
++ * worker touches it during prefetch, and the mixer joins before reading the other block,
++ * seeking, replacing the disc or freeing the buffers. None of this is drive state. */
++struct audio_block {
++    struct track *track;
++    uint64_t at;
++    unsigned size;
++    uint8_t *data;
++};
++static struct {
++    struct audio_block blocks[2];
++    unsigned playing, bytes;
++    kr_disc_start_job start;
++    void (*join)(void *);
++    void *job;
++} ahead;
++
++static void drain_audio(void) {
++    if (ahead.job) ahead.join(ahead.job);
++    ahead.job = NULL;
++}
++
++static void forget_blocks(void) {
++    drain_audio();
++    ahead.blocks[0].size = ahead.blocks[1].size = 0;
++}
++
++void kr_disc_read_ahead(unsigned bytes, kr_disc_start_job start, void (*join)(void *)) {
++    drain_audio();
++    free(ahead.blocks[0].data);
++    memset(&ahead, 0, sizeof ahead);
++    if (!bytes || bytes > 1024u * 1024u || !start || !join) return;
++    uint8_t *space = malloc(2u * bytes);
++    if (!space) return;
++    ahead.blocks[0].data = space;
++    ahead.blocks[1].data = space + bytes;
++    ahead.bytes = bytes;
++    ahead.start = start;
++    ahead.join = join;
++}
++
++static int file_audio(struct track *t, uint64_t at, unsigned bytes, uint8_t *dst) {
++    return seek_to(t->f, t->offset + (int64_t)at) && fread(dst, 1, bytes, t->f) == bytes;
++}
++
++static int fill_block(void *arg) {
++    struct audio_block *b = arg;
++    if (!file_audio(b->track, b->at, b->size, b->data)) b->size = 0;
++    return 0;
++}
++
++static int holds(const struct audio_block *b, const struct track *t, uint64_t at) {
++    return b->track == t && at >= b->at && at - b->at < b->size;
++}
++
++static void request_block(struct audio_block *b, struct track *t, uint64_t at, uint64_t kept) {
++    b->track = t;
++    b->at = at;
++    b->size = kept - at > ahead.bytes ? ahead.bytes : (unsigned)(kept - at);
++}
++
++static int buffered_audio(struct track *t, uint64_t at, unsigned bytes, uint8_t *dst, uint64_t kept) {
++    while (bytes) {
++        struct audio_block *now = &ahead.blocks[ahead.playing];
++        if (!holds(now, t, at)) {
++            drain_audio();
++            struct audio_block *other = &ahead.blocks[ahead.playing ^ 1u];
++            if (holds(other, t, at)) {
++                ahead.playing ^= 1u;
++                other = now;
++                now = &ahead.blocks[ahead.playing];
++            } else {
++                request_block(now, t, at, kept);
++                fill_block(now);
++                if (!now->size) return file_audio(t, at, bytes, dst);
++            }
++            uint64_t next = now->at + now->size;
++            if (next == kept) next = 0;        /* a repeating track wraps here */
++            if (!holds(now, t, next) && !holds(other, t, next)) {
++                request_block(other, t, next, kept);
++                ahead.job = ahead.start(fill_block, other);
++                if (!ahead.job) other->size = 0;    /* fall back to on-demand reads */
++            }
++        }
++        unsigned skip = (unsigned)(at - now->at), take = now->size - skip;
++        if (take > bytes) take = bytes;
++        memcpy(dst, now->data + skip, take);
++        dst += take;
++        at += take;
++        bytes -= take;
++    }
++    return 1;
++}
++
+ /* `bytes` bytes of audio track t from byte `at` of it, as 16-bit little-endian stereo. Bytes
+  * after the sectors the image keeps are zeros. Returns 0 if the image cannot be read. */
+ static int read_audio(struct track *t, uint64_t at, unsigned bytes, uint8_t *dst) {
+@@ -240,8 +335,10 @@ static int read_audio(struct track *t, uint64_t at, unsigned bytes, uint8_t *dst
+         bytes -= zeros;
+     }
+     if (!bytes) return 1;
+-    if (t->kept == KEPT_IN_FILE)
+-        return seek_to(t->f, t->offset + (int64_t)at) && fread(dst, 1, bytes, t->f) == bytes;
++    if (t->kept == KEPT_IN_FILE) {
++        if (ahead.bytes) return buffered_audio(t, at, bytes, dst, kept);
++        return file_audio(t, at, bytes, dst);
++    }
+ #ifdef KR_WITH_CHD
+     /* A CHD keeps CD audio with the high byte of each sample first. */
+     while (bytes) {
+@@ -739,6 +836,7 @@ int kr_disc_open(const char *path) {
+ #endif
+         return 0;
+     }
++    forget_blocks();
+     close_tracks(tracks, n_tracks);
+ #ifdef KR_WITH_CHD
+     image_close(&image);
+diff --git a/runtime/src/kr_film.c b/runtime/src/kr_film.c
+index cf9f00b0986a07dbfa0d1208cf759a5d639381b6..8563ac78f3e83a308541e922587f0ffd87147a2e 100644
+--- a/runtime/src/kr_film.c
++++ b/runtime/src/kr_film.c
+@@ -106,6 +106,15 @@ static int decode(struct sound *s) {
+ /* ---- the stream ------------------------------------------------------------------------------------------------------------------ */
+ 
+ enum { PIECE = 16384, LARGEST_PACKET = 6 + 65535 };
++static kr_film_sink film_sink;
++
++void kr_film_set_sink(kr_film_sink sink) { film_sink = sink; }
++
++void kr_film_surface(const struct kr_film_picture *picture, uint32_t tsp, uint32_t tcw,
++                     unsigned texture_width, unsigned texture_height) {
++    if (film_sink) film_sink(picture, tsp, tcw, texture_width, texture_height);
++}
++
+ struct kr_film {
+     kr_film_read read;
+     void *user;
+diff --git a/runtime/src/kr_hifi.h b/runtime/src/kr_hifi.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4baa63491bcf1337cc5d25d0a2e8423226017dd3
+--- /dev/null
++++ b/runtime/src/kr_hifi.h
+@@ -0,0 +1,226 @@
++/* Host playback only. No pointers, resampling state or floating point values
++ * enter the guest or any saved state. Included by kr_mixer.c.
++ * SPDX-License-Identifier: Apache-2.0 (with the project's AI Attribution Addendum)
++ */
++#include <math.h>
++
++#define HD_MAX ((CHUNK * 160u + 146u) / 147u)
++#define HD_TAPS 48
++#define HD_PHASES 640
++#define HD_DELAY 32u
++#define HD_LOOK 48u
++#define HD_BANDS 13
++
++typedef struct {
++    int checked, bank;
++    unsigned page;
++    kr_mixer_clip clip;
++} binding;
++
++static struct {
++    binding samples[KR_MIXER_VOICES];
++    int32_t direct[HD_MAX][2];      /* mixed at output rate */
++    int32_t bus[64][2];             /* disc, movies and unrecognized ADPCM */
++    int32_t align[HD_DELAY][2];
++    float look[HD_LOOK][2], peaks[HD_LOOK], gain;
++    unsigned cursor, stamp, next, noise;
++} hd;
++static int enhanced;
++static kr_mixer_lookup resolve;
++static float coeff[HD_BANDS][HD_PHASES][HD_TAPS];
++static const double bands[HD_BANDS] = {1, .95, .90, .84, .78, .72, .65, .56, .48, .38, .28, .18, .09};
++
++/* Symmetric, phase-normalized Blackman-windowed sinc. Pitching a sound
++ * upward can take it past Nyquist, so select the corresponding low pass. */
++static void filters(void) {
++    if (coeff[0][0][HD_TAPS / 2 - 1] != 0) return;
++    const double pi = 3.14159265358979323846;
++    for (int b = 0; b < HD_BANDS; b++)
++        for (int p = 0; p < HD_PHASES; p++) {
++            double total = 0;
++            for (int i = 0; i < HD_TAPS; i++) {
++                double x = pi * (i - (HD_TAPS / 2 - 1) - (double)p / HD_PHASES);
++                double u = x * (2.0 / HD_TAPS);
++                double win = .42 + .5 * cos(u) + .08 * cos(u + u);
++                double tap = win * (x == 0 ? bands[b] : sin(x * bands[b]) / x);
++                coeff[b][p][i] = (float)tap;
++                total += tap;
++            }
++            for (int i = 0; i < HD_TAPS; i++) coeff[b][p][i] /= (float)total;
++        }
++}
++
++void kr_mixer_flush_output(void) {
++    memset(&hd, 0, sizeof hd);
++    hd.gain = 1;
++    hd.noise = 10331;
++}
++
++void kr_mixer_output(int enable, kr_mixer_lookup lookup) {
++    enhanced = enable != 0;
++    resolve = enhanced ? lookup : NULL;
++    if (enhanced) filters();
++    kr_mixer_flush_output();
++}
++
++static int valid_clip(const kr_mixer_clip *clip, unsigned samples) {
++    return clip->pcm && clip->frames && clip->frames <= 24u * 1024u * 1024u &&
++           clip->offset <= clip->original && samples <= clip->original - clip->offset;
++}
++
++static int available(binding *m, const source *s, unsigned at) {
++    if (!resolve || s->start || s->end != s->length) return 0;
++    unsigned bytes = s->format == KR_MIXER_PCM16 ? s->length * 2u :
++                     s->format == KR_MIXER_PCM8 ? s->length : (s->length + 1u) / 2u;
++    if (s->base >= ram_size || bytes > ram_size - s->base) return 0;
++    if (!m->checked) {
++        m->checked = 1;
++        m->page = UINT32_MAX;
++        m->bank = resolve(ram + s->base, bytes, s->format, 0, &m->clip);
++        if (m->bank && (!valid_clip(&m->clip, s->length) || m->clip.original != s->length))
++            m->bank = 0;
++    }
++    if (m->bank) return 1;
++    if (!s->loop || bytes < 2u * KR_MIXER_PAGE || bytes % KR_MIXER_PAGE ||
++        (s->format != KR_MIXER_PCM16 && s->format != KR_MIXER_ADPCM_STREAM)) return 0;
++    unsigned size = s->format == KR_MIXER_PCM16 ? KR_MIXER_PAGE / 2u : KR_MIXER_PAGE * 2u;
++    unsigned page = at / size;
++    if (m->page != page) {
++        m->page = page;
++        const uint8_t *data = ram + s->base + page * KR_MIXER_PAGE;
++        if (!resolve(data, KR_MIXER_PAGE, s->format, 1, &m->clip) || !valid_clip(&m->clip, size))
++            m->clip.pcm = NULL;
++    }
++    return m->clip.pcm != NULL;
++}
++
++static int16_t read16(const uint8_t *p) {
++    return (int16_t)((uint16_t)p[0] | (uint16_t)p[1] << 8);
++}
++
++/* The virtual voice still advances with the original phase and decoder. Only
++ * sample its audible value here. Live PCM rings are read in place. */
++static float interpolate(const source *s, const kr_mixer_clip *clip, double position,
++                         double ratio, unsigned band, int bank, unsigned at) {
++    int length = clip ? (int)clip->frames : (int)s->end;
++    int wrap = s->loop && (!clip || bank);
++    int start = clip ? 0 : (int)s->start;
++    if (clip && !bank) {
++        unsigned page = s->format == KR_MIXER_PCM16 ? KR_MIXER_PAGE / 2u : KR_MIXER_PAGE * 2u;
++        position += (double)clip->offset - (double)(at / page * page);
++    }
++    double pos = position * ratio;
++    int j = (int)pos;
++    unsigned phase = (unsigned)((pos - j) * HD_PHASES + 0.5);
++    if (phase == HD_PHASES) { ++j; phase = 0; }
++    j -= HD_TAPS / 2 - 1;
++    const float *c = coeff[band][phase];
++    float y = 0;
++    if (clip && j >= 0 && j + HD_TAPS <= length) {
++        const uint8_t *data = clip->pcm + 2u * (unsigned)j;
++        for (int i = 0; i < HD_TAPS; i++) y += c[i] * read16(data + 2 * i);
++    } else {
++        for (int i = 0; i < HD_TAPS; i++) {
++            int k = j + i;
++            if (k < 0 || k >= length) {
++                if (!wrap || start >= length || (k < 0 && start)) continue;
++                int period = length - start;
++                k = start + ((k - start) % period + period) % period;
++            }
++            y += c[i] * (float)(clip ? read16(clip->pcm + 2 * k) : pcm(s, (unsigned)k));
++        }
++    }
++    return y;
++}
++
++/* The next output instant is 'sub' 160ths past this 44100 Hz tick. A block
++ * may start anywhere, even one tick after a previous voice request. */
++static unsigned first_sub(void) {
++    return (147u - ((unsigned)(rendered % 147u) * 160u) % 147u) % 147u;
++}
++
++static unsigned band_for(double ratio) {
++    unsigned band = 0;
++    double rate = ratio * (147.0 / 160.0);
++    if (rate > 1.005)
++        while (band + 1 < HD_BANDS && rate * bands[band] > 0.98) band++;
++    return band;
++}
++
++static void direct_sample(const voice *v, const kr_mixer_clip *clip, int bank,
++                          unsigned sub, unsigned index, int32_t left, int32_t right) {
++    const source *s = &v->live;
++    double ratio = clip ? (double)clip->frames / clip->original : 1.0;
++    unsigned band = band_for(ratio * s->step / PHASE_ONE);
++    double pos = v->position + (v->phase + (double)sub * s->step / 160.0) / PHASE_ONE;
++    float y = interpolate(s, clip, pos, ratio, band, bank, v->position);
++    hd.direct[index][0] += (int32_t)(y * (float)left / 32768.0f);
++    hd.direct[index][1] += (int32_t)(y * (float)right / 32768.0f);
++}
++
++static float noise(void) {
++    hd.noise = hd.noise * 1664525u + 1013904223u;
++    return (float)(hd.noise >> 16) * (1.0f / 65536.0f);
++}
++
++/* One millisecond of lookahead. A single gain follows the louder side, so
++ * loud transients cannot hard-clip the sum or pull the stereo image sideways. */
++static void limit(float l, float r, int16_t *out) {
++    unsigned at = hd.next;
++    hd.look[at][0] = l;
++    hd.look[at][1] = r;
++    float peak = fabsf(l) > fabsf(r) ? fabsf(l) : fabsf(r);
++    hd.peaks[at] = peak;
++    hd.next = (at + 1) % HD_LOOK;
++    /* Anticipate each peak with the gentlest linear attack that reaches
++     * its bound in time. Recover gradually when the peak has passed. */
++    float gain = hd.gain + (1.0f - hd.gain) * 0.00038f;
++    for (unsigned i = 0; i < HD_LOOK; i++) {
++        float ahead = hd.peaks[(hd.next + i) % HD_LOOK];
++        if (ahead * gain > 30300.0f) {
++            float target = 30300.0f / ahead;
++            float step = hd.gain + (target - hd.gain) / (float)(i + 1);
++            if (step < gain) gain = step;
++        }
++    }
++    hd.gain = gain;
++    for (int ch = 0; ch < 2; ch++) {
++        float value = hd.look[hd.next][ch] * hd.gain;
++        if (value != 0) {
++            float a = noise(), b = noise();
++            value += a - b;
++        }
++        out[ch] = (int16_t)clamp16((int32_t)(value >= 0 ? value + .5f : value - .5f));
++    }
++}
++
++/* The 44.1 kHz sources keep their original clock and stereo routing. A
++ * 32-output-frame delay (29.4 input frames) supplies the sinc lookahead.
++ * Align the direct 48 kHz voices to that exact delay before limiting. */
++static void emit_hd(const int32_t *sum, unsigned count) {
++    int16_t frames[2 * HD_MAX];
++    unsigned sub = first_sub(), n = 0;
++    for (unsigned i = 0; i < count; i++) {
++        unsigned now = hd.cursor++ & 63u;
++        hd.bus[now][0] = sum[2*i];
++        hd.bus[now][1] = sum[2*i+1];
++        for (; sub < 160; sub += 147) {
++            unsigned shifted = sub + 30u * 160u - HD_DELAY * 147u;
++            const float *c = coeff[0][(shifted % 160u) * (HD_PHASES / 160u)];
++            unsigned head = now - 30u + shifted / 160u - (HD_TAPS/2 - 1);
++            unsigned slot = hd.stamp++ % HD_DELAY;
++            float left = (float)hd.align[slot][0], right = (float)hd.align[slot][1];
++            hd.align[slot][0] = (int32_t)(((int64_t)hd.direct[n][0] * step_gain[master_vol]) >> 15);
++            hd.align[slot][1] = (int32_t)(((int64_t)hd.direct[n][1] * step_gain[master_vol]) >> 15);
++            for (int k = 0; k < HD_TAPS; k++) {
++                const int32_t *row = hd.bus[(head + k) & 63u];
++                left += c[k] * (float)row[0];
++                right += c[k] * (float)row[1];
++            }
++            limit(left, right, frames + n*2);
++            n++;
++        }
++        sub -= 160;
++    }
++    sink(frames, n, sink_user);
++}
+diff --git a/runtime/src/kr_mixer.c b/runtime/src/kr_mixer.c
+index 5ad396016a1a03e555bb3193d2c2c889e4590e48..5c23020ba5efc1110460c4658a2a18375b56f83d 100644
+--- a/runtime/src/kr_mixer.c
++++ b/runtime/src/kr_mixer.c
+@@ -125,6 +125,7 @@ static void defaults(voice *v) {
+ 
+ void kr_mixer_reset(const uint8_t *memory, uint32_t size) {
+     tables();
++    kr_mixer_flush_output();
+     kr_mixer_set_preclip(NULL, NULL);
+     memset(voices, 0, sizeof voices);
+     for (unsigned i = 0; i < KR_MIXER_VOICES; i++) {
+@@ -200,6 +201,8 @@ static int32_t pcm(const source *s, uint32_t index) {
+     return at < ram_size ? (int32_t)(int8_t)ram[at] * 256 : 0;
+ }
+ 
++#include "kr_hifi.h"
++
+ static void adpcm_decode(voice *v, uint32_t index) {
+     uint32_t at = v->live.base + index / 2u;
+     unsigned nibble = at < ram_size ? (ram[at] >> ((index & 1u) * 4u)) & 15u : 0;   /* low half first */
+@@ -308,6 +311,7 @@ void kr_mixer_key_on(unsigned index, int loop) {
+     if (!v || !kr_mixer_active()) return;
+     v->pending.loop = loop != 0;
+     v->live = v->pending;
++    if (enhanced) memset(&hd.samples[index], 0, sizeof hd.samples[index]);
+     v->level = v->next_level;
+     v->pan = v->next_pan;
+     v->send = v->next_send;
+@@ -345,6 +349,8 @@ uint32_t kr_mixer_position(unsigned index) {
+ /* ---- mixing ------------------------------------------------------------------------------- */
+ 
+ static void mix(voice *v, int32_t *out, unsigned count) {
++    unsigned sub = enhanced ? first_sub() : 0, index = 0;
++    binding *m = &hd.samples[v - voices];
+     for (unsigned i = 0; i < count && v->playing; i++) {
+         int32_t sample = v->s0 + (int32_t)(((int64_t)(v->s1 - v->s0) * (int32_t)v->phase) >> PHASE_BITS);
+         int32_t left = v->gain_l, right = v->gain_r;
+@@ -358,8 +364,19 @@ static void mix(voice *v, int32_t *out, unsigned count) {
+             right = (int32_t)((int64_t)right * v->release / RELEASE);
+             if (!--v->release) v->playing = 0;
+         }
+-        out[2u * i] += (sample * left) >> 15;
+-        out[2u * i + 1u] += (sample * right) >> 15;
++        int known = enhanced && available(m, &v->live, v->position);
++        int direct = known || (enhanced && v->live.format < KR_MIXER_ADPCM);
++        if (!direct) {
++            out[2u * i] += (sample * left) >> 15;
++            out[2u * i + 1u] += (sample * right) >> 15;
++        }
++        if (enhanced) {
++            for (; sub < 160; sub += 147) {
++                if (direct) direct_sample(v, known ? &m->clip : NULL, m->bank, sub, index, left, right);
++                index++;
++            }
++            sub -= 160;
++        }
+ 
+         v->phase += v->live.step;
+         for (uint32_t steps = v->phase >> PHASE_BITS; steps && v->playing; steps--) {
+@@ -383,6 +400,7 @@ void kr_mixer_render(uint64_t tick) {
+         int32_t sum[2u * CHUNK];
+         int16_t out[2u * CHUNK];
+         memset(sum, 0, sizeof(int32_t) * 2u * count);
++        if (enhanced) memset(hd.direct, 0, sizeof hd.direct);
+         for (unsigned i = 0; i < KR_MIXER_VOICES; i++)
+             if (voices[i].playing) mix(&voices[i], sum, count);
+         if (cd_source) {
+@@ -402,8 +420,11 @@ void kr_mixer_render(uint64_t tick) {
+                 sum[i] = (int32_t)(((int64_t)sum[i] * mg) >> 15);
+         }
+         if (preclip) preclip(sum, count, preclip_user);
+-        for (unsigned i = 0; i < 2u * count; i++) out[i] = (int16_t)clamp16(sum[i]);
+-        sink(out, count, sink_user);
++        if (enhanced) emit_hd(sum, count);
++        else {
++            for (unsigned i = 0; i < 2u * count; i++) out[i] = (int16_t)clamp16(sum[i]);
++            sink(out, count, sink_user);
++        }
+         rendered += count;
+     }
+ }
+diff --git a/tests/test_disc_audio.c b/tests/test_disc_audio.c
+index 8b75581c79ca4ab0fee7207ec410755e4cb13669..09f9c5fc8714e3ed5d52e80b1df234c62a9e898a 100644
+--- a/tests/test_disc_audio.c
++++ b/tests/test_disc_audio.c
+@@ -4,14 +4,13 @@
+  */
+ #include "kr/kr.h"
+ #include "kr/kr_mixer.h"
++#include "kr/kr_disc.h"
+ 
+ #include <assert.h>
+ #include <stdio.h>
+ #include <string.h>
+ 
+ void kr_runtime_init(void);
+-int kr_disc_open(const char *dir);
+-void kr_disc_cdda(const char *dir);
+ int kr_gdrom_call(kr_ctx *c);
+ const kr_fn_entry kr_fn_table[] = {{0, 0}}, kr_continuation_table[] = {{0, 0}};
+ const uint32_t kr_fn_count = 0, kr_continuation_count = 0;
+@@ -276,11 +275,69 @@ static void test_samples(kr_ctx *c) {
+     assert(kr_disc_open("."));
+ }
+ 
++/* Defer each job all the way to join, occasionally declining to schedule it. A read
++ * straddles blocks, and no code can consume prefetched bytes before joining. */
++static int (*delayed)(void *);
++static void *pending;
++static unsigned requests, joins, refused;
++static int decline;
++
++static void *post(int (*job)(void *), void *arg) {
++    assert(!pending && job && arg);
++    requests++;
++    if (decline && requests % 3u == 0) {
++        refused++;
++        return NULL;
++    }
++    delayed = job;
++    pending = arg;
++    return arg;
++}
++
++static void wait_job(void *arg) {
++    assert(arg && arg == pending);
++    assert(delayed(arg) == 0);
++    pending = NULL;
++    joins++;
++}
++
++static void test_read_ahead(kr_ctx *c) {
++    kr_disc_read_ahead(4100, post, wait_job);
++    start_listening();
++    assert(command(c, 20, 3, 3, 15) == 2);
++    listen(SECOND * 2u);
++    expect_track(0, 3, 0, 74u * 588u);
++    expect_track(74u * 588u, 3, 0, 74u * 588u);
++    expect_track(148u * 588u, 3, 0, 2u * 588u);
++    assert(pending && joins > 80 && requests < 100);
++    /* Reopening and disabling must both drain a live read, even at a pause. */
++    assert(kr_disc_open("."));
++    assert(!pending && requests == joins);
++    decline = 1;
++    test_samples(c);
++    assert(!pending && refused && requests == joins + refused);
++    decline = 0;
++    start_listening();
++    assert(command(c, 20, 3, 3, 0) == 2);
++    listen(SECOND / 100);
++    assert(command(c, 22, 0, 0, 0) == 2);
++    assert(pending);
++    kr_disc_read_ahead(0, NULL, NULL);
++    assert(!pending && requests == joins + refused);
++    assert(command(c, 23, 0, 0, 0) == 2);
++    listen(SECOND / 100);
++    expect_track(0, 3, 0, 882);
++    kr_mixer_set_sink(NULL, NULL);
++    kr_cycles = 0;
++    assert(kr_disc_open("."));
++}
++
+ int main(void) {
+     kr_ctx c = {0};
+     kr_runtime_init();
+     assert(kr_disc_open("."));
+     test_samples(&c);
++    test_read_ahead(&c);
+     test_clock(&c);
+     test_rejections(&c);
+     test_reopen(&c);
+diff --git a/tests/test_film.c b/tests/test_film.c
+index a547cf6d68ddb164d57983a453824c32775b9f58..399d1d9b8c482169dc074ceaf6e5369f4e126fb7 100644
+--- a/tests/test_film.c
++++ b/tests/test_film.c
+@@ -489,7 +489,26 @@ static size_t from_memory(void *user, uint64_t offset, void *to, size_t bytes) {
+     return bytes;
+ }
+ 
++/* The decoder must not publish any picture on its own. A native guest
++ * texture upload selects exactly one surface and can retire it explicitly. */
++static const struct kr_film_picture *shown;
++static unsigned presentations;
++
++static void see_picture(const struct kr_film_picture *p, uint32_t tsp, uint32_t tcw,
++                        unsigned width, unsigned height) {
++    if (p) {
++        CHECK(tsp == 0xA123u && tcw == 0xF145u);
++        CHECK(width == 512 && height == 256);
++    } else {
++        CHECK(!tsp && !tcw && !width && !height);
++    }
++    shown = p;
++    presentations++;
++}
++
+ static void test_film(int stereo) {
++    presentations = 0;
++    kr_film_set_sink(see_picture);
+     make_film(stereo);
+     kr_film *f = kr_film_open(from_memory, file);
+     CHECK(f);
+@@ -504,7 +523,9 @@ static void test_film(int stereo) {
+         if (any(2) || samples == SAMPLES) {
+             const struct kr_film_picture *p = kr_film_next(f);
+             if (p) {
+-                CHECK(count < PICTURES);
++                CHECK(count < PICTURES && presentations == (unsigned)count);
++                kr_film_surface(p, 0xA123u, 0xF145u, 512, 256);
++                CHECK(shown == p && presentations == (unsigned)count + 1);
+                 keep(p, picture);
+                 CHECK(!memcmp(picture, made[count++], WHOLE));
+             } else {
+@@ -519,6 +540,11 @@ static void test_film(int stereo) {
+         over = (count == PICTURES) + (samples == SAMPLES);
+     }
+     CHECK(!kr_film_next(f));
++    kr_film_surface(NULL, 0, 0, 0, 0);
++    CHECK(!shown && presentations == (unsigned)count + 1);
++    kr_film_set_sink(NULL);
++    kr_film_surface(NULL, 0, 0, 0, 0);
++    CHECK(presentations == (unsigned)count + 1);
+     kr_film_close(f);
+ }
+ 
+diff --git a/tests/test_mixer.c b/tests/test_mixer.c
+index 18ddff2b2251c3c3b85a9b1fa39b337e1762942b..7f6ffbd791afbb46e91a541c0c33856064289d80 100644
+--- a/tests/test_mixer.c
++++ b/tests/test_mixer.c
+@@ -443,7 +443,118 @@ static void master_volume(void) {
+     assert(out[0] == 12000 && out[1] == 12000);
+ }
+ 
++/* A different audible sample must not change what the game can see. */
++static unsigned resolves;
++static const uint8_t replacement[990 * 2] = {0x10, 0x27};
++
++static int lookup(const uint8_t *data, unsigned bytes, unsigned format, int page, kr_mixer_clip *clip) {
++    if (bytes != 128 || page || data != ram || format != KR_MIXER_ADPCM_STREAM) return 0;
++    resolves++;
++    *clip = (kr_mixer_clip){ replacement, 990, 256, 0 };
++    return 1;
++}
++
++static uint8_t record[KR_MIXER_PAGE * 3];
++static int streamed(const uint8_t *data, unsigned bytes, unsigned format, int page, kr_mixer_clip *clip) {
++    if (format != KR_MIXER_PCM16 || !page || bytes != KR_MIXER_PAGE) return 0;
++    resolves++;
++    unsigned where = data[0];   /* one-based page marker for this test */
++    if (!where) return 0;
++    *clip = (kr_mixer_clip){ record, sizeof record / 2, sizeof record / 2,
++                             (where - 1) * (KR_MIXER_PAGE / 2) };
++    return 1;
++}
++
++static void hd_ring(void) {
++    start();
++    kr_mixer_output(1, streamed);
++    resolves = 0;
++    for (unsigned i = 0; i < sizeof record; i += 2)
++        record[i+1] = (uint8_t)(4u + 4u * (i / KR_MIXER_PAGE));
++    ram[0] = 1;
++    ram[KR_MIXER_PAGE] = 2;
++    kr_mixer_open(0, 0, 2u * KR_MIXER_PAGE, KR_MIXER_PCM16, 1u << 11);
++    kr_mixer_key_on(0, 1);
++    for (unsigned i = 0; i < 5; i++) {
++        if (i == 1) ram[0] = 3;                 /* refill after the first page */
++        if (i == 2) ram[KR_MIXER_PAGE] = 0;     /* unknown page */
++        if (i == 3) ram[0] = 4;                 /* invalid replacement offset */
++        frames = 0;
++        kr_mixer_render((i + 1) * 2048u);
++        assert(frames == 2229 || frames == 2230);
++        assert(resolves == i + 1);
++        int level = i < 3 ? 1024 * (int)(i + 1) : 0;
++        for (unsigned f = 140; f < 2000; f++)
++            assert(abs((int)out[2*f] - level) <= 2);
++    }
++    kr_mixer_output(0, NULL);
++}
++
++static void hd_attack(void) {
++    start();
++    kr_mixer_output(1, NULL);
++    for (int i = 0; i < 400; i++) put16(2*i, i == 147 ? 30000 : 2500);
++    for (unsigned i = 0; i < 4; i++) {
++        kr_mixer_open(i, 0, 800, KR_MIXER_PCM16, 0);
++        kr_mixer_key_on(i, 0);
++    }
++    kr_mixer_render(294);
++    assert(frames == 320);
++    /* Center impulse at 147 * 160/147 + 32 + 47. Keep the preceding
++     * sustained tone free of the step an instantaneous clamp would add. */
++    assert(abs(out[2 * 239] - 30300) <= 3);
++    for (unsigned k = 180; k < 213; k++)
++        assert(abs(out[2*k] - out[2*k-2]) < 250);
++    assert(out[2*180] > 9990 && out[2*211] < 7500);
++    kr_mixer_output(0, NULL);
++}
++
++static void hd_test(void) {
++    int16_t reference[2 * 3200];
++    for (int partition = 0; partition < 2; partition++) {
++        start();
++        kr_mixer_output(1, lookup);
++        resolves = 0;
++        kr_mixer_open(5, 0, 128, KR_MIXER_ADPCM_STREAM, 0);
++        kr_mixer_key_on(5, 1);
++        if (partition) for (unsigned t = 1; t < 2940; t += 7) kr_mixer_render(t);
++        kr_mixer_render(2940);
++        assert(frames == 3200 && kr_mixer_position(5) == 2940u % 256u && resolves == 1);
++        int loudest = 0;
++        for (unsigned i = 0; i < 2 * frames; i++) if (abs(out[i]) > loudest) loudest = abs(out[i]);
++        assert(loudest > 1000 && loudest < 12000);
++        if (!partition) memcpy(reference, out, sizeof reference);
++        else assert(!memcmp(reference, out, sizeof reference));
++        kr_mixer_flush_output();
++        kr_mixer_render(2950);
++        assert(resolves == 2 && kr_mixer_position(5) == 2950u % 256u);
++    }
++    start();
++    kr_mixer_output(1, NULL);
++    for (int i = 0; i < 128; i++) put16(2*i, 30000);
++    for (unsigned i = 0; i < 4; i++) {
++        kr_mixer_open(i, 0, 256, KR_MIXER_PCM16, 0);
++        kr_mixer_pan(i, 0x1F);
++        kr_mixer_key_on(i, 1);
++    }
++    kr_mixer_render(1470);
++    assert(frames == 1600);
++    for (unsigned i = 256; i < frames; i++) {
++        assert(out[2*i] > 30295 && out[2*i] < 30305);
++        assert(!out[2*i+1]);
++    }
++    /* PCM rings stay live even without a keyed bank. */
++    for (int i = 0; i < 128; i++) put16(2*i, -500);
++    kr_mixer_render(2205);
++    assert(frames == 2400 && out[2*2300] < -500);
++    kr_mixer_output(0, NULL);
++    start();
++}
++
+ int main(void) {
++    hd_ring();
++    hd_attack();
++    hd_test();
+     preclip();
+     disc_input();
+     master_volume();
