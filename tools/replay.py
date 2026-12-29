@@ -16,6 +16,7 @@ from build_dc import external_folder, file_hash
 DIGEST = re.compile(r"[0-9a-f]{64}")
 SUMMARY = re.compile(r"katana-recomp: (\d+) frames, (\d+) render requests \((\d+) drawn, "
                      r"(\d+) without a scene\).*?(\d+) dropped, (\d+) unsupported")
+GRAPHICS = re.compile(r"katana-recomp: (OpenGL [^\n]*?), \d+ x \d+")
 PACK = re.compile(r"texture pack: (\d+) textures drawn from it, (\d+) images read \((\d+) could not be\)")
 
 
@@ -58,8 +59,9 @@ def read_route(path):
     return route
 
 
-def drive(session, route, *, folder=None, checkpoint=None):
-    """Run from boot to the end or through one numbered shot. Keep the session open."""
+def drive(session, route, *, folder=None, checkpoint=None, renewed=None):
+    """Run from boot to the end or through one numbered shot. Keep the session open.
+    With a list for `renewed`, put the same steps there with this player's own pictures."""
     same, different, active, peaks = 0, [], 0, set()
     telemetry = hashlib.sha256()
     target = route["name"]
@@ -72,6 +74,8 @@ def drive(session, route, *, folder=None, checkpoint=None):
             prev = state["frame"]
             state = session.step(*event)
             require(state["frame"] == prev + event[0], "player advanced by an unexpected number of frames")
+            if renewed is not None:
+                renewed.append(event)
             game = state["game"]
             if game.get("active"):
                 active += 1
@@ -81,8 +85,12 @@ def drive(session, route, *, folder=None, checkpoint=None):
         else:
             state, frame = session.shot()
             _, f, r, expected = event
-            require((state["frame"], state["renders"]) == (f, r), f"{target} diverged at frame {f}")
-            if file_hash(frame) == expected:
+            digest = file_hash(frame)
+            if renewed is not None:
+                renewed.append(["shot", state["frame"], state["renders"], digest])
+            else:
+                require((state["frame"], state["renders"]) == (f, r), f"{target} diverged at frame {f}")
+            if digest == expected:
                 same += 1
             else:
                 different.append(f)
@@ -94,22 +102,36 @@ def drive(session, route, *, folder=None, checkpoint=None):
                    "samples": active, "race_sha256": telemetry.hexdigest(), "courses": sorted(peaks)}
 
 
+def renew(route, events, counts, card, path):
+    """Write a recording of the same buttons with what this player made of them."""
+    renewed = {**route, "events": events, "summary": counts, "card": card}
+    with path.open("x", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps(renewed, separators=(",", ":"), ensure_ascii=False) + "\n")
+    return read_route(path)
+
+
 def play(route, args):
     target = route["name"]
-    folder = None
+    folder, renewed = None, [] if args.renew else None
     if args.keep_frames:
         folder = external_folder(args.keep_frames) / target
         folder.mkdir(exist_ok=False)
     with Driver(args.player, args.disc, args.scratch, card=bool(route["card"]), coach=args.coach,
-                pack=args.textures, wide=args.wide, scale=args.scale, msaa=args.msaa,
+                pack=args.textures, wide=args.wide, original_sight=True, scale=args.scale, msaa=args.msaa,
                 clear_picture=args.clear_picture, sound_check=args.sound_check, hd_movies=args.hd_movies,
                 hd_sound=args.hd_sound, sound_pack=args.sound_pack) as session:
-        _, results = drive(session, route, folder=folder)
+        _, results = drive(session, route, folder=folder, renewed=renewed)
         log = session.finish()
-        if route["card"]:
-            require(file_hash(session.unit / "A1.bin") == route["card"], f"{target} VMU result changed")
+        card = file_hash(session.unit / "A1.bin") if route["card"] else None
     counts = SUMMARY.findall(log)
-    require(counts and list(map(int, counts[-1])) == route["summary"], f"{target} render totals changed")
+    require(counts, f"{target} no render totals")
+    counts = list(map(int, counts[-1]))
+    if args.renew:
+        path = args.renew / f"{target}.json"
+        route = renew(route, renewed, counts, card, path)
+        results["route_sha256"] = file_hash(path)
+    require(card == route["card"], f"{target} VMU result changed")
+    require(counts == route["summary"], f"{target} render totals changed")
     levels = [s.lower() for s in re.findall(r'files: open "([^"]+)\.ddc"', log, re.I)]
     require(route["level"] in levels, f"{target} expected course did not load")
     peaks = results.pop("courses")
@@ -133,8 +155,9 @@ def play(route, args):
             require(starts > 0 and "invalid or missing sound pack" not in log, "sound bank was not used")
         results["audio"] = dict(hz=hz, frames=samples, active=active, clipped=clipped, peak=peak,
                                 bank_starts=starts, stream_pages=pages)
+    graphics = GRAPHICS.search(log)
     return {**results, "summary": route["summary"], "card_sha256": route["card"], "course": peaks[0],
-            "pack": list(map(int, pack[-1])) if pack else None}
+            "pack": list(map(int, pack[-1])) if pack else None, "graphics": graphics[1] if graphics else None}
 
 
 def main():
@@ -147,6 +170,8 @@ def main():
     p.add_argument("--keep-frames", type=Path, help="private parent for new per-case folders outside Git")
     p.add_argument("--compare", type=Path, help="require identical live observations to a prior report")
     p.add_argument("--timing-only", action="store_true", help="still count pixel differences, allow them in this run")
+    p.add_argument("--renew", type=Path, help="new folder outside Git: write the recordings with this player's own "
+                   "pictures and counters. A strict run needs pictures from the same graphics driver")
     p.add_argument("--coach", action="store_true")
     p.add_argument("--wide", action="store_true")
     p.add_argument("--scale", type=int, default=1)
@@ -161,6 +186,9 @@ def main():
     if args.report:
         external_folder(args.report.parent)
         require(not args.report.exists() and not args.report.is_symlink(), "choose a fresh report file")
+    if args.renew:
+        args.renew = external_folder(args.renew)
+        require(not any(args.renew.iterdir()) and not args.compare, "--renew needs a new folder and no --compare")
     paths = [p for d in args.routes for p in (sorted(d.glob("*.json")) if d.is_dir() else [d])]
     require(0 < len(paths) <= 100, "select 1 to 100 routes")
     data = [(read_route(path), file_hash(path)) for path in paths]
@@ -174,19 +202,19 @@ def main():
     records, passed = [], True
     for route, checksum in data:
         result = play(route, args)
-        result["route_sha256"] = checksum
+        result.setdefault("route_sha256", checksum)
         if args.compare:
             ref = reference.get(result["name"])
             require(ref and all(result[k] == ref[k] for k in ("race_sha256", "samples", "route_sha256")),
                     f"{result['name']} race telemetry or controller inputs changed")
-        if result["images_changed"] and not args.timing_only:
+        if result["images_changed"] and not args.timing_only and not args.renew:
             passed = False
         records.append(result)
         print(f"{route['name']} | {result['samples']} active samples | {result['images_equal']} identical, "
               f"{len(result['images_changed'])} different images | timing and saves OK", flush=True)
     if args.report:
         with args.report.open("x", encoding="utf-8") as f:
-            json.dump({"schema": 1, "strict": not args.timing_only, "passed": passed,
+            json.dump({"schema": 1, "strict": not args.timing_only and not args.renew, "passed": passed,
                        "player_sha256": file_hash(args.player), "results": records}, f, indent=2)
             f.write("\n")
     return 0 if passed else 1

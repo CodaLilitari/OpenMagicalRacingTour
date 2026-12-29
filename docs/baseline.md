@@ -12,7 +12,7 @@ This documents the recompiled Dreamcast baseline (`1ST_READ.BIN`, US V1.001 `T36
 python3 tools/build_dc.py /path/to/game.gdi /path/to/work --cc gcc -j 4 --play
 ```
 
-Pass `--play-only` to skip `kr_headless`, or `--sdl DIR` if SDL3 is installed outside `pkg-config`. Run the resulting player directly on the extracted track folder (which supplies CDDA audio automatically):
+The player needs SDL 3.4 or newer. Pass `--play-only` to skip `kr_headless`, or `--sdl DIR` if SDL3 is installed outside `pkg-config`. Run the resulting player directly on the extracted track folder (which supplies CDDA audio automatically):
 
 ```sh
 /path/to/work/builds/kr-headless-*/kr_play /path/to/work/tracks

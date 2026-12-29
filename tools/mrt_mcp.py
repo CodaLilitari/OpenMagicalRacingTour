@@ -39,6 +39,8 @@ TOOLS = [
     tool("race_screen", "Return this offline player's current PNG and telemetry. Set presented to false "
          "for the unfiltered render or true for the displayed game picture.",
          {"presented": {"type": "boolean"}}),
+    tool("race_sight", "Read what the camera leaves out of the picture right now and why: ground blocks, objects, "
+         "distant scenery and lights, counted by reason (behind, far, left, right, above, below, switched off)."),
     tool("race_reset", "Discard this session and start again on the same disc. No persistent VMU."),
 ]
 
@@ -145,7 +147,7 @@ class Bridge:
         route = self.routes[name]
         checked(index, 1, checkpoint_count(route))
         self.close()
-        self.player = self.stack.enter_context(self.factory(card=bool(route["card"])))
+        self.player = self.stack.enter_context(self.factory(card=bool(route["card"]), recorded=True))
         try:
             state, result = drive(self.player, route, checkpoint=index)
         except Exception:
@@ -182,6 +184,8 @@ class Bridge:
             return content(state, {"type": "image", "mimeType": "image/png", "data": screen(path)})
         if name == "race_audio":
             return content(self.player.sound())
+        if name == "race_sight":
+            return content(self.player.sight())
         return content(self.player.state())
 
     def dispatch(self, message):
@@ -206,7 +210,7 @@ class Bridge:
                 return error(tag, -32602, "Expected protocol version, capabilities and client info")
             self.stage = "waiting"
             result = {"protocolVersion": PROTOCOL, "capabilities": {"tools": {"listChanged": False}},
-                      "serverInfo": {"name": "omrt-practice", "version": "0.2.0"}}
+                      "serverInfo": {"name": "omrt-practice", "version": "0.3.0"}}
         elif self.stage != "ready":
             return error(tag, -32002, "Finish initialization first")
         elif method == "tools/list":
@@ -246,12 +250,15 @@ def serve(bridge, stdin, stdout):
         bridge.close()
 
 
-if __name__ == "__main__":
+def command_line():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--player", type=Path, required=True)
     parser.add_argument("--disc", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--textures", type=Path)
+    parser.add_argument("--wide", action="store_true", help="Run in 16:9")
+    parser.add_argument("--scale", type=int, choices=(1, 2), default=1, help="Internal resolution, 1x or 2x")
+    parser.add_argument("--msaa", type=int, choices=(0, 2, 4, 8), default=0)
     parser.add_argument("--clear-picture", action="store_true", help="Capture the final filtered picture")
     parser.add_argument("--sound-check", action="store_true", help="Expose offline mixer counts and peak level")
     parser.add_argument("--hd-movies", action="store_true")
@@ -260,16 +267,25 @@ if __name__ == "__main__":
     parser.add_argument("--coach", action="store_true")
     parser.add_argument("--allow-images", action="store_true", help="Permit this client to receive local game images")
     parser.add_argument("--recordings", type=Path, help="Enable named checkpoints from an external recording folder")
+    return parser
+
+
+def player_options(a):
+    return dict(coach=a.coach, pack=a.textures, wide=a.wide, scale=a.scale, msaa=a.msaa,
+                clear_picture=a.clear_picture, sound_check=a.sound_check, hd_movies=a.hd_movies,
+                hd_sound=a.hd_sound, sound_pack=a.sound_pack)
+
+
+if __name__ == "__main__":
+    parser = command_line()
     a = parser.parse_args()
     try:
         routes = recordings(a.recordings) if a.recordings else {}
     except (KeyError, ValueError, OSError, RecursionError) as exc:
         parser.error(str(exc))
 
-    def player(card=False):
-        return Driver(a.player, a.disc, a.scratch, coach=a.coach, pack=a.textures, card=card,
-                      clear_picture=a.clear_picture, sound_check=a.sound_check, hd_movies=a.hd_movies,
-                      hd_sound=a.hd_sound, sound_pack=a.sound_pack)
+    def player(card=False, recorded=False):
+        return Driver(a.player, a.disc, a.scratch, card=card, original_sight=recorded, **player_options(a))
 
     audio = a.sound_check or a.hd_sound or bool(a.sound_pack)
     serve(Bridge(player, a.allow_images, routes, sound_check=audio), sys.stdin.buffer, sys.stdout)

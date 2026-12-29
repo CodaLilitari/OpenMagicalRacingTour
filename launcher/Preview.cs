@@ -12,7 +12,7 @@ namespace Racing {
             }
         }
         internal void Generate() {
-            folder=@"D:\Games\MagicalRacing-v0.2.0";
+            folder=@"D:\Games\MagicalRacing-v0.3.0";
             Shot("first");
             disc=@"D:\Games\MagicalRacing-v0.1.0\tracks\disc.toc";Ready();Shot("upgrade");
             disc=@"D:\Discs\Magical Racing Tour.chd";

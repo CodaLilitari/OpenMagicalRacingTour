@@ -1,7 +1,7 @@
 /* OpenMagicalRacingTour: native Shinobi console / timer / RTC / config library (US V1.001).
  *
  * Replaces Shinobi syHw / syChain / syTmrGen / syRtc / syCfg / syBt / syG2Dma and the
- * game's two direct TMU1 timer helpers (0x8C09F8A0, 0x8C09F920) with Katana's clean-room
+ * game's two direct TMU1 timer helpers (0x8C09F8A0, 0x8C09F920) with Katana's own
  * console API (kr_console.h), retiring SH-4 VBR interrupt chains, Holly IRQ mask
  * registers, TMU1/TMU2 hardware registers, RTC MMIO, FlashROM BIOS reads, and G2 DMA
  * suspend/resume registers.

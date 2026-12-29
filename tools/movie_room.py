@@ -93,7 +93,7 @@ def watch(folder, key, *, temporary=False):
                 work = Path(tmp)
                 play(build(work, bd.patched_toolkit(work), os.environ.get("CC") or "cc"))
         else:
-            raise ValueError("Choose a player made with Windows Full v0.2.0 for Movie Room.")
+            raise ValueError("Choose a player made with Windows Full v0.2.0 or newer for Movie Room.")
 
 
 if __name__ == "__main__":

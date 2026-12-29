@@ -264,7 +264,7 @@ The runtime profile observed **16** callback entries into `0x8C05C6A0`–`0x8C0D
 
 ## 7. Native replacement plan and order for Lane E
 
-`katana-recomp`'s `origin/native` branch already ships reusable, clean-room native Dreamcast library modules under `runtime/lib/` (`kr_lib.h`, `kr_backup.h`, `kr_files.h`, `kr_maple.h`, `kr_voice.h`, `kr_film.h`, `kr_picture.h`, `kr_console.h`). Each family below can be built as a game-specific override CSV + thin C shim linking `runtime/lib/`, verified frame-for-frame and file-for-file against the baseline runs in [tools/profile_boundary.py](../tools/profile_boundary.py):
+`katana-recomp`'s `origin/native` branch already ships reusable native Dreamcast library modules under `runtime/lib/` (`kr_lib.h`, `kr_backup.h`, `kr_files.h`, `kr_maple.h`, `kr_voice.h`, `kr_film.h`, `kr_picture.h`, `kr_console.h`). Each family below can be built as a game-specific override CSV + thin C shim linking `runtime/lib/`, verified frame-for-frame and file-for-file against the baseline runs in [tools/profile_boundary.py](../tools/profile_boundary.py):
 
 ### Phase 1 — Saves / VMU Backup (`kr_backup.h`) — easiest quick win
 

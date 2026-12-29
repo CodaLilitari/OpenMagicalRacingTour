@@ -250,7 +250,7 @@ def build_libmain(
     opt: str = "-O2",
     jobs: int = 4,
     baseline: bool = False,
-    no_port: bool = False,
+    no_cleanroom: bool = False,
     strip: bool = True,
 ) -> Path:
     gen = work / "generated"
@@ -262,7 +262,7 @@ def build_libmain(
     ]
     native_sources: list[Path] = []
     if not baseline:
-        flags = build_dc.native_build_flags(include_port=not no_port)
+        flags = build_dc.native_build_flags(clean_room=not no_cleanroom)
         it = iter(flags)
         for tok in it:
             if tok == "--overrides":
@@ -596,7 +596,7 @@ def package_android(
     jobs: int = 4,
     keep_build: bool = False,
     baseline: bool = False,
-    no_port: bool = False,
+    no_cleanroom: bool = False,
     install: bool = False,
     make_chd: bool = False,
 ) -> Path:
@@ -635,7 +635,7 @@ def package_android(
         libmain = build_libmain(
             boot, toolkit, work,
             ndk_bin=ndk_bin, sdl_src=sdl_root, sdl_lib=lib_sdl, sdl_cfg_dir=sdl_cfg_dir,
-            api=api, opt=opt, jobs=jobs, baseline=baseline, no_port=no_port,
+            api=api, opt=opt, jobs=jobs, baseline=baseline, no_cleanroom=no_cleanroom,
         )
 
         out_apk = out / APK_FILENAME
@@ -715,8 +715,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--opt", default="-O2", choices=("-O1", "-O2", "-O3"), help="C optimisation level (default: -O2)")
     parser.add_argument("-j", "--jobs", type=int, default=min(8, os.cpu_count() or 1), help="Parallel compile jobs")
     parser.add_argument("--keep-build", action="store_true", help="Keep intermediate build files under OUT_DIR/.android-build-work")
-    parser.add_argument("--baseline", action="store_true", help="Build raw recompiled baseline without native/ or port/")
-    parser.add_argument("--no-port", action="store_true", help="Omit port/ C game-routine overrides")
+    parser.add_argument("--baseline", action="store_true", help="Build everything as it is on the disc, without native/ or cleanroom/")
+    parser.add_argument("--no-cleanroom", action="store_true", help="Keep the camera from the disc")
     parser.add_argument("--make-chd", action="store_true",
                         help="Also build a verified single-file MagicalRacingTour.chd in OUT_DIR using chdman")
     parser.add_argument("--install", action="store_true", help="Install onto connected device via `adb install -r`")
@@ -737,7 +737,7 @@ def main(argv: list[str] | None = None) -> int:
             jobs=args.jobs,
             keep_build=args.keep_build,
             baseline=args.baseline,
-            no_port=args.no_port,
+            no_cleanroom=args.no_cleanroom,
             install=args.install,
             make_chd=args.make_chd,
         )

@@ -3,9 +3,9 @@
 
     python tools/build_dc.py game.gdi WORK [--cc gcc] [-j 2] [--play] [--play-only] [--baseline]
 
-By default, builds with all verified clean-room native library replacements (`native/`)
-and ported C game routines (`port/`). Pass `--baseline` to build the raw recompiled
-Dreamcast libraries for side-by-side comparison.
+The game's own code is recompiled from your disc. By default its Dreamcast libraries are replaced
+by the ones in `native/`, and its camera by the one in `cleanroom/`. Pass `--baseline` to build
+everything as it is on the disc for side-by-side comparison.
 
 WORK is a folder outside any Git checkout. It gets:
 
@@ -46,7 +46,10 @@ NATIVE_FAMILIES = (
     ("native/graphics-us-v1.001.csv", "native/mrt_graphics.c"),
     ("native/console-us-v1.001.csv", "native/mrt_console.c"),
 )
-PORT_TABLE = "native/port-us-v1.001.csv"
+# New C for the game itself (cleanroom/README.md), and the file that connects it to the player
+CLEAN_ROOM_TABLE = "cleanroom/routines-us-v1.001.csv"
+CLEAN_ROOM_HOST = "native/mrt_sight.c"
+WIDE_LIMITS = "native/wide-us-v1.001.csv"            # what mrt_sight.c changes for a wider picture
 
 
 def run(*command, **options):
@@ -218,8 +221,8 @@ def new_binary(builds: Path, previous: set[Path], stem: str) -> Path:
     return outputs[0]
 
 
-def native_build_flags(include_port: bool = True) -> list[str]:
-    """Return --overrides and --native CLI arguments for verified native libraries and port/."""
+def native_build_flags(clean_room: bool = True) -> list[str]:
+    """Return --overrides and --native CLI arguments for the native libraries and cleanroom/."""
     flags: list[str] = []
     for table_rel, src_rel in NATIVE_FAMILIES:
         table = ROOT / table_rel
@@ -227,13 +230,13 @@ def native_build_flags(include_port: bool = True) -> list[str]:
         if not table.is_file() or not src.is_file():
             raise ValueError(f"incomplete native library family: {table_rel}, {src_rel}")
         flags.extend(["--overrides", str(table), "--native", str(src)])
-    if include_port:
-        port_table = ROOT / PORT_TABLE
-        port_sources = sorted((ROOT / "port").glob("*.c"))
-        if not port_table.is_file() or not port_sources:
-            raise ValueError("missing port table or game routines")
-        flags.extend(["--overrides", str(port_table)])
-        for src in port_sources:
+    if clean_room:
+        table, host, limits = (ROOT / name for name in (CLEAN_ROOM_TABLE, CLEAN_ROOM_HOST, WIDE_LIMITS))
+        sources = sorted((ROOT / "cleanroom").glob("*.c"))
+        if not table.is_file() or not host.is_file() or not limits.is_file() or not sources:
+            raise ValueError("incomplete cleanroom/ or its host file")
+        flags.extend(["--overrides", str(table), "--overrides", str(limits)])
+        for src in (*sources, host):
             flags.extend(["--native", str(src)])
     return flags
 
@@ -245,9 +248,9 @@ def main():
     parser.add_argument("--cc", default=os.environ.get("CC", "clang" if os.name == "nt" else "gcc"))
     parser.add_argument("-j", "--jobs", type=int, default=2)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--native", action="store_true", help="build with native libraries and ported C routines (default)")
-    mode.add_argument("--baseline", action="store_true", help="build the raw recompiled baseline without native/ or port/ overrides")
-    parser.add_argument("--no-port", action="store_true", help="with native libraries, omit port/ C game-routine overrides")
+    mode.add_argument("--native", action="store_true", help="build with native/ and cleanroom/ (default)")
+    mode.add_argument("--baseline", action="store_true", help="build everything as it is on the disc, without native/ or cleanroom/")
+    parser.add_argument("--no-cleanroom", action="store_true", help="with native/, but keep the camera from the disc")
     parser.add_argument("--play", action="store_true", help="also extract CDDA audio and build the SDL3 window player (kr_play)")
     parser.add_argument("--play-only", action="store_true", help="extract CDDA audio and build only kr_play (skip kr_headless)")
     parser.add_argument("--sdl", type=Path, help="optional SDL3 archive or install prefix passed to katana-recomp/tools/play.py")
@@ -260,7 +263,7 @@ def main():
     boot = verified_boot(args.image, tools, work)
     prepare_tracks(args.image, tools, work / "tracks")
     builds = work_subdir(work, "builds")
-    extra_flags = [] if args.baseline else native_build_flags(include_port=not args.no_port)
+    extra_flags = [] if args.baseline else native_build_flags(clean_room=not args.no_cleanroom)
     if not args.play_only:
         previous = set(builds.glob("kr-headless-*"))
         inputs = json.loads((work / "omrt-toolkit.json").read_text(encoding="utf-8"))["inputs"]
@@ -269,7 +272,7 @@ def main():
             "--cc", args.cc, "-j", str(min(args.jobs, 4)), *extra_flags, "--build-only",
         )
         runner = new_binary(builds, previous, "kr_headless")
-        mode = "baseline" if args.baseline else "libraries" if args.no_port else "native"
+        mode = "baseline" if args.baseline else "libraries" if args.no_cleanroom else "native"
         with runner.with_name("omrt-build.json").open("x", encoding="utf-8") as out:
             json.dump(runner_metadata(runner, boot, mode, inputs), out, indent=2)
         print(f"\nHeadless runner: {runner}\nTry: KR_DISC={work / 'tracks'} KR_TIMEOUT=60 {runner} {boot}")

@@ -70,10 +70,12 @@ def launch_args(player, disc, scale=1, msaa=0, wide=False, pack=None, classic=Fa
 class Driver:
     """The child owns a fresh directory. All waits, even a blocked pipe, are bounded."""
 
-    def __init__(self, player, disc, scratch, *, card=False, coach=False, timeout=180, **options):
+    def __init__(self, player, disc, scratch, *, card=False, coach=False, timeout=180, original_sight=False, **options):
         self.args = launch_args(player, disc, **options)
         self.parent = bd.external_folder(scratch)
         self.card, self.coach = card, coach
+        # In 16:9 the camera looks further to the sides, and that changes a race. Recordings need the original.
+        self.original_sight = original_sight
         self.timeout = checked(timeout, 1, 3600)
         self.child = None
 
@@ -86,7 +88,7 @@ class Driver:
             env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("KR_", "OMRT_"))}
             env.update(KR_PLAY_NO_BOXES="1", KR_LOG_FILES="1", SDL_AUDIODRIVER="dummy",
                        TEMP=str(self.folder), TMP=str(self.folder), TMPDIR=str(self.folder),
-                       OMRT_COACH="1" if self.coach else "0")
+                       OMRT_COACH="1" if self.coach else "0", OMRT_SIGHT="original" if self.original_sight else "")
             if self.card:
                 self.unit = self.folder / "card"
                 self.unit.mkdir()
@@ -112,7 +114,7 @@ class Driver:
         try:
             child.stdin.write(request + "\n")
             child.stdin.flush()
-            line = child.stdout.readline(8192)
+            line = child.stdout.readline(32768)
             if not line or not line.endswith("\n"):
                 raise RuntimeError(f"No complete player response within {self.timeout} seconds")
             reply = json.loads(line)
@@ -130,6 +132,13 @@ class Driver:
 
     def step(self, frames, p1=0, p2=0):
         return self._ask(f"step {checked(frames, 1, 7200)} {checked(p1, 0, 262143)} {checked(p2, 0, 262143)}")
+
+    def sight(self):
+        """What the camera leaves out of the picture now, and why. Needs a player from v0.3.0 on."""
+        state = self._ask("ask sight")
+        if not isinstance(state["game"].get("views"), list):
+            raise ValueError("This player cannot tell what its camera leaves out")
+        return {"frame": state["frame"], "sight": state["game"]}
 
     def sound(self):
         """Read cumulative offline meters without exposing any audio or paths."""

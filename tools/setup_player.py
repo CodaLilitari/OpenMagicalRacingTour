@@ -20,7 +20,7 @@ import hd_recipe
 import movie_room
 import sound_pack
 
-VERSION = "v0.2.0"
+VERSION = "v0.3.0"
 SOUND_CHOICES = ("original", "hd", "hd-dc", "restored")
 MANAGED = "omrt-player.json"
 PROFILES = ("dreamcast", "detail", "full", *hd_recipe.PROFILES)

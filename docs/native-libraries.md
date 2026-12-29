@@ -1,8 +1,8 @@
 # Native libraries
 
-OpenMagicalRacingTour replaces all seven Dreamcast SDK and middleware library families from [docs/library-boundary.md](library-boundary.md) with clean-room C implementations in `native/`, backed by `katana-recomp`'s `native` runtime services (`kr_backup.h`, `kr_files.h`, `kr_maple.h`, `kr_voice.h`, `kr_mixer.h`, `kr_film.h`, `kr_picture.h`, `kr_console.h`).
+OpenMagicalRacingTour replaces all seven Dreamcast SDK and middleware library families from [docs/library-boundary.md](library-boundary.md) with this project's own C implementations in `native/`, backed by `katana-recomp`'s `native` runtime services (`kr_backup.h`, `kr_files.h`, `kr_maple.h`, `kr_voice.h`, `kr_mixer.h`, `kr_film.h`, `kr_picture.h`, `kr_console.h`).
 
-[tools/build_dc.py](../tools/build_dc.py) enables the seven native library families and the C game routines by default. Use `--baseline` for the raw recompiled libraries and game routines. [Validation notes](validation.md) distinguish the original measurements from the later audio retest.
+[tools/build_dc.py](../tools/build_dc.py) enables the seven native library families and [the new camera](../cleanroom/README.md) by default. The game's own code is recompiled from your disc. Use `--baseline` to build everything as it is on the disc. [Validation notes](validation.md) distinguish the original measurements from the later audio retest.
 
 ---
 
@@ -102,4 +102,4 @@ Verified results with all seven native libraries active:
 - **Optional Maple sub-peripherals**: Puru Puru vibration (`pdVibMx*`) and VMU LCD display writes (`pdLcd*`) are cleanly stubbed (no host rumble/LCD backend).
 - **Audio64 DSP effect send**: AICA DSP microprogram send commands (`0x95`, `0x9A`, `0x9B`) are accepted as no-ops (matching `katana-recomp`'s unmodelled AICA DSP).
 - **Fixed-frame vs `--follow` scripts with `kr_play`**: `kr_play` runs without `KR_TRACE` watch-following, so GPU vs CPU parity (`--play`) compares matching fixed-frame scripts (`--native` without `--follow`) rather than watch-following scripts.
-- **Game code porting**: Native libraries retire Dreamcast hardware/SDK dependencies; porting the game's own routines (`0x8C05C6A0`–`0x8C0DAD20`) to readable C proceeds incrementally in `port/` via [tools/mrt_port.py](../tools/mrt_port.py).
+- **The game's own code** is not part of these libraries. It comes from your disc. New C for single parts of it is written in a [clean room](../cleanroom/README.md).

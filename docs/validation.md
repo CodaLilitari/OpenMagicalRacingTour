@@ -1,5 +1,61 @@
 # Picture, sound and race validation
 
+## v0.3.0
+
+The game's code is recompiled from the disc, with the [native libraries](native-libraries.md) and one part written anew, [what the camera sees](../cleanroom/README.md). The checks below ran on Linux with Mesa's software renderer unless they say otherwise.
+
+### The new camera against the original
+
+| Check | Amount | Result |
+| --- | ---: | --- |
+| Every call in 16 scripted runs, the original and the new code on the same memory | 380,416 calls | Same results, order, time and stack |
+| The same game twice, once with the new code, compared at every frame | 8 runs, 14,890 frames | Same |
+| Made-up levels, without a game | 665,745 checks | All pass |
+
+- 4,720 times an interrupt inside the routine for the camera's directions came 5 to 22 cycles later. [This is allowed](../cleanroom/README.md#checks).
+- In the made-up levels 121,535 of 313,506 points lay beyond a 4:3 picture. None of them was left out.
+- Ten mistakes planted in the new code were all found.
+- The game's own code takes 2.6 to 3.0 ms a frame on a slow cloud machine, with the new camera and without.
+
+### 16:9
+
+![Test Track and Splash Mountain in 16:9, before with gaps at the sides and now without](screenshots/wide-sight.png)
+
+I looked at nine pictures from the first minute of each of the 13 courses, and at races with two, three and four players on Blizzard Beach. Ground, walls, objects and other karts reach the edges in all of them. On five tracks the [readout](replays.md#local-mcp-tools) counted as many ground blocks as the game itself had put on its list (153, 120, 118, 91 and 62). Ten 4:3 pictures of the Blizzard Beach recording were the same to the last bit as from v0.2.0.
+
+The camera was not all of it. Pirates of the Caribbean and Dinosaur still had black wedges where the sky met the old edges, and a planet was missing in Space Mountain. Thirteen drawing routines threw away what lay wholly beside a 4:3 picture. In 16:9 they now keep it ([mrt_sight.c](../native/mrt_sight.c)). One gap is left: in one of the nine pictures from Pirates a corner of the sky, 69 by 28 pixels, is missing. The game leaves it out in 4:3 as well.
+
+**Online.** Two players on one machine raced on Blizzard Beach for 3,000 frames. With 16:9 on both sides there were no gaps. With 16:9 on one side both used the original sight. The fingerprints of the game's memory were the same on both sides at every frame, 2,960 and 2,963 of them. With the toolkit's `--rollback` a [known fault](handoff.md#v030) can put the two out of step while a film is skipped, as in v0.2.0.
+
+Nobody has watched a whole race in 16:9 yet.
+
+### Recordings
+
+The [15 recordings](replays.md) ran twice: once to store the pictures of Mesa's software renderer, and once strictly, in the player that Setup had built from the source bundle. All 368 pictures were the same.
+
+Fourteen of them have the same buttons as in v0.2.0. They gave the same race observations at 10,711 points, the same render and sound counters and the same memory card as the v0.2.0 reference, which came from Windows. That also shows that the player lost nothing with its old C for the game's code.
+
+The second-place Adventure was driven again. In the old run one picture now came a field earlier at frame 7,820, and from there on its buttons no longer fit. v0.2.0 built without its C for the game's code does the same, so this is the time that the code on the disc takes. The new run stops before the finish line until one kart has passed. It finishes second in 4:10.5 and saves on a new card.
+
+### Suites
+
+| Check, on Linux x64 | Result |
+| --- | --- |
+| [Reference cases](reference-cases.md) with `--native --follow --play` | 19 of 19. The lowest share of pixels within tolerance is 99.9860% |
+| [Save check](saves.md) with `--native` | 3 of 3 |
+| Project tests | All pass, in CI on Linux with Python 3.10 and 3.13 and on Windows |
+| Toolkit with patches 0001 to 0013 | 152 unit tests with one skip, the runtime tests and the live player tests |
+
+The old C for the game's code used to write a line into the log after a save had been loaded, and the save check read it. Now the check reads the same four values from the game's memory.
+
+OpenDemolition's reference cases were not run with patches 0012 and 0013, because its disc was not at hand. 0012 adds functions that no other game calls yet. 0013 changes nothing for a table without a `(constant)` row. Run the cases before either goes into the toolkit.
+
+### Windows
+
+The Windows Full package was unpacked under Wine 9.0 with no network and no other compiler. Its own Python read the GDI, and its own compiler built the player and the Movie Room in four minutes. That player went through all 15 recordings strictly. All 368 pictures were the same as on Linux. Wine lacks a copy function that Python uses on Windows (`CopyFile2`), so it was switched off in the test copy.
+
+The [setup window](release.md#rebuild-the-window) is built by CI on Windows, where the project tests run too. This version has not been on a real Windows PC or a phone yet.
+
 ## v0.2.0
 
 Windows Full ran offline with the UK Windows ISO and both CHD and GDI representations of the Dreamcast US V1.001 disc. The two installations agreed on all 19 track hashes, the disc layout, 334 Best detail textures and both standard sound banks. The final game executable came from a fresh build using the extracted tracks of an earlier player. The new and previous players occupied separate folders. Setup checked the complete installation after adding the optional packs and viewer. I tested a second clean upgrade that also built Movie Room. Both Windows programs had identical machine code across the entire 14,511,104-byte game code section. Their complete file hashes differ. The differences were confined to three build folder strings, the timestamps and the linker build identifier.
@@ -88,7 +144,7 @@ Against v0.1.0, two unchanged recordings had different race digests. On Blizzard
 
 ### Split screen
 
-A separate two-controller race at Blizzard Beach used the native multiplayer input sequence. On frames 2,970 and 3,220, Clear changed pixels on both halves of the screen at 640 × 480 and at 854 × 480. Reading the raw picture twice around the filtered picture gave the same bytes both times, with unchanged race and audio counters. Changing from Original audio to 48 kHz live processing without a bank preserved both images at 640 × 480. The widescreen test also used the Restored bank, HD + PC artwork, HD movies and the coach. The outer edges can still show missing terrain in the raw image. See [widescreen limits](play.md#widescreen-and-classic-presentation).
+A separate two-controller race at Blizzard Beach used the native multiplayer input sequence. On frames 2,970 and 3,220, Clear changed pixels on both halves of the screen at 640 × 480 and at 854 × 480. Reading the raw picture twice around the filtered picture gave the same bytes both times, with unchanged race and audio counters. Changing from Original audio to 48 kHz live processing without a bank preserved both images at 640 × 480. The widescreen test also used the Restored bank, HD + PC artwork, HD movies and the coach. The outer edges could still show missing terrain in this version. [v0.3.0](#169) ended that.
 
 ### Windows setup and upgrades
 
@@ -142,7 +198,7 @@ The client replayed the winning Adventure recording through all 22 checkpoint im
 
 Blizzard Beach submitted untextured sky triangles from x = 0 through 640 at reciprocal depth 0.000001 even when the GL view spanned 854 pixels. Other outdoor tracks used a second clip mode or a different background depth. The port identifies the observed materials and the renderer continues the two matching vertical edges into the side margins. The original triangles and simulation inputs stay unchanged.
 
-I sampled two images per course with and without the change in otherwise matching Windows runs at 854 × 480. All 26 central 640 × 480 regions matched byte for byte. The sides changed in 18 pictures across nine courses. The others stayed unchanged. At frame 2,550 on Blizzard Beach the side margins went from 33,047 black pixels to zero. With `--classic` both sampled Blizzard Beach frames matched the old renderer everywhere. At 1708 × 960 with 4× MSAA the largest difference in the center was one channel step out of 255. The change addresses the gradient. Culling at the far edges and pillarboxed menus are [separate limitations](play.md#widescreen-and-classic-presentation).
+I sampled two images per course with and without the change in otherwise matching Windows runs at 854 × 480. All 26 central 640 × 480 regions matched byte for byte. The sides changed in 18 pictures across nine courses. The others stayed unchanged. At frame 2,550 on Blizzard Beach the side margins went from 33,047 black pixels to zero. With `--classic` both sampled Blizzard Beach frames matched the old renderer everywhere. At 1708 × 960 with 4× MSAA the largest difference in the center was one channel step out of 255. The change addresses the gradient. Pillarboxed menus are a [separate limitation](play.md#widescreen-and-classic-presentation). Missing terrain at the far edges was another until [v0.3.0](#169).
 
 ### Earlier native suite
 
@@ -227,13 +283,13 @@ The original 100 project tests passed on Windows x64 and Linux with the ten patc
 
 A separate Windows headless runner built from the same toolkit and ten patches matched all 21 pinned US V1.001 cases in OpenDemolition, including queue and texture probes. No changes were made to either upstream project.
 
-### Coverage of the C routines
+### Coverage of the native libraries
 
-The seven native library tables contain 164 addresses. Of the 1,425 statically reached entries, 1,423 are in the port table and two in the console table. The port table has another 16 indirect entries for a total of 1,439. The archived direct comparisons cover 973, with 6,685,911 calls. The remaining 466 have no direct comparison in that evidence. The archived rewind pairs total 48,212 rows. See [the port notes](port.md) for those earlier runs.
+The seven native library tables contain 164 addresses.
 
 ### Terrain layout
 
-For each of 36 Dreamcast DDC files and 18 UK Windows DFX files, read the terrain pointer from the relocated level and its vertex count at `+0x18`. The unsigned pointer at `+0x34` minus the pointer at `+0x30` is exactly eight times that count in all 54 files. Every face's three vertex indices are in range. The Dreamcast draw routine in [collide.c](../port/collide.c) also multiplies the starting vertex by eight. This is the terrain vertex stride. Terrain faces are 12 bytes. These measurements cover the two specified releases.
+For each of 36 Dreamcast DDC files and 18 UK Windows DFX files, read the terrain pointer from the relocated level and its vertex count at `+0x18`. The unsigned pointer at `+0x34` minus the pointer at `+0x30` is exactly eight times that count in all 54 files. Every face's three vertex indices are in range. The Dreamcast routine that draws the ground also multiplies the starting vertex by eight. This is the terrain vertex stride. Terrain faces are 12 bytes. These measurements cover the two specified releases.
 
 ### Remaining checks
 

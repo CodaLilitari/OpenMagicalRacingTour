@@ -4,8 +4,7 @@
   "wikidata": "Q7963953",
   "system": "Dreamcast",
   "type": [
-    "recomp",
-    "port"
+    "recomp"
   ],
   "original": {
     "region": "USA",
@@ -20,7 +19,7 @@
     "Android"
   ],
   "toolchain": "katana-recomp",
-  "approach": "The default build uses native C for the game and Dreamcast libraries. The --baseline option builds the static recompilation for comparison.",
+  "approach": "The game's code is recompiled from the player's own disc. C written for this project replaces the Dreamcast libraries, and new C written in a clean room decides what the camera sees. The --baseline option builds everything as it is on the disc.",
   "maintainers": [
     {
       "name": "Andrei Kiralv",
@@ -37,8 +36,8 @@
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/baseline.md"
     },
     {
-      "label": "Native port",
-      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/port.md"
+      "label": "Clean-room code",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/cleanroom/README.md"
     },
     {
       "label": "Android setup",
@@ -61,5 +60,5 @@
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/updates.md"
     }
   ],
-  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. One-time setup, optional local HD packs, movie upscaling, 48 kHz stereo, matched UK PC artwork and sound, and opt-in updates. Full Adventure progression and on-device Android arm64 play remain unverified."
+  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. 16:9 without gaps, one-time setup, optional local HD packs, movie upscaling, 48 kHz stereo, matched UK PC artwork and sound, and opt-in updates. Full Adventure progression and on-device Android arm64 play remain unverified."
 }

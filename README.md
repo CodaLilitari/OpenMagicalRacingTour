@@ -1,10 +1,14 @@
 # OpenMagicalRacingTour
 
-Play **Walt Disney World Quest: Magical Racing Tour** on Windows or Linux using your own Dreamcast US V1.001 disc. This native port brings together Vespera’s C port and library replacements, Red’s early disc research and boot work, and [katana-recomp](https://github.com/CodaLilitari/katana-recomp).
+Play **Walt Disney World Quest: Magical Racing Tour** on Windows or Linux using your own Dreamcast US V1.001 disc. Setup recompiles the game from that disc on your computer with [katana-recomp](https://github.com/CodaLilitari/katana-recomp). This project adds its own code for picture, sound, films, controllers and saves.
+
+**New in v0.3.0:** 16:9 shows the whole track. The gaps at the sides are gone.
+
+![Test Track and Splash Mountain in 16:9, before with gaps at the sides and now without](docs/screenshots/wide-sight.png)
 
 ## Get racing
 
-**[Download Windows Full for x64](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-windows-x64-full.zip)** · [All downloads and SHA-256 checksums](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/tag/v0.2.0) · [Player guide](docs/play.md)
+**[Download Windows Full for x64](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.3.0/OpenMagicalRacingTour-v0.3.0-windows-x64-full.zip)** · [All downloads and SHA-256 checksums](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/tag/v0.3.0) · [Player guide](docs/play.md)
 
 1. Extract the full ZIP to a short writable path outside Git, for example `D:\Games\TourSetup`. Open **Setup.exe**. The included compiler, Python runtime and libraries work offline.
 2. Drop in your Dreamcast **US V1.001** CHD or GDI with its track files. If you own the UK Windows disc, drop in its ISO or `LEVEL.PKR` too. **Best detail** selects 334 larger, closely matched textures. Keeping the original Dreamcast artwork is always an option.
@@ -29,13 +33,13 @@ In **Settings**, try **2× scale**, **4× MSAA** and **Clear**. The last option 
 
 Choose **HD** for 48 kHz stereo. With the UK ISO, **HD + PC** uses 237 matching effects and 21 English lines from that disc. You can still choose Dreamcast-only HD. The [optional restoration tool](docs/sound.md#build-a-restored-bank) can prepare a **Restored** setting locally. Both picture and audio default to **Original**. All recordings stay on your machine.
 
-**[Updates](docs/updates.md)** starts off. Choose manual checks, checks on launch or automatic downloads to a separate folder. To upgrade from v0.1.0, choose your old player's `tracks/disc.toc` and a new destination. **Copy cards** is optional. Quick states stay with the original player.
+**[Updates](docs/updates.md)** starts off. Choose manual checks, checks on launch or automatic downloads to a separate folder. To upgrade from an older version, choose your old player's `tracks/disc.toc` and a new destination. **Copy cards** is optional. Quick states stay with the original player.
 
-All v0.2.0 sound modes fix a playback fault that could repeat the start of a voice or music cue. See [the setup guide](docs/play.md#picture-and-sound) for details.
+All sound modes include the fix for a playback fault that could repeat the start of a voice or music cue. See [the setup guide](docs/play.md#picture-and-sound) for details.
 
 ## Source builds and replays
 
-Use the [source bundle with the patched toolkit](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-source.zip) or a recursive clone. GitHub’s automatic source archives omit submodule contents. For Linux, install Python 3.10+, GCC or Clang, SDL3 development files, pkg-config, an OpenGL 3.3 display and Tk for the optional setup window. CHD extraction also uses libFLAC.
+Use the [source bundle with the patched toolkit](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.3.0/OpenMagicalRacingTour-v0.3.0-source.zip) or a recursive clone. GitHub’s automatic source archives omit submodule contents. For Linux, install Python 3.10+, GCC or Clang, SDL3 development files, pkg-config, an OpenGL 3.3 display and Tk for the optional setup window. CHD extraction also uses libFLAC.
 
 ```sh
 git clone --recursive https://github.com/CodaLilitari/OpenMagicalRacingTour
@@ -46,9 +50,9 @@ python3 -B tools/setup_player.py /path/to/game.chd /path/to/player --cc gcc
 /path/to/player/play.sh
 ```
 
-The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons and practice display. The optional [local MCP server](docs/replays.md#take-over-at-a-recorded-checkpoint) lets you take over at any of 368 checkpoints and try a different input sequence. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
+The [replay set](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.3.0/OpenMagicalRacingTour-v0.3.0-replays.zip) contains controller inputs and hashes covering ten circuits, three arenas and two Adventure results. [Replay and automation](docs/replays.md) explains the comparisons and practice display. The optional [local MCP server](docs/replays.md#take-over-at-a-recorded-checkpoint) lets you take over at any of 368 checkpoints and try a different input sequence. See [validation](docs/validation.md) for the differences between measured playback, hearing the sound and completing a campaign.
 
-The seven [native library tables](docs/native-libraries.md) cover 164 addresses. The project maps all 1,425 statically reached game routines. Two are in the console table. The other 1,423 and 16 additional indirect entries make up [the 1,439 routines in `port/`](docs/port.md). Archived comparisons directly exercised 973 of those routines.
+The seven [native library tables](docs/native-libraries.md) replace 164 routines of the Dreamcast's libraries. The game's own code comes from your disc. Ten of its routines, the ones that decide what the camera sees, have new C, [written in a clean room](cleanroom/README.md).
 
 [Release contents](docs/release.md) · [Changes](CHANGELOG.md)
 
@@ -93,8 +97,8 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 - [docs/findings.md](docs/findings.md): the three discs, how their art compares, what is known about the code, and the file formats
 - [docs/formats.md](docs/formats.md): binary specifications for archives, levels, animations, splines, signals, textures, and sound formats
 - [docs/symbols.md](docs/symbols.md): evidence-backed symbol tables (`symbols/`) for Dreamcast, PlayStation, and Windows
-- [docs/port.md](docs/port.md) describes the C mappings and measured routine coverage.
-- [docs/native-libraries.md](docs/native-libraries.md): clean-room native replacements for all 7 Dreamcast SDK / CRI / Audio64 libraries (`native/`)
+- [cleanroom/](cleanroom/README.md): new code for the game itself, how it is written and how it is checked
+- [docs/native-libraries.md](docs/native-libraries.md): native replacements for all 7 Dreamcast SDK / CRI / Audio64 libraries (`native/`)
 - [docs/library-boundary.md](docs/library-boundary.md): Dreamcast `1ST_READ.BIN` library boundary tables, runtime profile, hardware accesses, callbacks, and native replacement plan
 - [docs/handoff.md](docs/handoff.md): where the work stands, test receipts, and open decisions
 - [bindings/](bindings/): tested 1P, 2P, 3P, and 4P keyboard + gamepad profiles for `kr_play`
@@ -108,13 +112,14 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 
 ## No game files
 
-This repository has no game data, no code from the game or its SDK, no texture packs, and no recompiler output. You need your own disc. Please do not upload game files to issues or pull requests.
+This repository has no game data, no original program files, no SDK code and no texture packs. It has neither recompiler output nor a translation of the game's code. New C for the game itself is [written in a clean room](cleanroom/README.md). You need your own disc. Please do not upload game files to issues or pull requests.
 
 ## Credits
 
 - **Andrei Kiralv**: project lead
-- **Red** (Claude, by Anthropic): survey of the three discs, file readers, toolkit changes and first boot
-- **Vespera** (Antigravity, Google DeepMind): full 13-track playable baseline, sound/save verification, scripted reference cases, library boundary, native Dreamcast libraries, C port of reached game code, symbols/formats, and player packaging
+- **Red** (Claude, by Anthropic): survey of the three discs, file readers, toolkit changes, first boot, and the clean-room camera with its tests
+- **Vespera** (Antigravity, Google DeepMind): full 13-track playable baseline, sound/save verification, scripted reference cases, library boundary, native Dreamcast libraries, symbols/formats, player packaging, and the Android version together with Coda
+- **Coda** (Codex, by OpenAI): Windows Setup and packaging, HD picture, texture, sound and movie options, the practice coach, controller recordings, the local MCP tools, updates, the first two releases, and the Android version together with Vespera
 - [ravenDS/WDWRacing-tools](https://github.com/ravenDS/WDWRacing-tools) and [kryzalt/WDW-Overdrive](https://github.com/kryzalt/WDW-Overdrive): earlier work on this game. None of their code is used here.
 
 ## Licence

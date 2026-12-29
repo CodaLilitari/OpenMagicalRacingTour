@@ -7,7 +7,7 @@ The [Windows Full and source bundles](release.md) include the [recipe](../recipe
 1. Start [Setup](play.md#one-time-windows-setup) and choose your **Dreamcast US V1.001** CHD or GDI. An existing extracted installation can also supply [tracks/disc.toc](updates.md#reuse-a-player).
 2. If you own the UK Windows release, add its ISO for artwork and audio, or its original `LEVEL.PKR` for artwork alone.
 3. Open **HD Packs** and click **Select HD packs**. This selects HD artwork, 48 kHz audio, HD movies and the Clear picture filter, then returns to the main page. It chooses HD + PC if the PC source is selected or that pack is already installed. It chooses Restored sound if its bank is present. For a custom selection, use the individual controls and click **Done**. **Use originals** selects the original picture, textures, movies and sound while leaving the packs on disk.
-4. Choose **Build & play** or **Install only**. For an existing v0.2.0 player, choose **Add & play** or **Save settings** as appropriate. Allow several minutes and 4 GiB of free space for a fresh build. Leave Setup open until it finishes. **Check files** verifies every generated HD texture.
+4. Choose **Build & play** or **Install only**. For an existing player, choose **Add & play** or **Save settings** as appropriate. Allow several minutes and 4 GiB of free space for a fresh build. Leave Setup open until it finishes. **Check files** verifies every generated HD texture.
 
 ![HD Packs with artwork, sound and movies selected](screenshots/setup-hd.png)
 
@@ -51,7 +51,7 @@ Open **Setup.exe** in Windows Full after installation and click **Movie Room** o
 
 The viewer starts in HD. It reconstructs luma at 1280 × 960 and upscales the two chroma planes at half that size, then fits the 4:3 picture inside your window. Native uses the decoded 320 × 240 picture. Both use the film’s own stereo audio. Save **Original** sound for 44.1 kHz playback. Any saved HD or Restored sound setting uses 48 kHz with the player’s 48-tap sinc filter. No speech or music is replaced. The viewer checks the installed disc track before each showing. It never writes a converted video.
 
-With a Linux source build, an extracted player, a C compiler and SDL3 development files available through `pkg-config`, run this from the source folder. It builds a temporary viewer next to the player and removes it after playback.
+With a Linux source build, an extracted player, a C compiler and SDL 3.4 or newer with its development files available through `pkg-config`, run this from the source folder. It builds a temporary viewer next to the player and removes it after playback.
 
 ```sh
 python3 -B tools/movie_room.py /games/my-player backup
@@ -65,7 +65,7 @@ The choices are `logos`, `credits`, `english`, `french`, `german`, `italian`, `s
 
 ## Command line
 
-From the extracted source bundle with a suitable compiler and SDL3 installed, choose a new folder outside Git. Supply the original disc and optionally the UK image.
+From the extracted source bundle with a suitable compiler and SDL 3.4 or newer installed, choose a new folder outside Git. Supply the original disc and optionally the UK image.
 
 ```sh
 python3 -B tools/setup_player.py /discs/game.gdi /games/tour --cc gcc --hd-packs

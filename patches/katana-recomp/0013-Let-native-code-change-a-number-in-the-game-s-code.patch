@@ -1,0 +1,141 @@
+Subject: [PATCH] Let native code change a number in the game's code
+
+The recompiled code has the numbers of a literal pool built in, except where
+the game itself writes them. A replacement table can now name such a number
+with `(constant)` in place of a function. The code then reads it from memory
+each time, and native code can change it there while the game runs, for example
+a limit that only fits a 4:3 screen. Nothing else changes, time included, and
+nothing at all for a table without such a row.
+
+---
+ docs/headless.md           |  2 +-
+ recomp/sh4/emit.py         |  7 ++++---
+ tests/test_output_paths.py | 13 +++++++++++++
+ tools/recompile.py         | 21 ++++++++++++++++-----
+ 4 files changed, 34 insertions(+), 9 deletions(-)
+
+diff --git a/docs/headless.md b/docs/headless.md
+index 82f650e..4026dd1 100644
+--- a/docs/headless.md
++++ b/docs/headless.md
+@@ -111,7 +111,7 @@ From the toolkit itself use `python3 -B tools/headless.py PATH/1ST_READ.BIN`. On
+ - Add `--discard-intermediates` to keep just the executable after building. The compiler still needs room for the generated C, object files and link list. They live in a fresh temporary subdirectory and are removed on normal completion or a handled compiler error. A forced stop can leave files behind. This option never examines older builds. Omit it to keep intermediate files for inspection.
+ - Use `--build-only` to stop after linking. Run the printed executable directly with the same boot file and optional load address to repeat a test without rebuilding. Set `KR_DISC` to the track directory for a direct run. The helper's external deadline only applies when the helper launches the executable.
+ - Use `--cc` or `CC` for a single compiler path or command name. The default is `clang` on Windows and `cc` elsewhere. The helper uses up to four compiler jobs. Set `-j 1` for a serial build.
+-- `--base` sets the address for both recompilation and loading. The default is `0x8C010000`. `--per-file` sets functions per translation unit and `--overrides` takes the same CSV as `tools/recompile.py`; give it more than once for more than one table. `--native FILE.c` (repeatable) compiles a game's own file of native replacements with the runtime; the replacements Katana has are in `runtime/lib` and are always linked ([the file library](files.md)).
++- `--base` sets the address for both recompilation and loading. The default is `0x8C010000`. `--per-file` sets functions per translation unit and `--overrides` takes the same CSV as `tools/recompile.py`; give it more than once for more than one table. A row `8c012345,(constant)` names no replacement but a number in a literal pool: the recompiled code then reads it from memory each time, so native code can change it with `kr_write32`. Nothing else about the code changes, its time included. `--native FILE.c` (repeatable) compiles a game's own file of native replacements with the runtime; the replacements Katana has are in `runtime/lib` and are always linked ([the file library](files.md)).
+ - Runtime `KR_*` variables pass through. `--disc` overrides `KR_DISC` and must point to a directory containing `disc.toc`. Relative disc paths are resolved from the invoking directory. The runner itself works in the new build directory.
+ - The trace build checks `KR_TIMEOUT` in seconds at device events. Its default is 20. Zero disables that check. The helper also enforces an independent run deadline of at least 30 seconds or `KR_TIMEOUT` plus ten seconds, whichever is larger. Use `--run-timeout SECONDS` to choose a different external deadline, including when `KR_TIMEOUT=0`.
+ 
+diff --git a/recomp/sh4/emit.py b/recomp/sh4/emit.py
+index c817f0c..7f08a41 100644
+--- a/recomp/sh4/emit.py
++++ b/recomp/sh4/emit.py
+@@ -607,8 +607,9 @@ class FunctionEmitter:
+ 
+ 
+ def emit_all(an: Analysis, outdir: str, overrides: dict[int, str] | None = None,
+-             per_file: int = 300, include: str = "kr/kr.h", *, protected_inputs=(), waits=()) -> list[str]:
+-    """Write funcs.h, func_NNN.c files and dispatch.c into outdir. Returns the .c paths."""
++             per_file: int = 300, include: str = "kr/kr.h", *, protected_inputs=(), waits=(), constants=()) -> list[str]:
++    """Write funcs.h, func_NNN.c files and dispatch.c into outdir. Returns the .c paths.
++    `constants` are literals to read from memory at run time, because native code changes them."""
+     overrides = overrides or {}
+     if per_file <= 0:
+         raise ValueError("--per-file must be positive")
+@@ -619,7 +620,7 @@ def emit_all(an: Analysis, outdir: str, overrides: dict[int, str] | None = None,
+     check_outputs(protected_inputs, [header_path, *paths, dispatch])
+     os.makedirs(outdir, exist_ok=True)
+     known = set(entries)
+-    mutable = written_literals(an)
++    mutable = written_literals(an) | set(constants)
+     header = ["#define KR_GENERATED_CODE 1            /* kr.h: the quickest way to main RAM */", f'#include "{include}"', ""]
+     header += [f"void {fname(e)}(kr_ctx *c);" for e in entries]
+     header += [f"void {name}(kr_ctx *c);" for name in sorted(set(overrides.values()))]
+diff --git a/tests/test_output_paths.py b/tests/test_output_paths.py
+index e12ca05..c12d375 100644
+--- a/tests/test_output_paths.py
++++ b/tests/test_output_paths.py
+@@ -72,6 +72,19 @@ class OutputPaths(unittest.TestCase):
+         self.invoke("recompile", "--out", self.work, error="two outputs point to the same file")
+         self.assertEqual(overrides.read_text(encoding="ascii"), text)
+ 
++    def test_a_constant_that_native_code_may_change(self):
++        # mov.l @(4,pc),r1; mov.l @(8,pc),r2; rts; nop; two numbers
++        self.binary.write_bytes(bytes.fromhex("01d1 02d2 0b00 0900 78563412 21436587"))
++        table = self.work / "table.csv"
++        table.write_text("address,function\n8c01000c,(constant)\n", encoding="ascii")
++        self.invoke("recompile", "--out", self.work / "open", "--overrides", table)
++        source = (self.work / "open/func_000.c").read_text(encoding="ascii")
++        self.assertIn("c->r[1] = 0x12345678u;", source)
++        self.assertIn("c->r[2] = kr_read32(c, 0x8c01000cu);", source)
++        self.assertNotIn("(constant)", (self.work / "open/dispatch.c").read_text(encoding="ascii"))
++        table.write_text("address,function\n8c010000,(constant)\n", encoding="ascii")
++        self.invoke("recompile", "--out", self.work / "wrong", "--overrides", table, error="8c010000 is not a number that the code loads")
++
+     def test_existing_directory_cannot_leave_partial_sources(self):
+         (self.work / "dispatch.c").mkdir()
+         self.invoke("recompile", "--out", self.work, error="output is a directory")
+diff --git a/tools/recompile.py b/tools/recompile.py
+index 7578ac9..11b35ad 100644
+--- a/tools/recompile.py
++++ b/tools/recompile.py
+@@ -5,7 +5,9 @@
+     python -B tools/recompile.py ../dc-work/boot/1ST_READ.BIN --out ../dc-work/with-overrides --overrides ../dc-work/overrides.csv
+ 
+ --overrides takes a CSV of `address,function` naming native replacements: calls to
+-those addresses go to the named C function instead of the recompiled code.
++those addresses go to the named C function instead of the recompiled code. With
++`(constant)` in place of a name, the address is that of a number the code loads from
++beside itself. It then does so while the game runs, so native code can change it there.
+ """
+ 
+ from __future__ import annotations
+@@ -23,13 +25,17 @@ from recomp.sh4.files import read_image  # noqa: E402
+ from recomp.sh4.emit import emit_all  # noqa: E402
+ 
+ 
++CONSTANT = "(constant)"
++
++
+ def main() -> int:
+     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+     p.add_argument("binary")
+     p.add_argument("--base", type=lambda s: int(s, 0), default=0x8C010000)
+     p.add_argument("--out", required=True)
+     p.add_argument("--overrides", action="append", default=[],
+-                   help="CSV of address,function naming native replacements (repeatable)")
++                   help="CSV of address,function naming native replacements, or (constant) for a number to load at run time "
++                        "(repeatable)")
+     p.add_argument("--waits", action="append", default=[], metavar="FILE",
+                    help="where loops begin that wait for a device by asking a routine again and again: an address on each line "
+                         "(repeatable). Only a clock that goes by frames needs to know")
+@@ -43,12 +49,17 @@ def main() -> int:
+     except (OSError, ValueError) as exc:
+         p.error(str(exc))
+     an = discover(binary, [args.base])
+-    overrides = {}
++    overrides, constants = {}, set()
++    loaded = {address for function in an.functions.values() for address in function.literals}
+     for table in args.overrides:
+         with open(table, newline="", encoding="utf-8") as f:
+             for row in csv.DictReader(f):
+                 address = int(row["address"], 16)
+-                if overrides.setdefault(address, row["function"]) != row["function"]:
++                if row["function"] == CONSTANT:
++                    if address not in loaded:
++                        p.error(f"{address:08x} is not a number that the code loads")
++                    constants.add(address)
++                elif overrides.setdefault(address, row["function"]) != row["function"]:
+                     p.error(f"{address:08x} is given two replacements")
+     waits = set()
+     for name in args.waits:
+@@ -56,7 +67,7 @@ def main() -> int:
+             waits.update(int(word, 16) for line in f for word in line.split("#")[0].split())
+     try:
+         paths = emit_all(an, args.out, overrides, per_file=args.per_file,
+-                         protected_inputs=(args.binary, *args.overrides, *args.waits), waits=waits)
++                         protected_inputs=(args.binary, *args.overrides, *args.waits), waits=waits, constants=constants)
+     except (OSError, ValueError) as exc:
+         p.error(str(exc))
+     size = sum(os.path.getsize(p) for p in paths)

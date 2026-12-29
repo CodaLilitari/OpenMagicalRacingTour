@@ -1,5 +1,28 @@
 # Changes
 
+## v0.3.0 · 16:9 without gaps
+
+### Play
+
+- **16:9 shows the whole track.** The game leaves out what its 4:3 camera cannot see, so walls, the edge of the road, other karts and parts of the night sky were missing at the far left and right. [New camera code](cleanroom/README.md) knows how wide the picture is, for one to four players. Online it is on only if everybody uses 16:9. 4:3 shows what it always did.
+- Save files work as before. Quick states from older versions do not fit, so finish the race first.
+- Upgrade into a fresh folder, as described in the [player guide](docs/play.md).
+
+### Local tools
+
+- `race_sight` says what the camera leaves out and why.
+- The [MCP server](docs/replays.md#local-mcp-tools) can run the player in 16:9, at 2× resolution and with multisampling: `--wide`, `--scale 2`, `--msaa`.
+- `tools/replay.py --renew` makes the [recordings](docs/replays.md) strict on your own graphics driver.
+
+### Build
+
+- The game's code comes from your own disc, as before. The folder `port/` is gone. New C for the game itself is written in a [clean room](cleanroom/README.md), by an author who has never seen the original. What the camera sees is the first part.
+- The Git history was replaced with this version. If you have an older clone, make a new one.
+- Linux builds need SDL 3.4 or newer. The guides now say so.
+- [tools/package_release.py](docs/release.md#make-the-files-of-a-release) makes the files of a release, and CI builds the Windows setup window.
+- Toolkit patch `0012` tells a game how wide the picture is and lets a local tool ask it a question. Patch `0013` lets native code change a number in the game's code.
+- Vespera and Coda made the [Android version](docs/android.md) together. The credits now say so.
+
 ## v0.2.0 · Local HD packs and optional updates
 
 ### Play

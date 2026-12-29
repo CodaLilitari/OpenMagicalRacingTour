@@ -24,7 +24,7 @@ The next Setup can reuse the original data in an installed player. Keep the curr
 
 ![Previous player's tracks selected, with Copy cards off](screenshots/setup-upgrade.png)
 
-A v0.2.0 extraction also contains a portable `tracks/installed.gdi`. Use this as an ordinary GDI input when you want to read the disc files independently. Choose `disc.toc` for an upgrade with card transfer.
+An extraction by v0.2.0 or newer also contains a portable `tracks/installed.gdi`. Use this as an ordinary GDI input when you want to read the disc files independently. Choose `disc.toc` for an upgrade with card transfer.
 
 ```sh
 python3 -B tools/setup_player.py /games/old/tracks/disc.toc /games/new --cc gcc --hd-packs --copy-cards

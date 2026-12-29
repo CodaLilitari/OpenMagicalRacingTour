@@ -1,6 +1,6 @@
 # SHA-256: ed5bc9d0a2a1914a77cb90a989642ce383808f8639362fc29d63a2a24073e6db
 # The game's own routines: where each begins, how many bytes there are until the next, whether anything in the
-# program leads to it, and its name if we have one. Written by `tools/mrt_port.py map`.
+# program leads to it, and its name if we have one. Written by `tools/cleanroom.py map`.
 address,size,reached,name
 8c05c6a0,32,yes,
 8c05c6c0,288,yes,

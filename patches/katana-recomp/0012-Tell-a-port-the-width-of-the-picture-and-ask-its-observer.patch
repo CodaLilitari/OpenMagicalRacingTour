@@ -1,0 +1,124 @@
+Subject: [PATCH] Tell a port how wide the picture is, and let an agent ask its observer
+
+A game leaves out what its 4:3 camera cannot see. With --wide that is
+missing at the sides. kr_overlay_margin says how many pixels more are shown
+on each side, so that a port can widen what the game looks at. What is left
+out can change the game, so online all players need the same number. The
+existing net features can agree on it. KR_MARGIN sets it for headless tests.
+
+An offline agent can send `ask WORD`. The observer sees the word and may
+answer with something other than the usual state. Its answer may now have up
+to 16 KB. Nothing changes for a game that uses neither.
+
+diff --git a/docs/headless.md b/docs/headless.md
+index b102ad2d9164c878fbc35c1d84833e6b00f6fa10..82f650e0d5232b2581785609f134e8474e754f5b 100644
+--- a/docs/headless.md
++++ b/docs/headless.md
+@@ -131,6 +131,7 @@ Trace builds provide the following controls. They use virtual time for input and
+ | `KR_WATCH_VEC` | At a watched entry, sample three aligned words from main RAM at an absolute address or R4 plus an offset. See below. Disabled by default. |
+ | `KR_WATCH_HASH` | `ADDRESS:FILE`. At every entry of this watched function, write a line to the file: its number, the cycle, and a fingerprint of [what the game can still read](state.md#what-a-routine-may-read). `KR_WATCH_HASH_WITHOUT` leaves up to 128 parts of main memory out, as `FROM-TO,...` (or `WORD?FROM-TO`: only while the word at that address is not 0), and with `matrix` or `mac` among them the second bank of floats, or MACH and MACL. Where a [port's routine](port.md) waits in C at that moment, registers and the stack from its entry on are left out, and the line ends with the routine's address and the stack pointer it was entered with, otherwise with two zeros. `KR_WATCH_HASH_LIKE=FILE` leaves out the same in a run of the recompiled game, given the file that such a run wrote. `KR_WATCH_HASH_SAVE=NUMBER:FILE` writes a [save state](state.md) at that entry and ends the run there. |
+ | `KR_NO_PORT` | Any value but `0`: run the recompiled routines where the game has [its own code in C](port.md). |
++| `KR_MARGIN` | Pixels of a picture 640 wide that are shown on each side beyond 4:3, for a port that asks (`kr_overlay_margin`): 107 plays by the rules of a 16:9 picture. The default is 0. |
+ | `KR_MAPLE_SCRIPT` | [Timed port A button changes](maple.md). For example, `90:0008,96:0000` holds Start on frames 90 through 95. A part can [wait for the game to enter a function](maple.md#waiting-for-the-game): `@8c061640,195:0008`. |
+ | `KR_MAPLE_MEMORY` | A folder of [memory units](maple.md#memory-units): `A1.bin` in socket 1 of port A, made and formatted if missing, and any of `A2.bin` to `D2.bin` that are there. Unset, there are none, as the reference cases assume. |
+ | `KR_LOG_MAPLE` | When set, print [every Maple frame](maple.md#watching-the-bus) except a controller's condition, with its reply. |
+diff --git a/docs/play.md b/docs/play.md
+index be3867c87ec98e7d8115ada223347c77edae9d17..44470ee37e807fbd6ec534c6bf238d8477f8f82d 100644
+--- a/docs/play.md
++++ b/docs/play.md
+@@ -69,6 +69,7 @@ Send one command per line on standard input. Read the JSON response before sendi
+ | Command | Result |
+ | --- | --- |
+ | `state` | Read the current virtual frame, render count and game observations. |
++| `ask WORD` | The same line, but the observer is told the word (`kr_overlay_agent_question`) and may answer something else, such as numbers for testers. |
+ | `step 12 4 0` | Hold A on port 1 for twelve frames. Port 2 is neutral. |
+ | `step 30 0 0` | Release both controllers and advance thirty frames. |
+ | `shot` | Write the current frame to `frame.ppm` in the working directory. Copy it elsewhere before the next capture. |
+diff --git a/runtime/include/kr/kr_overlay.h b/runtime/include/kr/kr_overlay.h
+index a46657dcc2038b1b265a00347859ea5818e24531..44ca135a5c94a3addc3df5e669a901031967c0a1 100644
+--- a/runtime/include/kr/kr_overlay.h
++++ b/runtime/include/kr/kr_overlay.h
+@@ -68,7 +68,14 @@ int kr_overlay_is_player(void);
+ struct kr_ctx;
+ typedef void (*kr_agent_observer)(struct kr_ctx *c, char *dst, unsigned capacity);
+ int kr_overlay_agent_observer(kr_agent_observer observer);
++/* What the agent has asked for, while its observer runs: the word after `ask`, or "" for the usual. */
++const char *kr_overlay_agent_question(void);
+ int kr_overlay_classic_mode(void);
++/* How much more of the scene than the game's own 4:3 the picture shows on each side, in pixels of a
++ * picture 640 wide: 107 with --wide, otherwise 0. It stays the same for the whole run. A game leaves
++ * out what its 4:3 camera cannot see, so its port has to know. What is left out can change the game,
++ * so online all players need the same number: offer it as a net feature. */
++int kr_overlay_margin(void);
+ /* Extend an untextured two-triangle gradient into the GL widescreen margins.
+  * Optional material filter called with draw state and reciprocal depth. It
+  * must have no side effects. Pass NULL to disable. Inert in headless mode. */
+diff --git a/runtime/play/kr_play.c b/runtime/play/kr_play.c
+index fd054dde45cae657cfc696603d174cc1f4f03573..59fecc29ad866b8ab97483ff112f26166832322b 100644
+--- a/runtime/play/kr_play.c
++++ b/runtime/play/kr_play.c
+@@ -2098,14 +2098,17 @@ static void on_safe_point(kr_ctx *c, void *user) {
+  * sampling. A step of N frames returns at the next input boundary after N
+  * readings. Screenshots are the last completed render, not a desktop grab. */
+ static kr_agent_observer agent_observe;
++static const char *agent_question = "";
+ 
+ int kr_overlay_agent_observer(kr_agent_observer observer) {
+     if (agent_stdio) agent_observe = observer;
+     return agent_stdio;
+ }
++const char *kr_overlay_agent_question(void) { return agent_question; }
+ 
+ static void agent_report(kr_ctx *c) {
+-    char game[1024] = "{}";
++    static char game[16384];
++    snprintf(game, sizeof game, "{}");
+     if (agent_observe) agent_observe(c, game, sizeof game);
+     printf("{\"frame\":%llu,\"renders\":%llu,\"game\":%s}\n",
+            (unsigned long long)frame, (unsigned long long)requests, game);
+@@ -2121,8 +2124,10 @@ static void agent_input(kr_ctx *c) {
+         if (!strchr(line, '\n')) finish(2);
+         line[strcspn(line, "\r\n")] = 0;
+         if (!strcmp(line, "quit")) finish(0);
+-        if (!strcmp(line, "state")) {
++        if (!strcmp(line, "state") || (!strncmp(line, "ask ", 4) && line[4])) {
++            agent_question = line[0] == 'a' ? line + 4 : "";
+             agent_report(c);
++            agent_question = "";
+             continue;
+         }
+         if (!strcmp(line, "sound") && check_sound) {
+@@ -2143,7 +2148,7 @@ static void agent_input(kr_ctx *c) {
+                 remaining = count;
+                 break;
+             }
+-            puts("{\"error\":\"expected state, shot, picture, step FRAMES P1 P2 or quit\"}");
++            puts("{\"error\":\"expected state, ask WORD, shot, picture, step FRAMES P1 P2 or quit\"}");
+         }
+         fflush(stdout);
+     }
+@@ -2350,6 +2355,7 @@ static uint64_t code_identity(void) {
+ 
+ int kr_overlay_is_player(void) { return 1; }
+ int kr_overlay_classic_mode(void) { return classic_mode; }
++int kr_overlay_margin(void) { return saved_wide ? 107 : 0; }     /* kr_gl.c shows 854 pixels in place of 640 */
+ int kr_overlay_is_online(void) { return net != NULL; }
+ unsigned kr_overlay_net_rtt(void) { return net ? kr_net_rtt(net) : 0; }
+ unsigned kr_overlay_net_port(void) { return net ? kr_net_port(net) : 0; }
+diff --git a/runtime/src/kr_headless.c b/runtime/src/kr_headless.c
+index 368fa011f9c921028b4065833c42bd105b3925ec..1b5df42346ce11a39429fc7c35a68107240d1ea5 100644
+--- a/runtime/src/kr_headless.c
++++ b/runtime/src/kr_headless.c
+@@ -800,6 +800,12 @@ int kr_overlay_classic_mode(void) {
+     const char *e = getenv("KR_ENHANCED_HEADLESS");
+     return !(e && e[0] && e[0] != '0');
+ }
++int kr_overlay_margin(void) {                       /* KR_MARGIN=107: as if the picture were 16:9, for tests */
++    const char *e = getenv("KR_MARGIN");
++    int margin = e ? atoi(e) : 0;
++    return margin > 0 && margin <= 640 ? margin : 0;
++}
++const char *kr_overlay_agent_question(void) { return ""; }
+ int kr_overlay_is_online(void) { return 0; }
+ unsigned kr_overlay_net_rtt(void) { return 0; }
+ unsigned kr_overlay_net_port(void) { return 0; }

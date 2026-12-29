@@ -1,0 +1,47 @@
+OPEN MAGICAL RACING TOUR    /    WINDOWS X64    /    @VERSION@
+
+1   Extract this whole folder to a short, writable location outside Git.
+    Keep windows-x64.zip intact. Allow 3 GiB free, or 4 GiB with HD packs.
+    Compare the ZIP checksum with the release before running the unsigned
+    community launcher. Use 64-bit Windows, .NET Framework 4.8, OpenGL 3.3.
+
+2   Open Setup.exe. Drop your Dreamcast US V1.001 CHD or GDI into the
+    window. Keep all 19 track files with the GDI. Upgrading an extracted
+    player? Select tracks/disc.toc inside that player's folder instead.
+    Leave the previous installation intact. Back up your VMU saves first.
+    You can select Copy cards to carry progress to the new installation.
+    Keep quick states with the version that made them.
+
+3   If you also own the UK Windows edition, add its ISO for optional
+    artwork and matched audio. LEVEL.PKR alone provides artwork only.
+
+4   For local enhancements choose HD Packs and Select HD packs.
+    Your discs supply all 5,987 textures and all sound. Movies are
+    upscaled during playback. Adjust individual options with the arrows,
+    then click Done. Use originals switches the enhancements off. Try
+    2x scale, 4x MSAA and 16:9 in Settings. See docs/hd-packs.md and
+    docs/sound.md for details.
+
+5   Choose a new player folder and Build & play, or use Install only.
+    Setup extracts the tracks and builds a player on this computer.
+    Allow several minutes. No separate downloads are needed for HD.
+
+6   Next time choose Play, or use play.bat inside the player folder.
+    To watch the seven films or the bonus intro, open Movie Room in
+    Setup. Use Space to pause, Tab to compare HD and native, M to
+    mute, F11 for full screen and Esc to return to the chooser.
+
+7   Updates are off by default. Open Updates in Setup to check once or
+    enable checks or downloads when Setup opens. A verified update gets
+    its own folder. Open the new Setup when ready. See docs/updates.md.
+
+    Enter          Start / skip          Arrows or WASD     Steer
+    Space          Accelerate / accept   Left Shift         Brake / back
+    E              Hop / slide           Left Ctrl          Use item
+
+More help and known limits
+https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/@VERSION@/docs/play.md
+
+Project and third-party notices
+See NOTICE, LICENSE, LICENSE-ADDENDUM.md and docs/release.md.
+No game files are included. Keep the player and extracted data private.

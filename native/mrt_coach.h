@@ -113,8 +113,15 @@ static const char *mrt_bearing(const mrt_sample *s) {
     return r > 0 ? "BACK RIGHT" : "BACK LEFT";
 }
 
+/* What the camera leaves out of the picture, and why, for testers (mrt_sight.c sets it) */
+int (*mrt_sight_report)(struct kr_ctx *c, char *out, unsigned room);
+
 static void mrt_observe(kr_ctx *c, char *dst, unsigned cap) {
-    (void)c;
+    if (!strcmp(kr_overlay_agent_question(), "sight")) {
+        int length = mrt_sight_report ? mrt_sight_report(c, dst, cap) : -1;
+        if (length < 0 || (unsigned)length >= cap) snprintf(dst, cap, "{}");
+        return;
+    }
     mrt_sample s;
     if (!mrt_sample_race(&s)) {
         snprintf(dst, cap, "{\"active\":false}");

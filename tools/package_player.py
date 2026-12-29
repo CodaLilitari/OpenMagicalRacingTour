@@ -187,7 +187,7 @@ def package_player(
     prepare_sound: bool = False,
     sound_source: Path | None = None,
     baseline: bool = False,
-    no_port: bool = False,
+    no_cleanroom: bool = False,
 ) -> Path:
     if detail_only and win_source is None:
         raise PackageError("--detail-only needs --win-iso")
@@ -242,7 +242,7 @@ def package_player(
                     shutil.copy2(src_dll, out / "SDL3.dll")
         else:
             builds_dir = build_dc.work_subdir(work, "builds")
-            extra_flags = [] if baseline else build_dc.native_build_flags(include_port=not no_port)
+            extra_flags = [] if baseline else build_dc.native_build_flags(clean_room=not no_cleanroom)
             play_cmd: list[str | Path] = [
                 sys.executable, "-B", toolkit / "tools/play.py", boot,
                 "--scratch", builds_dir,
@@ -397,9 +397,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--keep-build", action="store_true",
                         help="Keep intermediate patched katana-recomp and build files in OUT_DIR/.build-work")
     parser.add_argument("--baseline", action="store_true",
-                        help="Build the raw recompiled baseline without native/ or port/ overrides")
-    parser.add_argument("--no-port", action="store_true",
-                        help="With native libraries, omit port/ C game-routine overrides")
+                        help="Build everything as it is on the disc, without native/ or cleanroom/")
+    parser.add_argument("--no-cleanroom", action="store_true",
+                        help="With native/, but keep the camera from the disc")
     args = parser.parse_args(argv)
     try:
         package_player(
@@ -420,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             prebuilt_player=args.prebuilt_player,
             keep_build=args.keep_build,
             baseline=args.baseline,
-            no_port=args.no_port,
+            no_cleanroom=args.no_cleanroom,
         )
         return 0
     except (PackageError, win_textures.PackError, subprocess.SubprocessError, OSError, ValueError) as exc:

@@ -14,7 +14,7 @@ using System.Web.Script.Serialization;
 
 [assembly: System.Reflection.AssemblyTitle("OpenMagicalRacingTour Setup")]
 [assembly: System.Reflection.AssemblyProduct("OpenMagicalRacingTour")]
-[assembly: System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("0.3.0.0")]
 
 namespace Racing {
     internal sealed class Options {
@@ -52,7 +52,7 @@ namespace Racing {
 
     internal sealed partial class Window : Form {
         const int W=Art.W, H=Art.H;
-        const string Version="v0.2.0";
+        const string Version="v0.3.0";
         static readonly Color Navy=Art.C(0x071533), Soft=Art.C(0xb9cee8), Sky=Art.C(0x74e8ff);
         static readonly Color Gold=Art.C(0xffd863), White=Art.C(0xf6fbff), Edge=Art.C(0x304c78);
         static readonly Color Mint=Art.C(0x70f7c5), Coral=Art.C(0xffac99);

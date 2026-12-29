@@ -53,7 +53,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(manifest["system"], "Dreamcast")
         self.assertEqual(manifest["toolchain"], "katana-recomp")
         self.assertIn("Windows", manifest["targets"])
-        self.assertEqual(manifest["type"], ["recomp", "port"])
+        self.assertEqual(manifest["type"], ["recomp"])
 
     def test_no_game_files(self):
         for path in tracked():

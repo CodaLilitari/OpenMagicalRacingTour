@@ -177,10 +177,11 @@ class ReadUnit(unittest.TestCase):
 
     def test_reload_needs_correct_file_and_applied_game_values(self):
         load = "backup: drive 0 load WDWORLDQ_MRT 0 blocks -> 00000000\n"
-        applied = "mrt: loaded options sfx=70 music=47 voice=80 character=2\n"
+        seen = "katana-recomp: vec {} pc=8c08d060 hit=1 cycle=5 pr=8c0b9084 address={} words={:08x},{:08x},{:08x}\n"
+        applied = seen.format(0, "8c13b6a4", 47, 70, 80) + seen.format(1, "8c13ba28", 2, 0, 9)
         slot = check_saves.parse_slot(make_slot(sfx=70, music=47))
         check_saves.verify_native_reload(load + applied, slot)
-        for bad in (load, load + applied.replace("47", "60"), load.replace("0 load", "1 load") + applied,
+        for bad in (load, load + applied.replace("0000002f", "0000003c"), load + applied.splitlines(True)[0], load.replace("0 load", "1 load") + applied,
                     load.replace("MRT", "BAD") + applied, load.replace("00000000", "00000001") + applied,
                     load + applied + load.replace("load", "save")):
             with self.assertRaises(ValueError):

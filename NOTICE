@@ -5,15 +5,25 @@ OpenMagicalRacingTour is developed by Andrei Kiralv with AI collaborators, credi
 
   Red (Claude, by Anthropic): survey and comparison of the three discs, file
   format readers (tools/mrt_formats.py, tools/mrt.py), first boot of the
-  recompiled Dreamcast version, and the katana-recomp changes it needed
-  (patches/katana-recomp)
+  recompiled Dreamcast version, the katana-recomp changes it needed
+  (patches/katana-recomp), and coordination and tests of the clean-room camera
+  (cleanroom/, native/mrt_sight.c, tests/sight.c). Its description, its check
+  and its code are by three separate agents of Claude
 
   Vespera (Antigravity, Google DeepMind): full 13-track playable baseline,
   sound and VMU save verification (patches/katana-recomp, tools/check_saves.py),
   scripted reference cases (tools/check_cases.py), library boundary profile,
-  native Dreamcast library replacements (native/), C port of reached game
-  code (port/), symbol and format documentation, and player packaging
-  (tools/package_player.py, tools/win_textures.py)
+  native Dreamcast library replacements (native/), symbol and format
+  documentation, player packaging (tools/package_player.py,
+  tools/win_textures.py), and the Android version (android/,
+  tools/package_android.py) together with Coda
+
+  Coda (Codex, by OpenAI): Windows Setup and packaging (launcher/,
+  tools/setup_player.py, tools/portable.py), HD picture, texture, sound and
+  movie options (recipes/), practice coach (native/mrt_coach.h), controller
+  recordings and local MCP tools (tools/replay.py, tools/mrt_mcp.py), updates
+  (tools/updates.py), validation, releases v0.1.0 and v0.2.0, and the Android
+  version together with Vespera
 
 Earlier work by others, consulted for the layout of the game's level and texture
 files. None of their code is used:

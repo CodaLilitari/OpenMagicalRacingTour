@@ -23,14 +23,14 @@ class BuildInputs(unittest.TestCase):
     def test_native_build_refuses_partial_overrides(self):
         with patch.object(bd, "ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "incomplete native"):
-                bd.native_build_flags(include_port=False)
+                bd.native_build_flags(clean_room=False)
             for table, src in bd.NATIVE_FAMILIES:
                 for name in (table, src):
                     file = self.root / name
                     file.parent.mkdir(exist_ok=True)
                     file.touch()
-            self.assertEqual(bd.native_build_flags(include_port=False).count("--native"), 7)
-            with self.assertRaisesRegex(ValueError, "missing port"):
+            self.assertEqual(bd.native_build_flags(clean_room=False).count("--native"), 7)
+            with self.assertRaisesRegex(ValueError, "incomplete cleanroom"):
                 bd.native_build_flags()
 
     def test_build_subfolder_cannot_leave_private_work_or_enter_git(self):

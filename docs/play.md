@@ -7,12 +7,12 @@ Build and run **Walt Disney World Quest: Magical Racing Tour** (Dreamcast USA V1
 
 ## One-time Windows setup
 
-Use [Windows Full v0.2.0](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-windows-x64-full.zip) on x64 Windows with .NET Framework 4.8 and an OpenGL 3.3 display. This community build is unsigned. [Compare its checksum](release.md) before use.
+Use [Windows Full v0.3.0](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.3.0/OpenMagicalRacingTour-v0.3.0-windows-x64-full.zip) on x64 Windows with .NET Framework 4.8 and an OpenGL 3.3 display. This community build is unsigned. [Compare its checksum](release.md) before use.
 
 1. Extract the **whole ZIP** into a writable folder outside Git, for example `D:\Games\TourSetup`. Keep at least **3 GiB free** on the destination drive. Allow **4 GiB** for the HD packs. Short paths help older Windows tools. Leave `windows-x64.zip` inside the setup folder unopened.
 2. Double-click **Setup.exe**. Drag your Dreamcast US V1.001 CHD or GDI into the window, or click **Browse**. For GDI, leave the track files in their original locations. If you already have an installed player, [reuse its tracks](updates.md#reuse-a-player) by selecting `tracks/disc.toc`. A PlayStation image or the PC edition alone cannot provide this player.
 3. Optionally drop in the UK Windows ISO or its original `LEVEL.PKR`. Both files can be selected together by dropping the two disc images. The comparison runs locally. The ISO supplies optional sounds as well as artwork. `LEVEL.PKR` supplies only artwork. Both can be added later.
-4. Pick the **Install folder**. Choose an empty folder or a parent for a new `MagicalRacing-v0.2.0` folder. Choose **Settings** to adjust controls and rendering presets. **Done** returns to the main page.
+4. Pick the **Install folder**. Choose an empty folder or a parent for a new `MagicalRacing-v0.3.0` folder. Choose **Settings** to adjust controls and rendering presets. **Done** returns to the main page.
 5. To make the [HD packs](hd-packs.md), choose **HD Packs** and **Select HD packs**. This returns to the main page. To set individual options, use the arrows in **HD Packs** and click **Done**. Originals are required for the first build.
 6. **Build & play** or **Set up & play** verifies the discs, extracts three data tracks and sixteen audio tracks, builds the player and starts it. **Install only** leaves the player ready without opening a game window. Allow several minutes. **Details** shows the current work. Keep setup open while it runs.
 
@@ -42,7 +42,7 @@ Setup keeps the Dreamcast bank in `sound.omra`, the optional UK matches in `soun
 
 For the command line, `tools/setup_player.py` accepts `--clear-picture` and `--sound hd`. HD uses the best installed bank. Use `--sound hd-dc` to choose only the Dreamcast bank. For a single launch, append `--original-sound` or `--original-picture` to `play.bat` or `play.sh`. Returning both to Original leaves all installed packs and saves in place.
 
-[Updates](updates.md) is off by default. A newer Setup is downloaded and checked separately when requested. Upgrading from v0.1.0 requires a new player folder. When reusing tracks, **Copy cards** can copy your backed-up VMU cards. Quick states belong to their original build. The v0.2.0 player saves additional sound driver state.
+[Updates](updates.md) is off by default. A newer Setup is downloaded and checked separately when requested. Upgrading from an older version requires a new player folder. When reusing tracks, **Copy cards** can copy your backed-up VMU cards. Quick states belong to their original build. Quick states from v0.2.0 and v0.1.0 do not fit this version.
 
 ### Which artwork should I choose?
 
@@ -74,7 +74,7 @@ Use Tab and Shift+Tab to focus controls, Space or Enter to activate, and the arr
 
 ### Setup from source
 
-Use the [source bundle](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.2.0/OpenMagicalRacingTour-v0.2.0-source.zip) or a recursive clone. `python3 -B Setup.pyw` opens the Tk setup window with compiler, SDL and direct-image options. On Windows the source version can download pinned portable tools on request. Windows Full already includes the offline tools. For Linux use the development packages described below, Tk for the window and libFLAC for compressed audio.
+Use the [source bundle](https://github.com/CodaLilitari/OpenMagicalRacingTour/releases/download/v0.3.0/OpenMagicalRacingTour-v0.3.0-source.zip) or a recursive clone. `python3 -B Setup.pyw` opens the Tk setup window with compiler, SDL and direct-image options. On Windows the source version can download pinned portable tools on request. Windows Full already includes the offline tools. For Linux use the development packages described below, Tk for the window and libFLAC for compressed audio.
 
 ```sh
 python3 -B tools/setup_player.py /discs/game.chd /games/player --cc gcc \
@@ -90,7 +90,7 @@ For a Windows source build, `--cache D:\Tools\OMRT --download` downloads verifie
 
 - Your own **Dreamcast USA V1.001** disc image (`.gdi` with all track files beside it, or `.chd`). The packager extracts `/1ST_READ.BIN` and checks its SHA-256 against [data/known-files.json](../data/known-files.json).
 - Python 3.10 or newer (standard library only — no `pip` packages needed).
-- Git, GCC or Clang, SDL3 development files (`pkg-config` on Linux, or `--sdl PATH_TO_SDL3`), and an OpenGL 3.3+ display.
+- Git, GCC or Clang, SDL 3.4 or newer with its development files (`pkg-config` on Linux, or `--sdl PATH_TO_SDL3`), and an OpenGL 3.3+ display. SDL 3.2, which some Linux distributions still ship, lacks the PNG functions the player uses. Check with `pkg-config --modversion sdl3`.
 - *(Optional)* Your own Windows disc (`WDWQMRT_UK.ISO`, `LEVEL.PKR`, or extracted `.DFX`/`.VD3` folder) if you want the optional Windows texture pack.
 
 ### Build a ready-to-play folder
@@ -145,15 +145,21 @@ Edit `options.txt` beside your packaged executable (or pass flags on the command
 | `--scale 1` | 640 × 480 (4:3) | Native Dreamcast internal resolution |
 | `--scale 2` *(default)* | 1280 × 960 (4:3) | Clean 2× integer scale with zero sky-quad or menu caveats |
 | `--scale 3` | 1920 × 1440 (4:3) | Crisp 3× internal rendering for 1440p/4K displays |
-| `--wide --scale 2` | 1708 × 960 (16:9) | True 3D widescreen field of view; 2D HUD stays centered and unstretched |
+| `--wide --scale 2` | 1708 × 960 (16:9) | Shows more of the track on both sides; 2D HUD stays centered and unstretched |
 | `--wide --scale 2 --msaa 4` | 1708 × 960 (16:9) | Adds 4× multisample antialiasing (`--msaa 2`, `4`, or `8`) |
 | `--fullscreen` | Desktop size | Starts in fullscreen (press **F11** anytime to toggle) |
 
 ### Widescreen and classic presentation
 
-The 3D view opens out to 16:9. The HUD stays centered in the original 4:3 area. Outdoor tracks draw a gradient with the original screen width. Since v0.1.0 the renderer has continued the matching colour bands across the two side margins. The [early comparison](screenshots/widescreen-resolution.png) predates this fix. [Measurements on all 13 courses](validation.md#widescreen-margins) show where it changed the picture. Use `--classic` to keep the original presentation without the sky extension or the practice display.
+The 3D view opens out to 16:9 and shows the whole track up to the edges of the picture:
 
-The game still culls some terrain near the far left and right using a 4:3 view. A track edge can disappear briefly. Menus such as the Park Map retain their side bars and a staged cursor can peek in at one edge. Split-screen uses a different background. Classic 4:3 at 2× remains the default.
+![Test Track and Splash Mountain in 16:9. Left v0.2.0 with gaps at the sides, right v0.3.0 without](screenshots/wide-sight.png)
+
+*Left v0.2.0, right v0.3.0 at the same spots.*
+
+The game itself leaves out what its 4:3 camera cannot see. Up to v0.2.0 walls, the edge of the road, other karts and parts of the night sky were therefore missing at the far left and right. Since v0.3.0 [the new camera](../cleanroom/README.md) knows how wide the picture is, and so does the code that draws. Once in a while a corner of the sky is still missing, as it is in 4:3. More in sight also means that a few things come to life a little earlier, so a race in 16:9 can go slightly differently from one in 4:3. Online, the wider sight is on only if every player uses 16:9. Otherwise the old gaps are back for that session.
+
+The HUD stays centered in the original 4:3 area. Outdoor tracks draw a gradient with the original screen width, and the renderer continues its colour bands across the two side margins ([measurements](validation.md#widescreen-margins)). Menus such as the Park Map keep their side bars, and a staged cursor can peek in at one edge. `--classic` is for the game as it was: with the gaps, and without the sky extension and the practice display. Classic 4:3 at 2× remains the default.
 
 ---
 

@@ -1,7 +1,7 @@
 /* OpenMagicalRacingTour: native Kamui2 graphics library (US V1.001).
  *
  * Replaces the 25 hardware-facing Kamui2 functions called by the game with
- * Katana's clean-room picture submission API (kr_picture.h), while leaving the
+ * Katana's own picture submission API (kr_picture.h), while leaving the
  * 12 pure-software strip-head/copy/version helpers recompiled.
  *
  * Vertex data for all 5 TA lists is staged inside the game's 2 MiB guest RAM
@@ -430,9 +430,11 @@ void mrt_gfx_blank_screen(kr_ctx *c) {
     c->r[0] = 0u;
 }
 
+void (*mrt_before_scene)(kr_ctx *c);            /* mrt_sight.c, if it is in the build */
+
 /* 0x8C010A60: kmBeginScene(cfg) */
 void mrt_gfx_begin_scene(kr_ctx *c) {
-    (void)c;
+    if (mrt_before_scene) mrt_before_scene(c);
     gfx.in_scene = 1;
     gfx.pass_idx = 0u;
     gfx.picture = (gfx.picture + 1u) % KR_PICTURES;

@@ -46,6 +46,11 @@ CREATE_CYCLES = 9_500_000_000    # frame 2850
 OVERWRITE_CYCLES = 8_500_000_000 # frame 2550
 RELOAD_CYCLES = 5_500_000_000    # frame 1650
 
+# Once a slot has passed the game's own check and its options are in place, the game asks this routine how much
+# progress to copy. At that moment the options are in its memory: music, effects and voice, and the character.
+LOADED = "8c08d060"
+LOADED_OPTIONS, LOADED_CHARACTER = "8c13b6a4", "8c13ba28"
+
 # Phase 1: Boot -> skip VLOGO -> skip Main St -> Title -> Adventure -> New Game (VMU detected, skips
 # "NO MEMORY CARD PRESENT") -> skip VINTRO -> Down (Amanda Sparkle) -> initials BCD -> OK ->
 # Status 0% -> Park Map -> Start -> Down (SAVE GAME) -> A -> A (Slot 0) -> A (OKAY).
@@ -161,7 +166,7 @@ def vms_crc16(data: bytes) -> int:
     return crc
 
 
-def run(runner: Path | str, boot: Path, tracks: Path, units: Path, cycles: int, script: str) -> str:
+def run(runner: Path | str, boot: Path, tracks: Path, units: Path, cycles: int, script: str, **extra: str) -> str:
     """Run one headless child in a fresh temporary working directory after resolving relative paths."""
     runner_arg: Path | str = runner
     if isinstance(runner, Path):
@@ -184,6 +189,7 @@ def run(runner: Path | str, boot: Path, tracks: Path, units: Path, cycles: int, 
         KR_MAPLE_MEMORY=str(units),
         KR_LOG_MAPLE="1",
         KR_LOG_BACKUP="1",
+        **extra,
     )
     with tempfile.TemporaryDirectory(prefix="omrt-saves-run-") as tmp:
         result = subprocess.run(
@@ -237,7 +243,7 @@ def parse_slot(slot: bytes) -> dict:
     magic = struct.unpack_from("<I", slot, 0x18)[0]
     if not active:
         return dict(active=False)
-    # mcgame_load / mc_cb_load in port/mcard.c. The outer VMS CRC is
+    # the game's own check when it loads a save. The outer VMS CRC is
     # intentionally stale after an overwrite. This inner sum must still match.
     computed = sum(struct.unpack_from("<456b", slot, 4)) & 0xFFFF
     if computed != slot_crc:
@@ -373,11 +379,12 @@ def verify_native_reload(log: str, slot: dict) -> None:
         raise ValueError(f"native reload missing successful load from A1: {ops}")
     if any(op[1] in ("save", "delete", "format") for op in ops):
         raise ValueError("native reload attempted a write")
-    applied = re.findall(r"^mrt: loaded options sfx=(\d+) music=(\d+) voice=(\d+) character=(\d+)$",
-                         log, re.MULTILINE)
-    expected = tuple(slot[key] for key in ("sfx", "music", "voice", "char_id"))
-    if not applied or tuple(map(int, applied[-1])) != expected:
-        raise ValueError(f"reloaded game values do not match slot {expected}: {applied[-1:]}")
+    applied = {}
+    for address, words in re.findall(rf"vec \d+ pc={LOADED} .* address=(\w+) words=([\w,]+)$", log, re.MULTILINE):
+        applied[address] = [int(word, 16) for word in words.split(",")]             # the last time counts
+    expected = {LOADED_OPTIONS: [slot[key] for key in ("music", "sfx", "voice")], LOADED_CHARACTER: [slot["char_id"]]}
+    if any(applied.get(address, [])[:len(values)] != values for address, values in expected.items()):
+        raise ValueError(f"reloaded game values do not match slot {expected}: {applied}")
 
 
 def main() -> int:
@@ -467,7 +474,8 @@ def main() -> int:
             )
 
             # 3. Third fresh process: read-only Load Game of updated save; A1.bin must not change.
-            log3 = run(args.runner, args.boot, args.tracks, units, RELOAD_CYCLES, RELOAD_SCRIPT)
+            log3 = run(args.runner, args.boot, args.tracks, units, RELOAD_CYCLES, RELOAD_SCRIPT, KR_WATCH=LOADED,
+                       KR_WATCH_VEC=f"{LOADED}:{LOADED_OPTIONS},{LOADED}:{LOADED_CHARACTER}")
             if args.native:
                 verify_native_reload(log3, s0_2)
                 print(f"      applied options=({s0_2['sfx']},{s0_2['music']},{s0_2['voice']}) "

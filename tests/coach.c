@@ -6,6 +6,8 @@ static uint8_t memory[0x1000000];
 uint8_t *kr_ram = memory;
 static int online, labels, registrations;
 static kr_agent_observer observer;
+static const char *question = "";
+const char *kr_overlay_agent_question(void) { return question; }
 int kr_overlay_is_player(void) { return 1; }
 int kr_overlay_is_online(void) { return online; }
 int kr_overlay_classic_mode(void) { return 0; }
@@ -24,6 +26,11 @@ void kr_overlay_text(float x, float y, float sz, uint32_t colour, const char *la
     ++labels;
 }
 
+static int left_out(struct kr_ctx *c, char *out, unsigned room) {
+    (void)c;
+    return snprintf(out, room, "{\"views\":[]}");
+}
+
 static void write32(uint32_t addr, uint32_t val) { memcpy(memory + (addr & 0xffffff), &val, 4); }
 int main(void) {
     assert(!mrt_range(0, 4) && !mrt_range(0x8d000000u, 0));
@@ -33,6 +40,15 @@ int main(void) {
     char line[1024];
     observer(NULL, line, sizeof line);
     assert(!strcmp(line, "{\"active\":false}"));
+    question = "sight";                         /* what the camera leaves out: without a report, with one, and with no room */
+    observer(NULL, line, sizeof line);
+    assert(!strcmp(line, "{}"));
+    mrt_sight_report = left_out;
+    observer(NULL, line, sizeof line);
+    assert(!strcmp(line, "{\"views\":[]}"));
+    observer(NULL, line, 8);
+    assert(!strcmp(line, "{}"));
+    question = "";
     uint32_t gt = 0x8c200000, kart = 0x8c300000, racer = 0x8c310000, inst = 0x8c320000;
     write32(0x8c13e6c0, 1);
     write32(0x8c12380c, gt);

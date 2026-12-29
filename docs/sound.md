@@ -1,6 +1,6 @@
 # Sound
 
-## Optional sound in v0.2.0
+## Optional sound
 
 **Original** keeps the 44.1 kHz mixer. Every mode includes the [streaming fix](#stream-refills). **HD** and **Restored** change only what the host plays. Select the mode in [Settings](play.md#picture-and-sound). No audio files or models ship in the release. Keep the generated banks and any reports private.
 
@@ -22,16 +22,16 @@ All enhanced sound reaches a 48 kHz signed 16-bit stereo output. The virtual mix
 
 ### Build a restored bank
 
-This step is optional. Ordinary HD works immediately after setup. For offline restoration, use a separate Python environment with NumPy, SciPy and soxr. Start in the source bundle or a recursive clone. Use a private, already extracted **v0.2.0** player and a new report path. The script can reuse its three verified data tracks and installed PC bank, so the original disc images can stay put. The embedded Windows interpreter is for setup and play. Use your own Python installation for this command.
+This step is optional. Ordinary HD works immediately after setup. For offline restoration, use a separate Python environment with NumPy, SciPy and soxr. Start in the source bundle or a recursive clone. Use a private player that is already set up and a new report path. The script can reuse its three verified data tracks and installed PC bank, so the original disc images can stay put. The embedded Windows interpreter is for setup and play. Use your own Python installation for this command.
 
 ```powershell
-python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.2.0" --report "D:\Games\restoration.json"
+python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.3.0" --report "D:\Games\restoration.json"
 ```
 
 This creates a high-quality 48 kHz bank with no neural processing. For optional high-frequency extension, choose the following command **instead** in an environment where PyTorch and `FlashSR.FlashSR` are importable. Supply your own existing local checkpoint directory containing `student_ldm.pth`, `sr_vocoder.pth` and `vae.pth`. No model downloads occur. Keep packages, model data, caches and outputs outside Git.
 
 ```powershell
-python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.2.0" --weights "D:\Models\FlashSR" --device cuda --report "D:\Games\restoration.json"
+python -B tools\restore_sound.py "D:\Games\MagicalRacing-v0.3.0" --weights "D:\Models\FlashSR" --device cuda --report "D:\Games\restoration.json"
 ```
 
 - Add `--dreamcast-only` to ignore the installed PC bank, or `--windows PATH` to match a UK ISO again. An explicit GDI or CHD can precede the player path. CHD reading requires libFLAC.
@@ -76,7 +76,7 @@ Lane B was checked on 24 December 2026 with patches `0001` through `0003`. Those
 
 ## Sound Driver Requests Modelled in Patch `0003`
 
-In the initial baseline (`0001`), six requests sent by the game were logged as unhandled (`AUDIO64` `0x98`, `0x9A`, `0x9B`; `MANATEE2` `0x80`, `0x81`, `0x85`). Clean-room ARM disassembly of both drivers (from the US disc) established what each does; [`patches/katana-recomp/0003-AICA-relative-pitch-DSP-banks-and-Manatee-2-system-r.patch`](../patches/katana-recomp/0003-AICA-relative-pitch-DSP-banks-and-Manatee-2-system-r.patch) models all of them cleanly and adds synthetic unit tests in `tests/test_aica.c` and `tests/test_mixer.c` (zero game files).
+In the initial baseline (`0001`), six requests sent by the game were logged as unhandled (`AUDIO64` `0x98`, `0x9A`, `0x9B`; `MANATEE2` `0x80`, `0x81`, `0x85`). Disassembling both ARM drivers (from the US disc) established what each does; [`patches/katana-recomp/0003-AICA-relative-pitch-DSP-banks-and-Manatee-2-system-r.patch`](../patches/katana-recomp/0003-AICA-relative-pitch-DSP-banks-and-Manatee-2-system-r.patch) models all of them cleanly and adds synthetic unit tests in `tests/test_aica.c` and `tests/test_mixer.c` (zero game files).
 
 ### `AUDIO64.DRV` v1.90b.1
 

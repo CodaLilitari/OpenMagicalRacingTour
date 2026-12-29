@@ -15,7 +15,7 @@ This document defines the deterministic regression suite for the recompiled Drea
 
 ## How to Run
 
-Use [tools/build_dc.py](../tools/build_dc.py) with your own disc and a new work directory outside Git. The default build enables the native libraries and translated game routines. Add `--play` for the window player. Pass `--native --follow` to the checker for this build. For historical fixed-frame comparisons, build separately with `--baseline` and omit those two checker flags. Exact pins also depend on the toolkit revision and patches recorded above.
+Use [tools/build_dc.py](../tools/build_dc.py) with your own disc and a new work directory outside Git. The default build enables the native libraries and the new camera. Add `--play` for the window player. Pass `--native --follow` to the checker for this build. For historical fixed-frame comparisons, build separately with `--baseline` and omit those two checker flags. Exact pins also depend on the toolkit revision and patches recorded above.
 
 ```sh
 # Full native run, including controls, state round-trip and GPU comparisons

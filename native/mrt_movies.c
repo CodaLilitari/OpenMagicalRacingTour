@@ -1,7 +1,7 @@
 /* OpenMagicalRacingTour: native CRI Sofdec movie player (US V1.001).
  *
  * Replaces CRI Sofdec (mwPly*) and Sega's movie sound library (sd*, MANATEE2.DRV)
- * with Katana's clean-room MPEG-1 / ADX decoder (kr_film.h), drawing decoded
+ * with Katana's own MPEG-1 / ADX decoder (kr_film.h), drawing decoded
  * frames through Kamui2 textures + vertex strips (compatible with both recompiled
  * Kamui2 and native mrt_graphics.c) and mixing decoded ADX movie audio into
  * kr_mixer_set_preclip.
