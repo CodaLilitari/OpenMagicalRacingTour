@@ -18,7 +18,8 @@ class BuildInputs(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        # Match build_dc.ROOT even when Windows reports a short TEMP path.
+        self.root = Path(tmp.name).resolve(strict=True)
 
     def test_headless_build_with_a_bundled_toolkit(self):
         """A verified release has no Git checkout or toolkit stamp in its work folder."""
