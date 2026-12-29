@@ -27,7 +27,7 @@ The camera was not all of it. Pirates of the Caribbean and Dinosaur still had bl
 
 **Online.** Two players on one machine raced on Blizzard Beach for 3,000 frames. With 16:9 on both sides there were no gaps. With 16:9 on one side both used the original sight. The fingerprints of the game's memory were the same on both sides at every frame, 2,960 and 2,963 of them. With the toolkit's `--rollback` a [known fault](handoff.md#v030) can put the two out of step while a film is skipped, as in v0.2.0.
 
-Nobody has watched a whole race in 16:9 yet.
+A complete Windows race was sampled in 16:9. Continuous visual review across all courses remains open.
 
 ### Recordings
 
@@ -54,7 +54,19 @@ OpenDemolition's reference cases were not run with patches 0012 and 0013, becaus
 
 The Windows Full package was unpacked under Wine 9.0 with no network and no other compiler. Its own Python read the GDI, and its own compiler built the player and the Movie Room in four minutes. That player went through all 15 recordings strictly. All 368 pictures were the same as on Linux. Wine lacks a copy function that Python uses on Windows (`CopyFile2`), so it was switched off in the test copy.
 
-The [setup window](release.md#rebuild-the-window) is built by CI on Windows, where the project tests run too. This version has not been on a real Windows PC or a phone yet.
+The [setup window](release.md#rebuild-the-window) is built in Windows CI alongside the project tests. The tests below used a native Windows x64 installation of the v0.3.0 candidate with an RTX 5070 Ti.
+
+| Check | Observation |
+| --- | --- |
+| All 15 recordings | Compared with Mesa, all 11,637 race samples matched by route digest. Timing, render and audio counters and both card hashes matched too. |
+| Exact picture hashes | 0 of 368 matched Mesa. Repeating the runs on the same NVIDIA driver matched all 368 local pictures. [Compare timing and race data](replays.md) before making local picture references. |
+| Widescreen with HD options | Visibility counts and game state agreed at nine points on each of 13 courses, 117 checks in all. |
+| CPU and GPU | All four scenes passed. At least 99.9756% of pixels were within 8/255 per channel. The other 15 [reference cases](reference-cases.md) also passed. |
+| [VMU checks](saves.md) | Create, overwrite and reload all passed on a temporary card. |
+
+A controller steered from live game data for three laps of Blizzard Beach Time Trial in 2:46.5 at 1708 × 960, 4× MSAA, Clear filtering, HD textures and 48 kHz audio. The run drew 7,074 frames with no pack failures. It sampled the picture and measured mixer output. Speaker listening and play on an Android device remain open.
+
+On Pirates of the Caribbean, the black area at the top edge at frame 2640 measured 69 × 28 pixels in 16:9 and 45 × 28 in 4:3 at 1×. The shared part lined up in both views.
 
 ## v0.2.0
 

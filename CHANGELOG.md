@@ -1,10 +1,10 @@
 # Changes
 
-## v0.3.0 · 16:9 without gaps
+## v0.3.0 · Widescreen on all 13 courses
 
 ### Play
 
-- **16:9 shows the whole track.** The game leaves out what its 4:3 camera cannot see, so walls, the edge of the road, other karts and parts of the night sky were missing at the far left and right. [New camera code](cleanroom/README.md) knows how wide the picture is, for one to four players. Online it is on only if everybody uses 16:9. 4:3 shows what it always did.
+- **Wider views for one to four players.** The game leaves out what its 4:3 camera cannot see, so walls, the edge of the road, other karts and parts of the night sky were missing at the far left and right. [New camera code](cleanroom/README.md) knows how wide the picture is, for one to four players. Online it is on only if everybody uses 16:9. 4:3 keeps the original view. One [small gap in the Pirates sky](docs/validation.md#v030) appears in both views.
 - Save files work as before. Quick states from older versions do not fit, so finish the race first.
 - Upgrade into a fresh folder, as described in the [player guide](docs/play.md).
 
@@ -17,7 +17,9 @@
 ### Build
 
 - The game's code comes from your own disc, as before. The folder `port/` is gone. New C for the game itself is written in a [clean room](cleanroom/README.md), by an author who has never seen the original. What the camera sees is the first part.
-- The Git history was replaced with this version. If you have an older clone, make a new one.
+- The repository was rebuilt at the same address. Start from a fresh recursive clone. Pushing from an earlier checkout can bring back retired files.
+- Headless builds from the source ZIP now use the bundled toolkit metadata. You can run `tools/build_dc.py` without a Git checkout.
+- The [tracker](.recomp.json) describes the current [static recompilation](docs/port.md) and separates the required Dreamcast disc from optional UK PC inputs.
 - Linux builds need SDL 3.4 or newer. The guides now say so.
 - [tools/package_release.py](docs/release.md#make-the-files-of-a-release) makes the files of a release, and CI builds the Windows setup window.
 - Toolkit patch `0012` tells a game how wide the picture is and lets a local tool ask it a question. Patch `0013` lets native code change a number in the game's code.

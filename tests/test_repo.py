@@ -54,6 +54,26 @@ class Repository(unittest.TestCase):
         self.assertEqual(manifest["toolchain"], "katana-recomp")
         self.assertIn("Windows", manifest["targets"])
         self.assertEqual(manifest["type"], ["recomp"])
+        self.assertEqual(manifest["targets"], ["Windows", "Linux"])
+        disc = json.loads((ROOT / "data/known-files.json").read_text(encoding="utf-8"))["builds"][0]
+        self.assertEqual(manifest["original"]["serial"], disc["ipbin"]["product_number"])
+        self.assertEqual(manifest["original"]["revision"], disc["ipbin"]["product_version"])
+        self.assertEqual(manifest["optional"][0]["system"], "PC (Windows)")
+
+    def test_tracker_fits_the_board_and_links_to_current_guides(self):
+        # The board's reader limits are stricter than the v1 JSON Schema.
+        manifest = json.loads((ROOT / ".recomp.json").read_text(encoding="utf-8"))
+        self.assertLessEqual(len(manifest["approach"]), 200)
+        self.assertLessEqual(len(manifest["notes"]), 600)
+        self.assertLessEqual(len(manifest["links"]), 6)
+        prefix = "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/"
+        paths = set(tracked())
+        for link in manifest["links"]:
+            with self.subTest(link=link):
+                self.assertLessEqual(len(link["label"]), 32)
+                self.assertTrue(link["url"].startswith("https://"))
+                if link["url"].startswith(prefix):
+                    self.assertIn(link["url"][len(prefix):].split("#")[0], paths)
 
     def test_no_game_files(self):
         for path in tracked():

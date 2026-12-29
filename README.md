@@ -2,7 +2,7 @@
 
 Play **Walt Disney World Quest: Magical Racing Tour** on Windows or Linux using your own Dreamcast US V1.001 disc. Setup recompiles the game from that disc on your computer with [katana-recomp](https://github.com/CodaLilitari/katana-recomp). This project adds its own code for picture, sound, films, controllers and saves.
 
-**New in v0.3.0:** 16:9 shows the whole track. The gaps at the sides are gone.
+**New in v0.3.0** · The 16:9 camera shows more of the road, scenery and other karts for one to four players. [See the tests and remaining limits](docs/validation.md#v030).
 
 ![Test Track and Splash Mountain in 16:9, before with gaps at the sides and now without](docs/screenshots/wide-sight.png)
 
@@ -88,7 +88,7 @@ The [findings](docs/findings.md) have the numbers across all three discs.
 
 ## What is here
 
-- The [recomp.board manifest](.recomp.json) identifies the Dreamcast disc and records the status of both builds.
+- The [recomp.board manifest](.recomp.json) identifies the US Dreamcast disc and the tested platforms. [How the player is built](docs/port.md) explains what comes from your disc.
 - [docs/play.md](docs/play.md): player guide — one-command packaging, widescreen/resolution/MSAA, controls, 2–4 player split-screen, and optional Windows textures
 - [docs/android.md](docs/android.md): Android (`arm64-v8a`) OpenGL ES 3.0 port, multi-touch controls, `.chd` setup, and one-command APK build ([tools/package_android.py](tools/package_android.py), [`android/`](android/))
 - [docs/baseline.md](docs/baseline.md): full playable baseline verification across all 13/13 tracks and Adventure Mode

@@ -151,7 +151,7 @@ Edit `options.txt` beside your packaged executable (or pass flags on the command
 
 ### Widescreen and classic presentation
 
-The 3D view opens out to 16:9 and shows the whole track up to the edges of the picture:
+The 16:9 camera draws scenery and karts beyond the sides of the original 4:3 view.
 
 ![Test Track and Splash Mountain in 16:9. Left v0.2.0 with gaps at the sides, right v0.3.0 without](screenshots/wide-sight.png)
 

@@ -11,15 +11,29 @@
     "revision": "V1.001",
     "serial": "T36804N"
   },
+  "optional": [
+    {
+      "system": "PC (Windows)",
+      "adds": "The UK edition can supply higher-detail artwork and matching English voices. Dreamcast assets work on their own.",
+      "files": [
+        {
+          "name": "LEVEL.PKR"
+        },
+        {
+          "name": "VOICE.PKR"
+        }
+      ]
+    }
+  ],
   "project": "OpenMagicalRacingTour",
+  "started": "2026-12-23",
   "status": "released",
   "targets": [
     "Windows",
-    "Linux",
-    "Android"
+    "Linux"
   ],
   "toolchain": "katana-recomp",
-  "approach": "The game's code is recompiled from the player's own disc. C written for this project replaces the Dreamcast libraries, and new C written in a clean room decides what the camera sees. The --baseline option builds everything as it is on the disc.",
+  "approach": "Setup uses katana-recomp to compile the game from your Dreamcast disc. Native C replaces Dreamcast libraries and ten camera routines. The baseline build recompiles both from disc.",
   "maintainers": [
     {
       "name": "Andrei Kiralv",
@@ -32,33 +46,25 @@
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/play.md"
     },
     {
-      "label": "Track tests",
-      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/baseline.md"
+      "label": "How the player is built",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/port.md"
     },
     {
-      "label": "Clean-room code",
-      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/cleanroom/README.md"
-    },
-    {
-      "label": "Android setup",
-      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/android.md"
-    },
-    {
-      "label": "Windows recompilation",
-      "url": "https://github.com/CodaLilitari/wdwracing-recomp"
-    },
-    {
-      "label": "Validation",
+      "label": "Course and replay tests",
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/validation.md"
     },
     {
-      "label": "HD packs from original discs",
+      "label": "HD packs from your discs",
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/hd-packs.md"
     },
     {
       "label": "Optional updates",
       "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/updates.md"
+    },
+    {
+      "label": "Android build notes",
+      "url": "https://github.com/CodaLilitari/OpenMagicalRacingTour/blob/main/docs/android.md"
     }
   ],
-  "notes": "Use your own US Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. 16:9 without gaps, one-time setup, optional local HD packs, movie upscaling, 48 kHz stereo, matched UK PC artwork and sound, and opt-in updates. Full Adventure progression and on-device Android arm64 play remain unverified."
+  "notes": "Use a US V1.001 Dreamcast disc. All ten circuits and three arenas reached results on Windows and Linux. Widescreen supports one to four players. A small sky gap remains on Pirates of the Caribbean. HD packs, 48 kHz audio and updates are optional. Full Adventure progression and gameplay on an Android ARM64 device still need testing."
 }

@@ -8,7 +8,7 @@
 | `OpenMagicalRacingTour-v0.3.0-source.zip` | Source for the player, native libraries, setup, tools, tests and the pinned, prepatched toolkit build files. Use Python 3.10+ and your own build environment. |
 | `OpenMagicalRacingTour-v0.3.0-replays.zip` | Fifteen input recordings and reference reports for [replay comparisons](replays.md). |
 
-**New in v0.3.0** · 16:9 shows [the whole track up to the edges](play.md#widescreen-and-classic-presentation), with [new camera code](../cleanroom/README.md). Local tools can ask [what the camera leaves out](replays.md#local-mcp-tools). The [HD recipes](hd-packs.md), the [Movie Room](hd-packs.md#movie-room) and the opt-in [updates](updates.md) are as in v0.2.0. Installation and local imports work offline with Windows Full. The separate [restoration command](sound.md#build-a-restored-bank) requires additional Python packages. No models, model weights or prepared audio banks are included.
+**New in v0.3.0** · The [16:9 view](play.md#widescreen-and-classic-presentation) uses [new camera code](../cleanroom/README.md) to show more of each course. Local tools can ask [what the camera leaves out](replays.md#local-mcp-tools). The [HD recipes](hd-packs.md), the [Movie Room](hd-packs.md#movie-room) and the opt-in [updates](updates.md) are as in v0.2.0. Installation and local imports work offline with Windows Full. The separate [restoration command](sound.md#build-a-restored-bank) requires additional Python packages. No models, model weights or prepared audio banks are included.
 
 The player and its data are created on your computer from your own Dreamcast image, and so is the game's code in it. Each release bundle excludes game executables, recompiler output, disc images, sound, converted textures, memory cards and Android packages. The bundled guides link to the tagged game screenshots and toolkit input notes on GitHub. Those links are the only documentation changes from the tagged project. The included launcher previews use fictional paths and a procedurally drawn theme. The separate [PC lab](https://github.com/CodaLilitari/wdwracing-recomp) has its own release.
 
@@ -27,7 +27,7 @@ python3 -B tools/package_release.py OUT --date 2026-12-29 --setup-exe Setup.exe 
     --windows-parts OpenMagicalRacingTour-v0.3.0-windows-x64-full.zip --replays FOLDER
 ```
 
-`Setup.exe` comes from the next step. The Python runtime and the compiler archive are taken from an earlier Windows Full ZIP and have to match [the inputs below](#offline-tool-inputs). `FOLDER` has the recordings with their reports and a `README.md`.
+`Setup.exe` comes from the next step. The Python runtime and the compiler archive are taken from an earlier Windows Full ZIP and have to match [the inputs below](#offline-tool-inputs). For `FOLDER`, copy only `README.md`, `recordings/` and `reports/` from the replay set. The script adds the licence files and `NOTICE` itself.
 
 ### Rebuild the window
 
