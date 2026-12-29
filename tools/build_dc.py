@@ -266,7 +266,11 @@ def main():
     extra_flags = [] if args.baseline else native_build_flags(clean_room=not args.no_cleanroom)
     if not args.play_only:
         previous = set(builds.glob("kr-headless-*"))
-        inputs = json.loads((work / "omrt-toolkit.json").read_text(encoding="utf-8"))["inputs"]
+        if toolkit == ROOT / "katana-recomp":
+            # The bundled toolkit is verified in place and has no work-directory stamp.
+            inputs = toolkit_inputs()
+        else:
+            inputs = json.loads((work / "omrt-toolkit.json").read_text(encoding="utf-8"))["inputs"]
         run(
             *python, tools / "headless.py", boot, "--disc", work / "tracks", "--scratch", work / "builds",
             "--cc", args.cc, "-j", str(min(args.jobs, 4)), *extra_flags, "--build-only",

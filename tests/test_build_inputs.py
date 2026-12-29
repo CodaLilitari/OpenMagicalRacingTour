@@ -20,6 +20,38 @@ class BuildInputs(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
 
+    def test_headless_build_with_a_bundled_toolkit(self):
+        """A verified release has no Git checkout or toolkit stamp in its work folder."""
+        root, work = self.root / "bundle", self.root / "work"
+        toolkit = root / "katana-recomp"
+        (toolkit / "tools").mkdir(parents=True)
+        entries = {}
+        for name in ("tools/headless.py", "tools/play.py"):
+            file = toolkit / name
+            file.write_bytes(b"# stub\n")
+            entries[name] = di.file_hash(file)
+        inputs = {"katana_recomp_commit": "1" * 40, "patches_sha256": {}}
+        (root / "omrt-source.json").write_text(
+            json.dumps(dict(inputs, schema=1, toolkit_files=entries)), encoding="utf-8")
+        boot = self.root / "boot.bin"
+        boot.write_bytes(b"test boot")
+        output = work / "builds/kr-headless-test/kr_headless.exe"
+
+        def compile_runner(*command, **options):
+            self.assertIn(toolkit / "tools/headless.py", command)
+            output.parent.mkdir()
+            output.write_bytes(b"test runner")
+
+        with (patch.object(bd, "ROOT", root),
+              patch.object(bd, "verified_boot", return_value=boot),
+              patch.object(bd, "prepare_tracks"),
+              patch.object(bd, "run", side_effect=compile_runner),
+              patch.object(sys, "argv", ["build_dc.py", "test.gdi", str(work), "--baseline"])):
+            self.assertEqual(bd.main(), 0)
+        self.assertFalse((work / "omrt-toolkit.json").exists())
+        metadata = json.loads(output.with_name("omrt-build.json").read_text(encoding="utf-8"))
+        self.assertEqual(metadata, bd.runner_metadata(output, boot, "baseline", inputs))
+
     def test_native_build_refuses_partial_overrides(self):
         with patch.object(bd, "ROOT", self.root):
             with self.assertRaisesRegex(ValueError, "incomplete native"):
